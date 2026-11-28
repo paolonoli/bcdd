@@ -711,6 +711,13 @@ proc scriviPosto(c, posto, entita: string, molt = ""): string =
   modificaEntita(c, proc(raw: string, j: JsonNode, errore: var string): string =
     aggiungiParte(raw, j, c, posto, entita, errore, molt))
 
+proc controlloMolt(molt: string): string =
+  ## la molteplicità scritta dalla pagina, `m .. n` o "", riletta come E19 (la pagina la controlla già, qui si ricontrolla).
+  if molt.len == 0: return ""
+  let k = molt.find(" .. ")
+  if k < 0: return tx(kMoltNonIntera)
+  validaMolteplicita(molt[0 ..< k], molt[k + 4 .. ^1])
+
 proc controlliInterno(eC: JsonNode, posto, entita, c: string): string =
   ## Le regole di «Metti dentro» e «Sposta in» per l'entità `entita` che va in `c` al posto `posto`.
   if not nomeValido(posto): return tx(kNomeNonValidoMin, posto)
@@ -999,8 +1006,32 @@ proc eseguiAzione(a: JsonNode): string =
       let r = rileggi()
       if r.len > 0: return r
     elif fileDiEntita(tipo).len == 0: return tx(kNonCEEntitaCartella, tipo)
+    let molt = if a.hasKey("molt"): a["molt"].getStr else: ""
+    let errM = controlloMolt(molt)
+    if errM.len > 0: return errM
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
-      aggiungiParte(raw, j, ent, parte, tipo, errore))
+      aggiungiParte(raw, j, ent, parte, tipo, errore, molt))
+  of "sposta_parte":
+    # scambia la riga della parte con quella vicina dello stesso gruppo; con righe approvate non si cambia l'ordine
+    let ent = a["entita"].getStr
+    let parte = a["parte"].getStr
+    let e = entitaJ(ent)
+    if parteDi(e, parte) == nil: return tx(kNonTrovoParteIn, parte, ent)
+    if e["approvata"].getBool: return tx(kRigheApprovateOrdine, ent)
+    let prima = a["verso"].getStr == "prima"
+    let riga = parseInt(a["riga"].getStr)
+    result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
+      scambiaParti(raw, j, ent, parte, riga, prima, errore))
+  of "molteplicita":
+    # cambia o toglie le copie di una parte già scritta; una save, e le righe approvate le rifiuta `bcdd save`
+    let ent = a["entita"].getStr
+    let parte = a["parte"].getStr
+    let molt = a["molt"].getStr
+    if parteDi(entitaJ(ent), parte) == nil: return tx(kNonTrovoParteIn, parte, ent)
+    let errM = controlloMolt(molt)
+    if errM.len > 0: return errM
+    result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
+      cambiaMolteplicita(raw, j, ent, parte, molt, errore))
   of "passa":
     let ent = a["entita"].getStr
     let csc = a["csc"].getStr
@@ -1560,8 +1591,13 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(j, ["azione", "entita", "altra", "csc", "offre"]) and nome("entita") and nome("altra") and nome("csc") and nome("offre") and
       j["offre"].getStr in [j["entita"].getStr, j["altra"].getStr]
   of "parte":
-    result = campiEsatti(j, ["azione", "entita", "parte", "tipo", "scopo"]) and nome("entita") and nome("parte") and nome("tipo") and
-      j["scopo"].getStr.len <= 200
+    result = (campiEsatti(j, ["azione", "entita", "parte", "tipo", "scopo"]) or campiEsatti(j, ["azione", "entita", "parte", "tipo", "scopo", "molt"])) and
+      nome("entita") and nome("parte") and nome("tipo") and j["scopo"].getStr.len <= 200
+  of "sposta_parte":
+    result = campiEsatti(j, ["azione", "entita", "parte", "verso", "riga"]) and nome("entita") and nome("parte") and j["verso"].getStr in ["prima", "dopo"] and
+      j["riga"].getStr.len in 1 .. 6 and j["riga"].getStr.allCharsInSet({'0' .. '9'})
+  of "molteplicita":
+    result = campiEsatti(j, ["azione", "entita", "parte", "molt"]) and nome("entita") and nome("parte") and j["molt"].getStr.len <= 24
   of "passa":
     result = campiEsatti(j, ["azione", "entita", "csc", "lato", "parte"]) and nome("entita") and nome("csc") and nome("parte") and
       j["lato"].getStr in ["OFFERS", "USES"]
@@ -1683,6 +1719,8 @@ proc descrivi(j: JsonNode): string =
   of "nuova_entita": tx(kDNuovaEntita, s("nome"))
   of "pubblico": tx(kDPubblico, s("csc"), lato(j), s("entita"))
   of "parte": tx(kDParte, s("parte"), s("entita"))
+  of "sposta_parte": tx(kDOrdineParti, s("entita"))
+  of "molteplicita": tx(kDMolteplicita, s("parte"), s("entita"))
   of "passa": tx(kDPassa, s("csc"), lato(j), s("parte"))
   of "connettore": tx(kDConnettore, s("csc"), s("entita"))
   of "collega": tx(kDCollega, s("entita"), s("altra"), s("csc"))

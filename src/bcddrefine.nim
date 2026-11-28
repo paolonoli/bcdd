@@ -250,11 +250,12 @@ proc checkResponse(raw: string, parsed: var Parsed): string =
             else: @["formato", "domande", "proposte", "nuove_csc", "sostituzioni", "interfaccia"]
   for k in root.keys:
     if k notin top: return testo(kChiaveSconosciuta, shown(k))
-  for k in top:
-    if k notin root.keys: return testo(kMancaLaChiave, k)
+  # 115:0:2 Tolleranza (1.0-beta.4): `formato` è obbligatoria; una chiave-lista assente vale lista vuota (get sotto)
+  if "formato" notin root.keys: return testo(kMancaLaChiave, "formato")
   proc get(n: JNode, k: string): JNode =
     for i, kk in n.keys:
       if kk == k: return n.vals[i]
+    if n == root and k != "formato": return JNode(kind: jArr)
   let fm = root.get("formato")
   if fm.kind != jStr or fm.s != fmt: return testo(kFormatoDiversoDa, fmt)
   let dm = root.get("domande")

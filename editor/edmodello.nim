@@ -863,6 +863,7 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
         o["riga"] = %p.riga
         o["trovata"] = %p.trovata
         o["molteplicita"] = %p.molt
+        o["segmento"] = %segmentoDi(j, b, p.riga)
         o["offre"] = %p.offre
         o["usa"] = %p.usa
         o["colonna"] = %i

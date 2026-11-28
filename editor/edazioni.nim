@@ -232,6 +232,83 @@ proc togliParte*(raw: string, j: JsonNode, entita, parte: string, errore: var st
   ## 003:3:4 La riga `parte : Entità` da `COMPOSED OF`; se non resta nessuna parte, anche la riga `COMPOSED OF`.
   togliParti(raw, j, entita, @[parte], errore)
 
+proc validaMolteplicita*(da, a: string): string =
+  ## Le copie di una parte come le chiede E19: due interi senza punto né segno, minimo >= 0, massimo >= 1, massimo >= minimo.
+  ## Vuoti tutti e due = nessuna molteplicità (ok). "" se va bene, altrimenti il rifiuto nella lingua corrente.
+  let m = da.strip
+  let n = a.strip
+  if m.len == 0 and n.len == 0: return ""
+  if m.len == 0 or n.len == 0: return tx(kMoltUnaSola)
+  for t in [m, n]:
+    if t.len > 9 or not t.allCharsInSet({'0' .. '9'}): return tx(kMoltNonIntera)
+  let (x, y) = (parseInt(m), parseInt(n))
+  if y < 1: return tx(kMoltMassimoZero)
+  if y < x: return tx(kMoltMassimoMinore)
+
+proc cambiaMolteplicita*(raw: string, j: JsonNode, entita, parte, molt: string, errore: var string): string =
+  ## Riscrive la riga `parte : Entità [m .. n]` del posto, con gli spazi canonici e l'indentazione di prima; `molt` è
+  ## `m .. n` o "" per toglierla. Solo la riga del posto cambia (righe semplici, come per togliere: altro sulla riga = non è un posto).
+  let b = bloccoEntita(j, entita)
+  if b == nil:
+    errore = tx(kNonTrovoEntitaFile, entita)
+    return
+  var n = 0
+  var trovata = false
+  for r in righeDi(raw):
+    inc n
+    if n < num(b, "da") or n > num(b, "a"):
+      result.add r
+      continue
+    let q = postoDiRiga(r)
+    if not (q.ok and q.parte == parte and not r.strip.startsWith("#")):
+      result.add r
+      continue
+    trovata = true
+    let corpo = r.strip(leading = false)
+    let fine = r[corpo.len .. ^1]
+    let indent = r[0 ..< r.len - r.strip(trailing = false).len]
+    let nuova = indent & q.parte & " : " & q.entita & (if molt.len > 0: " [" & molt & "]" else: "")
+    if nuova == corpo:
+      errore = tx(if molt.len == 0: kMoltNienteDaTogliere else: kMoltInvariata, entita, parte)
+      return ""
+    result.add nuova & fine
+  if not trovata:
+    errore = tx(kNonHaParte, entita, parte)
+    result = ""
+
+proc segmentoDi*(j: JsonNode, b: JsonNode, riga: int): int =
+  ## Il gruppo di una riga di parte: quante righe `VARIANT` (GRAMMATICA_F1 4.10) la precedono nell'entità. Due parti dello stesso
+  ## segmento (o tutte e due prima del primo `VARIANT`) hanno lo stesso numero.
+  for r in j["righe"]:
+    let n = num(r, "n")
+    if n > num(b, "da") and n < riga and str(r, "testo").strip.startsWith("VARIANT"): inc result
+
+proc scambiaParti*(raw: string, j: JsonNode, entita, parte: string, riga: int, prima: bool, errore: var string): string =
+  ## Scambia la riga della parte (alla riga `riga`) con quella della parte precedente (`prima`) o successiva dello stesso
+  ## segmento: solo le due righe cambiano posto, con la loro indentazione e molteplicità; commenti e righe vuote fra le due restano dove sono.
+  let b = bloccoEntita(j, entita)
+  if b == nil:
+    errore = tx(kNonTrovoEntitaFile, entita)
+    return
+  let righe = righeDi(raw)
+  var posti: seq[(int, int)]       # (riga, segmento) di ogni riga di parte dell'entità, in ordine
+  var mia = -1
+  for n in num(b, "da") .. min(num(b, "a"), righe.len):
+    let q = postoDiRiga(righe[n - 1])
+    if not q.ok or righe[n - 1].strip.startsWith("#"): continue
+    if n == riga and q.parte == parte: mia = posti.len
+    posti.add (n, segmentoDi(j, b, n))
+  if mia < 0:
+    errore = tx(kNonHaParte, entita, parte)
+    return
+  let vicina = mia + (if prima: -1 else: 1)
+  if vicina < 0 or vicina >= posti.len or posti[vicina][1] != posti[mia][1]:
+    errore = tx(if prima: kParteGiaPrima else: kParteGiaUltima, entita, parte)
+    return
+  var nuove = righe
+  swap(nuove[posti[mia][0] - 1], nuove[posti[vicina][0] - 1])
+  nuove.join("")
+
 # 003:4:1 Pezzo 3, la scheda che scrive. Il testo del file si compone cambiando SOLO le righe di una
 # dichiarazione (scopo, promessa, ipotesi, evento, stato): aggiungere, sostituire, togliere. Funzioni pure, come le altre.
 const

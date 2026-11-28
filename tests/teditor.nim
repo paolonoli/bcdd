@@ -3841,6 +3841,161 @@ block:
       rec("AC-445", "la rinomina non entra in «Torna indietro» (ultima e descrUltima si svuotano), non lancia save, né timer né osservatori", blocchi.len > 1500 and "ultima = @[]" in blocchi and
         "\"save\"" notin blocchi and "timeout" notin blocchi and "monitor" notin blocchi.toLowerAscii and "\"rename\"" in blocchi, $blocchi.len)
 
+# 080:9:0 AC-477 (punti 2 e 4): le copie di una parte si scrivono e si cambiano; lo stesso connettore pubblico va a più parti
+block:
+  let d = tmpBase / "w25"
+  createDir d
+  writeFile(d / "Sensore.csc", "ENTITY Sensore VERSION 0.1\n  PURPOSE \"s\"\nEND\n")
+  writeFile(d / "Banco.csc", "ENTITY Banco VERSION 0.1\n  PURPOSE \"b\"\n  COMPOSED OF\n    a : Sensore [1 .. 4]\n    b:Sensore\nEND\n")
+  let jb = jsonDi(@["--dir", ".", "Banco.csc"], d)
+  let raw = readFile(d / "Banco.csc")
+  var err = ""
+  let cambiata = cambiaMolteplicita(raw, jb, "Banco", "a", "2 .. 2", err)
+  rec("AC-477", "cambiare le copie riscrive solo la riga del posto, con gli spazi canonici", err == "" and cambiata == raw.replace("a : Sensore [1 .. 4]", "a : Sensore [2 .. 2]"), err)
+  let tolta = cambiaMolteplicita(raw, jb, "Banco", "a", "", err)
+  let nuovaB = cambiaMolteplicita(raw, jb, "Banco", "b", "4 .. 4", err)
+  rec("AC-477", "toglierle e scriverle dove non c'erano (b:Sensore diventa b : Sensore [4 .. 4])", tolta == raw.replace(" [1 .. 4]", "") and nuovaB == raw.replace("b:Sensore", "b : Sensore [4 .. 4]"), nuovaB)
+  var e2 = ""
+  discard cambiaMolteplicita(raw, jb, "Banco", "a", "1 .. 4", e2)
+  var e3 = ""
+  discard cambiaMolteplicita(raw, jb, "Banco", "zz", "1 .. 4", e3)
+  rec("AC-477", "stesse copie o parte che non c'è: rifiutato e nessun testo", e2.len > 0 and e3.len > 0, e2 & " | " & e3)
+  rec("AC-477", "validazione come E19: vuoti ok; uno solo, punto, segno, massimo 0, massimo < minimo rifiutati; 0..1, 4..4 ok",
+    validaMolteplicita("", "") == "" and validaMolteplicita("4", "") != "" and validaMolteplicita("", "4") != "" and validaMolteplicita("1.5", "2") != "" and
+    validaMolteplicita("-1", "2") != "" and validaMolteplicita("0", "0") != "" and validaMolteplicita("3", "2") != "" and validaMolteplicita("0", "1") == "" and
+    validaMolteplicita("4", "4") == "", "")
+
+block:
+  let luce = root / "prove" / "f3" / "luce"
+  if not xvfbOk: senzaXvfb("AC-477", "sessione con Xvfb")
+  else:
+    # nel modulo «+ Parte»: un solo numero e massimo minore del minimo sono rifiutati nel modulo (niente scritto); poi 2..4 scrive `s2 : Lampada [2 .. 4]`
+    block:
+      let d = copiaCartella(luce)
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_CLIC",
+        "@t-dentro|@b-parte|=f-parte:s2|=f-tipo:Lampada|=f-copie-da:4|@f-ok|?f-err|=f-copie-a:3|@f-ok|?f-err|=f-copie-da:2|=f-copie-a:4|@f-ok")])
+      let fine = attendi(s.trace, "pagina 2", 30)
+      sleep(300)
+      raccogli(s)
+      let q = sondeDi(s)
+      rec("AC-477", "un solo numero o massimo minore: il modulo lo dice e non scrive", q.len >= 2 and "per 4 copie scrivi da 4 a 4" in q[0] and "non può essere minore del minimo" in q[1], $q)
+      rec("AC-477", "con 2 e 4: LuceScale.csc ha `    s2 : Lampada [2 .. 4]` e un solo save", fine and "    s2 : Lampada [2 .. 4]\n" in readFile(d / "LuceScale.csc") and
+        azioniLanci(s).count("save") == 1 and readFile(d / "Lampada.csc") == readFile(luce / "Lampada.csc"), $azioniLanci(s))
+      discard prima
+      s.finisci()
+    # sulla parte puntata: «Copie della parte…» cambia, poi toglie; Torna indietro rimette il cambio
+    block:
+      let d = copiaCartella(luce)
+      writeFile(d / "LuceScale.csc", readFile(d / "LuceScale.csc").replace("lampada  : Lampada", "lampada : Lampada [1 .. 2]"))
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_CLIC",
+        "@t-dentro|#p-lampada|@b-copie|!f-copie-da|=f-copie-da:3|=f-copie-a:5|@f-ok|#p-lampada|@b-copie|=f-copie-da:|=f-copie-a:|@f-ok|@b-annulla|@f-ok")])
+      let fine = attendi(s.trace, "pagina 4", 40)
+      sleep(300)
+      raccogli(s)
+      let q = sondeDi(s)
+      rec("AC-477", "il modulo parte dalle copie di adesso (1 e 2)", q.len >= 1 and "valore=1" in q[0], $q)
+      rec("AC-477", "cambiare: la pagina mostra `lampada [3 .. 5]`, togliere: non più; Torna indietro lo rimette", fine and "[3 .. 5]" in paginaN(s, 2) and "[3 .. 5]" notin paginaN(s, 3) and "[3 .. 5]" in paginaN(s, 4), "")
+      rec("AC-477", "dopo Torna indietro il file ha `    lampada : Lampada [3 .. 5]`", "    lampada : Lampada [3 .. 5]\n" in readFile(d / "LuceScale.csc"), readFile(d / "LuceScale.csc"))
+      s.finisci()
+    # lo stesso connettore a due parti: Pressione (già a pulsante) va anche a lampada; i due fili ci sono; scollegarne uno lascia l'altro
+    block:
+      let d = copiaCartella(luce)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_CLIC",
+        "@t-dentro|!b-passa|@b-passa|=f-passa:OFFERS Pressione|?f-parte|=f-parte:lampada|@f-ok|?pas-Pressione-pulsante|?pas-Pressione-lampada|#pas-Pressione-lampada|@b-togli|@f-ok")])
+      let fine = attendi(s.trace, "pagina 3", 40)
+      sleep(300)
+      raccogli(s)
+      let q = sondeDi(s)
+      rec("AC-477", "con Pressione già affidato a pulsante il bottone è acceso e propone solo lampada", q.len >= 2 and "acceso" in q[0] and "lampada" in q[1] and "pulsante" notin q[1], $q)
+      rec("AC-477", "dopo l'affido i fili per pulsante e per lampada ci sono tutti e due", q.len >= 4 and "visibile" in q[2] and "visibile" in q[3], $q)
+      rec("AC-477", "scollegare lampada toglie la riga solo da Lampada.csc: Pulsante.csc ha ancora OFFERS Pressione", fine and readFile(d / "Lampada.csc") == readFile(luce / "Lampada.csc") and
+        "  OFFERS Pressione\n" in readFile(d / "Pulsante.csc") and azioniLanci(s).count("save") == 2, $azioniLanci(s))
+      s.finisci()
+
+# 080:9:1 AC-478: «Sposta prima» / «Sposta dopo» scambiano la riga della parte con la vicina dello stesso gruppo
+block:
+  let d = tmpBase / "w25b"
+  createDir d
+  writeFile(d / "Sensore.csc", "ENTITY Sensore VERSION 0.1\n  PURPOSE \"s\"\nEND\n")
+  const kit = "ENTITY Kit VERSION 0.1\n  PURPOSE \"k\"\n  COMPOSED OF\n    a : Sensore\n    b : Sensore [1 .. 2]\n    # nota\n    c : Sensore\n" &
+    "  VARIANT D = x\n  COMPOSED OF\n    d : Sensore\n    e : Sensore\n  VARIANT D = y\n  COMPOSED OF\n    f : Sensore\nEND\n"
+  writeFile(d / "Kit.csc", kit)
+  let jk = jsonDi(@["--dir", ".", "Kit.csc"], d)
+  proc scambia(parte: string, riga: int, prima: bool): (string, string) =
+    var err = ""
+    let r = scambiaParti(kit, jk, "Kit", parte, riga, prima, err)
+    (r, err)
+  let (r1, e1) = scambia("b", 5, true)
+  rec("AC-478", "b prima: scambia con a, la molteplicità segue la sua riga, il resto non cambia",
+    e1 == "" and r1 == kit.replace("    a : Sensore\n    b : Sensore [1 .. 2]\n", "    b : Sensore [1 .. 2]\n    a : Sensore\n"), r1)
+  let (r2, e2) = scambia("b", 5, false)
+  rec("AC-478", "b dopo: scambia con c oltre il commento, il commento resta alla riga 6",
+    e2 == "" and r2.splitLines()[4] == "    c : Sensore" and r2.splitLines()[5] == "    # nota" and r2.splitLines()[6] == "    b : Sensore [1 .. 2]" and r2.len == kit.len, r2)
+  let (_, e3) = scambia("a", 4, true)
+  let (_, e4) = scambia("c", 7, false)
+  let (_, e5) = scambia("d", 10, true)
+  let (_, e6) = scambia("e", 11, false)
+  let (r7, e7) = scambia("d", 10, false)
+  rec("AC-478", "primo e ultimo del gruppo: rifiutati; non si passa da un segmento VARIANT all'altro; dentro il segmento si scambia",
+    e3.len > 0 and e4.len > 0 and e5.len > 0 and e6.len > 0 and e7 == "" and r7 == kit.replace("    d : Sensore\n    e : Sensore\n", "    e : Sensore\n    d : Sensore\n"), $[e3, e4, e5, e6])
+  let mk = buildBanco("w25b", @[("Kit.csc", jk), ("Sensore.csc", jsonDi(@["--dir", ".", "Sensore.csc"], d))])
+  var segs: seq[int]
+  for e in mk["entita"]:
+    if e["nome"].getStr == "Kit":
+      for p in e["parti"]: segs.add p["segmento"].getInt
+  rec("AC-478", "il modello dà a ogni parte il suo gruppo", segs == @[0, 0, 0, 1, 1, 2], $segs)
+
+block:
+  let luce = root / "prove" / "f3" / "luce"
+  if not xvfbOk: senzaXvfb("AC-478", "sessione con Xvfb")
+  else:
+    # nel Banco: la parte puntata resta puntata dopo lo scambio; primo/ultimo spenti; Torna indietro rimette l'ordine
+    block:
+      let d = copiaCartella(luce)
+      let prima = readFile(d / "LuceScale.csc")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_CLIC",
+        "@t-dentro|#p-pulsante|!b-sposta-prima|!b-sposta-dopo|@b-sposta-dopo|!b-sposta-prima|!b-sposta-dopo|@b-annulla|@f-ok")])
+      let fine = attendi(s.trace, "pagina 3", 40)
+      sleep(300)
+      raccogli(s)
+      let q = sondeDi(s)
+      rec("AC-478", "il primo ha «Sposta prima» spento e «Sposta dopo» acceso; dopo lo scambio è l'ultimo, e resta puntato",
+        q.len >= 4 and "spento" in q[0] and "acceso" in q[1] and "acceso" in q[2] and "spento" in q[3], $q)
+      rec("AC-478", "dopo Torna indietro il file è come prima, e in mezzo le due righe erano scambiate (due save per lo scambio e l'annullo)",
+        fine and readFile(d / "LuceScale.csc") == prima and azioniLanci(s).count("save") == 2, $azioniLanci(s))
+      s.finisci()
+    block:
+      let d = copiaCartella(luce)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_CLIC", "@t-dentro|#p-pulsante|@b-sposta-dopo")])
+      let fine = attendi(s.trace, "pagina 2", 30)
+      sleep(300)
+      raccogli(s)
+      let ls = readFile(d / "LuceScale.csc").splitLines()
+      rec("AC-478", "Sposta dopo scambia le due righe di LuceScale.csc e nient'altro", fine and ls[5] == "    lampada  : Lampada" and ls[6] == "    pulsante : Pulsante" and
+        readFile(d / "LuceScale.csc").len == readFile(luce / "LuceScale.csc").len, readFile(d / "LuceScale.csc"))
+      s.finisci()
+    # entità approvata: rifiutato, niente scritto
+    block:
+      let d = copiaCartella(luce)
+      writeFile(d / "Saldata2.csc", "ENTITY Saldata2 VERSION 0.1\n  PURPOSE \"Con una promessa approvata\"\n  COMPOSED OF\n    a : Pulsante\n    b : Lampada\n" &
+        "  GUARANTEE s1 STATUS RATIFIED BY D-1: VERBAL \"Fa quello che deve\"\n                VERIFY BY INSPECTION \"il rapporto\"\nEND\n")
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "Saldata2"], root, @[("BCDD_EDITOR_PROVA_CLIC", "@t-dentro|#p-a|@b-sposta-dopo")])
+      let fine = attendi(s.trace, "pagina 2", 30)
+      sleep(300)
+      raccogli(s)
+      let pag = paginaN(s, 2)
+      rec("AC-478", "entità con righe approvate: «ha righe approvate: l'ordine delle parti non si può cambiare», nessun save, file uguali",
+        fine and "ha righe approvate: l'ordine delle parti non si può cambiare" in pag and azioniLanci(s).count("save") == 0 and fotografia(d) == prima, cut(pag[max(0, pag.len - 300) .. ^1]))
+      s.finisci()
+
 spegni(xvfb)
 removeDir(tmpBase)
 var acFail0 = 0

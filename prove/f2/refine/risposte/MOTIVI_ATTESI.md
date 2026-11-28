@@ -6,7 +6,6 @@
 | `recintata.txt` | `non è un oggetto JSON` |
 | `formato_errato.json` | `formato diverso da bcdd-refine-5` |
 | `chiave_ignota.json` | `chiave sconosciuta: note` |
-| `chiave_mancante.json` | `manca la chiave: proposte` |
 | `chiave_doppia.json` | `chiave ripetuta: domande` |
 | `tipo_errato.json` | `tipo sbagliato per domande` |
 | `campo_mancante.json` | `manca la chiave: proposte[1].verifica_testo` |
@@ -32,7 +31,6 @@
 | `csc_motivo_lungo.json` | `motivo troppo lungo in nuove_csc[1].motivo: 301 caratteri, al più 300` |
 | `csc_troppe.json` | `troppe CSC a parte: 4, al più 3` |
 | `csc_ripetuta.json` | `nome ripetuto: nuove_csc[2].nome` |
-| `senza_nuove_csc.json` | `manca la chiave: nuove_csc` |
 | `sost_tipo.json` | `tipo sbagliato per sostituzioni` |
 | `sost_stringa.json` | `tipo sbagliato per sostituzioni[1]` |
 | `sost_chiave_ignota.json` | `chiave sconosciuta: sostituzioni[1].dettaglia` |
@@ -40,8 +38,7 @@
 | `sost_tipo_campo.json` | `tipo sbagliato per sostituzioni[1].id` |
 | `sost_troppe.json` | `troppe sostituzioni: 11, al più 10` |
 | `sost_controllo.json` | `carattere di controllo in sostituzioni[1].testo` |
-| `senza_sostituzioni.json` | `manca la chiave: sostituzioni` |
-| `formato4.json` | `manca la chiave: interfaccia` |
+| `formato4.json` | `formato diverso da bcdd-refine-5` |
 | `ifc_tipo.json` | `tipo sbagliato per interfaccia` |
 | `ifc_voce_stringa.json` | `tipo sbagliato per interfaccia[1]` |
 | `ifc_troppe.json` | `troppe righe d'interfaccia: 11, al più 10` |

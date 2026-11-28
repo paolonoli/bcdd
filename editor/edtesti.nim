@@ -85,6 +85,33 @@ catalogo:
   voce kHaGiaParte,
     "$1 ha già una parte $2",
     "$1 already has a part $2"
+  voce kMoltUnaSola,
+    "compila tutti e due i numeri delle copie, oppure lasciali vuoti: per 4 copie scrivi da 4 a 4",
+    "fill in both copy numbers, or leave both empty: for 4 copies write from 4 to 4"
+  voce kMoltNonIntera,
+    "i numeri delle copie devono essere interi, senza punto né segno",
+    "the copy numbers must be whole numbers, with no decimal point and no sign"
+  voce kMoltMassimoZero,
+    "il massimo delle copie deve essere almeno 1",
+    "the maximum number of copies must be at least 1"
+  voce kMoltMassimoMinore,
+    "il massimo delle copie non può essere minore del minimo",
+    "the maximum number of copies cannot be less than the minimum"
+  voce kMoltInvariata,
+    "niente da cambiare: la parte $2 di $1 ha già il numero di copie scritto",
+    "nothing to change: the part $2 of $1 already has this number of copies"
+  voce kMoltNienteDaTogliere,
+    "la parte $2 di $1 non ha copie da togliere",
+    "the part $2 of $1 has no copies to remove"
+  voce kParteGiaPrima,
+    "la parte $2 di $1 è già la prima: prima di lei non c'è una parte da scambiare",
+    "the part $2 of $1 is already the first: there is no part before it to swap with"
+  voce kParteGiaUltima,
+    "la parte $2 di $1 è già l'ultima: dopo di lei non c'è una parte da scambiare",
+    "the part $2 of $1 is already the last: there is no part after it to swap with"
+  voce kRigheApprovateOrdine,
+    "$1 ha righe approvate: l'ordine delle parti non si può cambiare",
+    "$1 has approved lines: the order of the parts cannot be changed"
   voce kNonHaParte,
     "$1 non ha una parte $2",
     "$1 does not have a part $2"
@@ -457,6 +484,12 @@ catalogo:
   voce kDParte,
     "parte $1 di $2",
     "part $1 of $2"
+  voce kDMolteplicita,
+    "copie della parte $1 di $2",
+    "copies of the part $1 of $2"
+  voce kDOrdineParti,
+    "ordine delle parti di $1",
+    "order of the parts of $1"
   voce kDPassa,
     "$1$2 affidato a $3",
     "$1$2 assigned to $3"

@@ -688,18 +688,40 @@ block:
           "codice " & $r.code & " stderr [" & r.errout & "] stdout " & firstDiff(r.output, readFile(rf / "T05_malformata.uscita")),
           "refine/T05")
         # 064:5:1 AC-88 (1.4): le 11 risposte nuove; dalla 1.5 formato_errato.json passa ad AC-94
-        if name.startsWith("csc_") or name == "senza_nuove_csc.json":
+        if name.startsWith("csc_"):
           rec("AC-88", name, r.output == readFile(rf / "T05_malformata.uscita") and r.errout == want and r.code == 4 and
             untouched(w, luce), "codice " & $r.code & " stderr [" & r.errout & "]", "refine/T05")
           inc n88
         # 064:5:2 AC-94 (1.5): le 8 risposte nuove (sost_*, senza_sostituzioni) e formato_errato.json (ora in bcdd-refine-3)
-        if name.startsWith("sost_") or name == "senza_sostituzioni.json" or name == "formato_errato.json":
+        if name.startsWith("sost_") or name == "formato_errato.json":
           rec("AC-94", name, r.output == readFile(rf / "T05_malformata.uscita") and r.errout == want and r.code == 4 and
             untouched(w, luce), "codice " & $r.code & " stderr [" & r.errout & "]", "refine/T05")
           inc n94
-    rec("AC-88", "le 11 risposte nuove provate", n88 == 11, "provate " & $n88)
-    rec("AC-94", "le 8 risposte nuove e formato_errato.json provate", n94 == 9, "provate " & $n94)
-    rec("AC-45", "tutte le 49 risposte provate (39 più 10 di D-247)", n == 49, "provate " & $n)
+    rec("AC-88", "le 10 risposte nuove provate", n88 == 10, "provate " & $n88)
+    rec("AC-94", "le 7 risposte nuove e formato_errato.json provate", n94 == 8, "provate " & $n94)
+    rec("AC-45", "tutte le 46 risposte provate (49 meno 3 rese lecite dalla tolleranza 1.0-beta.4)", n == 46, "provate " & $n)
+  # T05b: 1.0-beta.4, una chiave-lista assente vale lista vuota; `formato` resta obbligatoria; tipo sbagliato resta errore
+  block:
+    for name in ["senza_sostituzioni.json", "senza_nuove_csc.json", "chiave_mancante.json"]:
+      let w = newRef(luce)
+      let r = refine(w, rf / "risposte" / name, "")
+      rec("AC-45", "tolleranza: " & name & " letta come lista vuota (codice 0, nessun errore di lettura)",
+        r.code == 0 and "non leggibile" notin r.errout and "non leggibile" notin r.output and r.errout.len == 0 and
+        untouched(w, luce), "codice " & $r.code & " stderr [" & r.errout & "]", "refine/T05b")
+    # senza `formato`: stesso errore di prima
+    let wf = newRef(luce)
+    let cart = auxOf(wf) / "senza_formato.json"
+    writeFile(cart, """{"domande": [], "proposte": [], "nuove_csc": [], "sostituzioni": [], "interfaccia": []}""")
+    let rf0 = refine(wf, cart, "")
+    rec("AC-45", "tolleranza: senza formato resta errore", rf0.code == 4 and "manca la chiave: formato" in rf0.errout and
+      untouched(wf, luce), "codice " & $rf0.code & " stderr [" & rf0.errout & "]", "refine/T05b")
+    # chiave presente col tipo sbagliato: errore
+    let wt = newRef(luce)
+    let cart2 = auxOf(wt) / "sost_stringa_tipo.json"
+    writeFile(cart2, """{"formato": "bcdd-refine-5", "domande": [], "proposte": [], "nuove_csc": [], "sostituzioni": "no", "interfaccia": []}""")
+    let rt = refine(wt, cart2, "")
+    rec("AC-45", "tolleranza: sostituzioni di tipo sbagliato resta errore", rt.code == 4 and "tipo sbagliato per sostituzioni" in rt.errout and
+      untouched(wt, luce), "codice " & $rt.code & " stderr [" & rt.errout & "]", "refine/T05b")
   # T06: AC-46, limite di attesa
   block:
     let w = newRef(luce)

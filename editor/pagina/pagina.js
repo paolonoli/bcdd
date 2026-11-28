@@ -900,6 +900,21 @@ function ridisegnaAzioni() {
       var bpr = pulsante('b-rinomina-posto', T('b_rinomina_posto'), '', () => avviaRinomina(spPosto), completa !== null);
       bpr.title = T('b_rinomina_aiuto');
       a.appendChild(bpr);
+      // le copie della parte puntata, accanto a «Rinomina la parte…» e a «Togli la parte»
+      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null);
+      bco.title = T('b_copie_aiuto');
+      a.appendChild(bco);
+      // «Sposta prima» / «Sposta dopo» scambiano la riga della parte con quella vicina dello stesso gruppo
+      [['prima', 'b-sposta-prima', 'b_sposta_prima', -1], ['dopo', 'b-sposta-dopo', 'b_sposta_dopo', 1]].forEach((x) => {
+        var v = parteVicina(e, puntato.parte, x[3]);
+        var bs = pulsante(x[1], T(x[2]), '', () => {
+          var me = e.parti[idxPuntata(e)];
+          ripunta = {entita: e.nome, parte: puntato.parte};
+          invia({azione: 'sposta_parte', entita: e.nome, parte: me.parte, verso: x[0], riga: String(me.riga)});
+        }, completa !== null || v < 0);
+        bs.title = T('b_ordine_aiuto');
+        a.appendChild(bs);
+      });
     }
     a.appendChild(pulsante('b-togli', t.testo, 'togli dx', () => apriConferma(t.frase, t.msg)));
   }
@@ -913,7 +928,7 @@ function ridisegnaAzioni() {
 // Restano gli stessi bottoni, con le stesse parole, gli stessi id e gli stessi gestori: cambia solo dove stanno.
 // Si lasciano per primi quelli di sotto, nell'ordine; «Nuova entità», «Dividi in parti» e «Nuovo connettore fra due parti» restano sempre in barra.
 var azOrdine = [];
-var azCedi = ['b-passa', 'b-togli', 'b-rinomina-posto', 'b-annulla', 'b-pubblico', 'b-collega', 'b-parte'];
+var azCedi = ['b-passa', 'b-togli', 'b-sposta-prima', 'b-sposta-dopo', 'b-copie', 'b-rinomina-posto', 'b-annulla', 'b-pubblico', 'b-collega', 'b-parte'];
 var azLarg = -1;
 function adattaAzioni() {
   var a = $('azioni');
@@ -972,17 +987,60 @@ function aggiungiAnnulla(a) {
   a.appendChild(b);
 }
 
+// le parti di `e` che non hanno ancora la CSC `csc` dal lato `lato` (una parte la cui entità manca non si può servire)
+// la parte puntata di `e` (indice in e.parti) e la sua vicina dello stesso gruppo (-1 prima, 1 dopo); -1 se non c'è
+function idxPuntata(e) {
+  for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === puntato.parte) return i;
+  return -1;
+}
+function parteVicina(e, parte, verso) {
+  var i = idxPuntata(e), k = i + verso;
+  if (i < 0 || k < 0 || k >= e.parti.length) return -1;
+  return e.parti[k].segmento === e.parti[i].segmento ? k : -1;
+}
+var ripunta = null;      // dopo «Sposta prima/dopo» la parte resta puntata nel disegno che segue
+function partiSenza(e, lato, csc) {
+  return e.parti.filter((p) => p.trovata !== false && (lato === 'OFFERS' ? p.offre : p.usa).indexOf(csc) < 0);
+}
+// i connettori pubblici di `e` (OFFERS e USES) che almeno una parte può ancora avere: lo stesso connettore si affida a più parti
 function daPassare(e) {
   var r = [];
   var l = [];
   for (var i = 0; i < e.offre.length; i++) l.push(['OFFERS', e.offre[i]]);
   for (i = 0; i < e.usa.length; i++) l.push(['USES', e.usa[i]]);
-  for (i = 0; i < l.length; i++) {
-    var tenuta = false;
-    for (var k = 0; k < e.passaggi.length; k++) if (e.passaggi[k].csc === l[i][1] && e.passaggi[k].lato === l[i][0]) tenuta = true;
-    if (!tenuta) r.push(l[i]);
-  }
+  for (i = 0; i < l.length; i++) if (partiSenza(e, l[i][0], l[i][1]).length > 0) r.push(l[i]);
   return r;
+}
+
+// le copie di una parte, come E19: due interi senza punto né segno, minimo >= 0, massimo >= 1, massimo >= minimo.
+// Vuoti tutti e due = nessuna molteplicità. Dà {molt: 'm .. n' o '', errore: '' o il testo}.
+function moltDaCampi(da, a) {
+  da = da.trim();
+  a = a.trim();
+  if (da === '' && a === '') return {molt: '', errore: ''};
+  if (da === '' || a === '') return {molt: '', errore: T('copie_una_sola')};
+  if (!/^[0-9]{1,9}$/.test(da) || !/^[0-9]{1,9}$/.test(a)) return {molt: '', errore: T('copie_non_intere')};
+  var m = parseInt(da, 10), n = parseInt(a, 10);
+  if (n < 1) return {molt: '', errore: T('copie_massimo_zero')};
+  if (n < m) return {molt: '', errore: T('copie_massimo_minore')};
+  return {molt: m + ' .. ' + n, errore: ''};
+}
+// i due campi «copie: da … a …», con i valori di partenza di `molt` (`m .. n` o '')
+function campiCopie(m, molt) {
+  var q = molt.split(' .. ');
+  var l = el('label', null, T('f_copie'));
+  var da = el('input'), a = el('input');
+  da.id = 'f-copie-da';
+  a.id = 'f-copie-a';
+  da.type = a.type = 'text';
+  da.size = a.size = 4;
+  if (q.length === 2) { da.value = q[0]; a.value = q[1]; }
+  l.appendChild(da);
+  l.appendChild(document.createTextNode(' ' + T('f_copie_a') + ' '));
+  l.appendChild(a);
+  m.appendChild(l);
+  m.appendChild(el('div', 'muto piccolo', T('f_copie_aiuto')));
+  return {da: da, a: a};
 }
 
 // ---- i moduli delle azioni
@@ -1086,11 +1144,12 @@ function apriModulo(quale) {
   moduloAperto = quale;
   var en0 = e ? e.nome : '';
   var titoli = {nuova: T('mod_nuova'), pubblico: T('mod_pubblico', en0), parte: T('mod_parte', en0),
-    passa: T('b_affida'), collega: T('mod_collega', en0), connettore: T('mod_connettore', en0)};
+    passa: T('b_affida'), copie: T('mod_copie', puntato && puntato.tipo === 'parte' ? puntato.parte : ''), collega: T('mod_collega', en0), connettore: T('mod_connettore', en0)};
   m.appendChild(el('div', 'titolo', titoli[quale]));
   var err = el('div', 'errore-modulo');
   err.id = 'f-err';
   var invio = null;
+  var controllo = null;   // un controllo in più prima di inviare: dà il testo del rifiuto, '' se va bene
   if (quale === 'nuova') {
     campo(m, 'f-nome', T('f_nome'));
     campo(m, 'f-scopo', T('scopo_una_frase'));
@@ -1111,12 +1170,28 @@ function apriModulo(quale) {
     var mostra = () => { nuova.parentNode.hidden = scopo.parentNode.hidden = s.value !== ''; };
     s.addEventListener('change', mostra);
     mostra();
+    var cp = campiCopie(m, '');
     invio = () => ({azione: 'parte', entita: e.nome, parte: $('f-parte').value.trim(),
-      tipo: s.value !== '' ? s.value : nuova.value.trim(), scopo: s.value !== '' ? '' : scopo.value.trim()});
+      tipo: s.value !== '' ? s.value : nuova.value.trim(), scopo: s.value !== '' ? '' : scopo.value.trim(), molt: moltDaCampi(cp.da.value, cp.a.value).molt});
+    controllo = () => moltDaCampi(cp.da.value, cp.a.value).errore;
+  } else if (quale === 'copie') {
+    // cambiare o togliere le copie della parte puntata; i due campi vuoti tolgono la molteplicità
+    var pc = null;
+    for (var ic = 0; ic < e.parti.length; ic++) if (puntato && e.parti[ic].parte === puntato.parte) pc = e.parti[ic];
+    var cc = campiCopie(m, pc ? pc.molteplicita : '');
+    invio = () => ({azione: 'molteplicita', entita: e.nome, parte: pc ? pc.parte : '', molt: moltDaCampi(cc.da.value, cc.a.value).molt});
+    controllo = () => moltDaCampi(cc.da.value, cc.a.value).errore;
   } else if (quale === 'passa') {
     var dp = daPassare(e);
-    scelta(m, 'f-passa', T('f_quale_connettore'), dp.map((x) => [x[0] + ' ' + x[1], x[1] + ' (' + latoPart(x[0]) + ')']));
-    scelta(m, 'f-parte', T('f_a_quale_parte'), nomiParti(e));
+    var sp = scelta(m, 'f-passa', T('f_quale_connettore'), dp.map((x) => [x[0] + ' ' + x[1], x[1] + ' (' + latoPart(x[0]) + ')']));
+    var spa = scelta(m, 'f-parte', T('f_a_quale_parte'), []);
+    // per il connettore scelto, le parti che non lo hanno ancora dallo stesso lato
+    var rifaiParti = () => {
+      var q = sp.value.split(' ');
+      riempi(spa, partiSenza(e, q[0], q[1]).map((p) => [p.parte, p.parte + ' : ' + p.entita]));
+    };
+    sp.addEventListener('change', rifaiParti);
+    rifaiParti();
     invio = () => {
       var q = $('f-passa').value.split(' ');
       return {azione: 'passa', entita: e.nome, csc: q[1], lato: q[0], parte: $('f-parte').value};
@@ -1167,6 +1242,8 @@ function apriModulo(quale) {
   var riga = el('div', 'riga-btn');
   var ok = pulsante('f-ok', T('ok'), 'primario', () => {
     var msg = invio();
+    var rif = controllo ? controllo() : '';
+    if (rif) { err.textContent = rif; return; }
     var campi = ['nome', 'entita', 'altra', 'csc', 'parte', 'tipo', 'offre', 'usa'];
     for (var k = 0; k < campi.length; k++) {
       if (campi[k] in msg && msg[campi[k]] !== undefined && !NOME.test(msg[campi[k]])) {
@@ -2234,6 +2311,11 @@ function bcddDisegna(testo, ora, esito, seleziona) {
     applicaLingua();
   }
   puntato = null;
+  if (ripunta) {
+    var er = entita(ripunta.entita);
+    if (er && corrente === er.nome && vista === 'dentro' && er.parti.some((p) => p.parte === ripunta.parte)) puntato = {tipo: 'parte', parte: ripunta.parte};
+    ripunta = null;
+  }
   ultimoEsito = esito ? JSON.parse(esito) : null;
   if (ultimoEsito && ultimoEsito.completa) esitoCompleta(ultimoEsito.completa);
   scegliRigheNuove();
