@@ -98,6 +98,8 @@ header { display: flex; flex-wrap: nowrap; align-items: center; justify-content:
 .menu-altro { position: absolute; top: 100%; right: 0; z-index: 5; margin-top: 4px; padding: var(--sp-2); display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2);
   background: var(--surface); border: 1px solid var(--border2); border-radius: var(--r-l); }
 .menu-altro .btn { white-space: nowrap; text-align: left; margin-left: 0; }
+/* il menu di «↑ Contenitore» si apre sotto il bottone, dal lato sinistro */
+.menu-su { left: 0; right: auto; }
 /* Un bottone spento ha colori suoi (testo almeno 3:1), mai l'opacità: sul rosso e sul pieno spariva */
 button:disabled, .btn:disabled, .btn.primario:disabled, .btn.accento:disabled, .btn.togli:disabled, .btn.neutro:disabled, .scelta:disabled, .cc-scelta:disabled {
   background: var(--dis-bg); color: var(--dis-t); border: 1px solid var(--dis-b); cursor: not-allowed; opacity: 1; font-weight: inherit; }
@@ -372,7 +374,13 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 /* : il menu delle decisioni del registro e la finestra «Nuova decisione» */
 .ap-menu-box { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ap-menu-box label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--t-b); }
-.ap-menu { max-height: 9rem; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--r); padding: 2px; }
+.ap-combo-riga { display: flex; align-items: stretch; min-width: 0; }
+.ap-combo-riga input[type=text] { flex: 1 1 auto; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; text-overflow: ellipsis; }
+.ap-combo-freccia { flex: 0 0 auto; min-height: var(--h-campo); padding: 0 var(--sp-3); border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+/* la tendina: fuori dal flusso, così il riquadro che scorre non la taglia; chiusa è una riga sola */
+.ap-menu { position: fixed; z-index: 60; box-sizing: border-box; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border2); border-radius: var(--r); padding: 2px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
+.ap-voce-menu { text-align: left; justify-content: flex-start; }
+.ap-voce-menu.att { outline: 2px solid var(--offer); outline-offset: -2px; }
 .ap-menu[hidden], .ap-voce-menu[hidden] { display: none; }
 .ap-voce-menu { text-align: left; justify-content: flex-start; white-space: normal; flex: 0 0 auto; height: auto; min-height: var(--h-btn); }
 .vela { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 40; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-start; justify-content: center; padding-top: 40px; box-sizing: border-box; }
@@ -382,3 +390,7 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 .modulo .nd-modo { flex-direction: row; align-items: center; gap: var(--sp-2); }
 .modulo .nd-modo input { min-height: 0; width: auto; padding: 0; margin: 0; }
 .nd-scelto { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* La Scheda non perde il testo: «Da approvare» ha un'altezza massima e scorre al suo interno; il testo ha un'altezza minima */
+#scheda-approva { flex: 0 0 auto; max-height: 40vh; overflow-y: auto; box-sizing: border-box; }
+#scheda-righe { flex: 0 0 auto; min-height: 10rem; }

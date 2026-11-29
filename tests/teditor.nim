@@ -5367,6 +5367,264 @@ block:
     rec("AC-583", "niente scritto: nessun file cambia, nessun save", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
     s.finisci()
 
+# 080:7:21 AC-584 (BCDD/): in un connettore con l'intestazione da approvare, le dichiarazioni che ne ereditano lo stato
+# (EVENT, STATE, ...) e la riga STATUS sono gialle, e il riquadro «Da approvare» le nomina rimandando a «Approva il connettore intero»,
+# anche se tutte le promesse sono già approvate. Dopo l'approvazione dell'intero: verdi, nessun riquadro. Fixture sintetica (nomi neutri).
+block:
+  let d = newWd0()
+  let csc = "CSC Sensore VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"Un sensore di prova\"\n  EVENT OUT allarme\n  STATE attivo : Boolean INITIAL false\n" &
+    "  GUARANTEE s1 STATUS RATIFIED BY D-3: VERBAL \"Il sensore segnala\"\n    VERIFY BY INSPECTION \"la scheda tecnica\"\nEND\n"
+  writeFile(d / "Sensore.csc", csc)
+  writeFile(d / "Ospite.csc", "ENTITY Ospite VERSION 0.1\n  PURPOSE \"Ospita il sensore\"\n  OFFERS Sensore\nEND\n")
+  let j = jsonDi(@["--dir", ".", "Sensore.csc"], d)
+  var mdl: JsonNode = nil
+  if j != nil:
+    let m = buildBanco("d163", @[("Sensore.csc", j)])
+    for v in m["csc"]:
+      if v["nome"].getStr == "Sensore": mdl = v
+  rec("AC-584", "modello: il connettore ha D = 2 (evento e stato da approvare) e A = 1 (la promessa)", mdl != nil and mdl["maturita"]["D"].getInt == 2 and mdl["maturita"]["A"].getInt == 1, if mdl == nil: "nil" else: $mdl["maturita"])
+  let gialle = "*#scheda-righe .ipo"
+  let verdi = "*#scheda-righe .verde"
+  var s = nuovaSessione()
+  s.avviaEditor(@["--dir", d, "Ospite"], root, @[("BCDD_EDITOR_PROVA_CLIC",
+    "#c-Sensore|" & gialle & "|" & verdi & "|?scheda-approva|?scheda-mat|@b-approva-intero|=a-num:D-9|@a-ok|" & gialle & "|" & verdi & "|?scheda-approva|!b-approva-intero|?FINE")])
+  discard attendi(s.trace, "sonda Q:FINE", 40)
+  sleep(500)
+  raccogli(s)
+  let q = sondeDi(s)
+  let ok = q.len >= 9
+  rec("AC-584", "la sessione risponde a tutte le sonde", ok, cut($q, 1200))
+  if ok:
+    proc cont(x, sel: string): int =
+      if not x.startsWith(sel & " "): return -1
+      let k = x[sel.len + 1 .. ^1].split(" ")[0]
+      if k.allCharsInSet({'0'..'9'}): parseInt(k) else: -1
+    rec("AC-584", "prima: gialle STATUS, EVENT e STATE (3 righe, cioè D = 2 più l'intestazione); verdi la promessa e il suo VERIFY (2 righe)",
+      cont(q[0], gialle) == 3 and cont(q[1], verdi) == 2, cut($q[0 .. 1], 400))
+    rec("AC-584", "prima: il riquadro «Da approvare» compare, nomina evento allarme e stato attivo, rimanda a «Approva il connettore intero», senza caselle",
+      "Da approvare" in q[2] and "evento allarme" in q[2] and "stato attivo" in q[2] and "Approva il connettore intero" in q[2] and "Approva le righe scelte" notin q[2], cut(q[2], 500))
+    rec("AC-584", "dopo l'approvazione dell'intero: nessuna riga gialla, verdi STATUS, EVENT, STATE, promessa e VERIFY (5 righe), nessun riquadro",
+      cont(q[4], gialle) == 0 and cont(q[5], verdi) == 5 and "ap-dip" notin q[6] and "evento allarme" notin q[6], cut($q[4 .. 6], 500))
+    rec("AC-584", "Sensore.csc dopo: STATUS RATIFIED BY D-9 (un ratify)", leggiSe(d / "Sensore.csc").contains("STATUS RATIFIED BY D-9") and azioniLanci(s).count("ratify") == 1, cut(leggiSe(d / "Sensore.csc"), 300))
+  s.finisci()
+
+# 080:7:22 AC-585: la memoria delle cartelle per cartella principale e le sottocartelle automatiche.
+# Prima senza finestra (la ricerca, la memoria), poi con la finestra (sessioni che condividono la stessa configurazione). Fixture sintetiche, nomi neutri.
+block w28cartelle:
+  let base = tmpBase / "w28"
+  let cA = base / "Alfa"
+  let cB = base / "Beta"
+  proc cscMin(nome: string): string = "CSC " & nome & " VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"prova\"\nEND\n"
+  proc metti(f, t: string) =
+    createDir(f.parentDir)
+    writeFile(f, t)
+  metti(cA / "Radice.csc", cscMin("Radice"))
+  metti(cA / "sub2" / "profonda" / "Due.csc", cscMin("Due"))
+  metti(cA / "sub1" / "Uno.csc", cscMin("Uno"))
+  metti(cA / ".nascosta" / "Hid.csc", cscMin("Hid"))
+  metti(cA / "nimcache" / "Nim.csc", cscMin("Nim"))
+  metti(cA / "senzacsc" / "nota.txt", "niente\n")
+  createDir(cA / "senzacsc" / "vuota")
+  metti(cA / "d1" / "d2" / "d3" / "d4" / "Quattro.csc", cscMin("Quattro"))        # profondità 4: dentro
+  metti(cA / "d1" / "d2" / "d3" / "d4" / "d5" / "Cinque.csc", cscMin("Cinque"))   # profondità 5: fuori
+  metti(cB / "Bi.csc", cscMin("Bi"))
+  let attese = @[cA / "d1" / "d2" / "d3" / "d4", cA / "sub1", cA / "sub2" / "profonda"]
+  let sotto = trovaSottocartelle(cA)
+  rec("AC-585", "la ricerca: solo le sottocartelle con un .csc dentro, fino a profondità 4, senza nascoste né nimcache, in ordine alfabetico", sotto == attese, $sotto)
+  rec("AC-585", "...e senza sottocartelle: nessuna", trovaSottocartelle(cB).len == 0, $trovaSottocartelle(cB))
+  let cfgU = base / "cfg_unit"
+  putEnv("XDG_CONFIG_HOME", cfgU)
+  var trovata = true
+  discard leggiMemoriaCartelle(cA, trovata)
+  rec("AC-585", "memoria assente: nessun insieme ricordato", not trovata, "")
+  let okA = ricordaMemoriaCartelle(cA, @[cA, cA / "sub1"])
+  let okB = ricordaMemoriaCartelle(cB, @[cB])
+  let mA = leggiMemoriaCartelle(cA, trovata)
+  rec("AC-585", "l'insieme si ricorda per cartella principale: A e B stanno insieme nel file e si rileggono ognuno il suo",
+    okA and okB and trovata and mA == @[cA, cA / "sub1"] and leggiMemoriaCartelle(cB, trovata) == @[cB], $mA)
+  discard ricordaMemoriaCartelle(cA, @[cA, cA / "sub2" / "profonda"])
+  rec("AC-585", "ricordare di nuovo A sostituisce la sua riga e lascia quella di B; nessun file temporaneo resta",
+    leggiMemoriaCartelle(cA, trovata) == @[cA, cA / "sub2" / "profonda"] and leggiMemoriaCartelle(cB, trovata) == @[cB] and not fileExists(fileMemoriaCartelle() & ".tmp") and
+    readFile(fileMemoriaCartelle()).splitLines().filterIt(it.len > 0).len == 2, readFile(fileMemoriaCartelle()))
+  let prima = readFile(fileMemoriaCartelle())
+  rec("AC-585", "un percorso con TAB o a capo non si ricorda (il formato è a righe e colonne): il file resta com'era", not ricordaMemoriaCartelle(cA, @[cA, base / "con\ttab"]) and readFile(fileMemoriaCartelle()) == prima, "")
+  delEnv("XDG_CONFIG_HOME")
+  if not xvfbOk:
+    senzaXvfb("AC-585", "sessione con Xvfb")
+  else:
+    let cfg = base / "cfg_sessioni"
+    let ex = @[("XDG_CONFIG_HOME", cfg)]
+    proc elencoFile(d: string): seq[string] =
+      for f in walkDirRec(d): result.add f
+      result.sort()
+    let primaA = elencoFile(cA)
+    let memo = cfg / "bcdd-editor" / "cartelle-memoria"
+    proc giro(args: seq[string], clic: string, attesaTraccia: string): (Sess, seq[string]) =
+      var ss = nuovaSessione()
+      ss.avviaEditor(args, root, ex & @[("BCDD_EDITOR_PROVA_CLIC", clic & "|?FINE")])
+      discard attendi(ss.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      result = (ss, sondeDi(ss))
+    block:
+      # prima apertura di A: A + sottocartelle (3), il messaggio dice quante; si toglie sub1 (la si sceglie, poi «Togli cartella»)
+      var (s, q) = giro(@["--lang", "it", "--dir", cA], "?esito|@b-cartelle|?cartelle-elenco|#car:2|@b-cartella-togli|?cartelle-elenco|?esito", "")
+      rec("AC-585", "prima apertura senza memoria: la principale più le sottocartelle con .csc (4 cartelle) e il messaggio dice quante", q.len >= 5 and "apertura cartelle=4" in leggiSe(s.trace) and "Prima apertura di questa cartella: aggiunte 3 sottocartelle con file .csc" in q[0], cut(q.join(" / "), 500))
+      rec("AC-585", "l'elenco «Cartelle» ha le sottocartelle trovate, dopo la principale", q.len >= 5 and "sub1" in q[1] and "profonda" in q[1] and "d4" in q[1], if q.len > 1: cut(q[1], 400) else: "")
+      rec("AC-585", "togliendo una sottocartella (sub1) l'elenco non l'ha più e il messaggio lo dice", q.len >= 5 and "sub1" notin q[2] and "tolta la cartella" in q[3], if q.len > 3: cut(q[2] & " / " & q[3], 400) else: "")
+      let lanciCheck = leggiSe(s.lanci)
+      rec("AC-585", "`bcdd check` riceve tutte le cartelle (la propria come `.` e le altre per percorso)", lanciCheck.count("--dir") >= 4 and lanciCheck.contains("--dir " & cA / "sub1"), cut(lanciCheck, 400))
+      s.finisci()
+      let righeM = leggiSe(memo).splitLines().filterIt(it.len > 0)
+      rec("AC-585", "la memoria è nel file di configurazione (una riga per cartella principale) e ha l'insieme dopo la rimozione", righeM.len == 1 and righeM[0] == [cA, cA / "d1" / "d2" / "d3" / "d4", cA / "sub2" / "profonda"].join("\t"), cut(leggiSe(memo), 300))
+    block:
+      # un altro progetto (B) non perde niente
+      var (s, q) = giro(@["--lang", "it", "--dir", cB], "?esito", "")
+      rec("AC-585", "B, senza sottocartelle: una sola cartella e nessun messaggio di prima apertura", "apertura cartelle=1" in leggiSe(s.trace) and q.len >= 1 and "Prima apertura" notin q[0], cut(q.join(" / "), 300))
+      s.finisci()
+    block:
+      # si riapre A con --dir: lo stesso insieme, comprese le esclusioni, senza messaggio
+      var (s, q) = giro(@["--lang", "it", "--dir", cA], "?esito|@b-cartelle|?cartelle-elenco", "")
+      rec("AC-585", "riaprendo A con --dir dopo aver aperto B: ritrova l'insieme (3 cartelle, senza sub1), nessun messaggio", "apertura cartelle=3" in leggiSe(s.trace) and q.len >= 3 and "Prima apertura" notin q[0] and "sub1" notin q[1] and "profonda" in q[1], cut(q.join(" / "), 500))
+      s.finisci()
+    block:
+      # una sottocartella nuova creata dopo: «Aggiungi le sottocartelle» aggiunge sub1 (tolta) e la nuova
+      metti(cA / "sub3" / "Tre.csc", cscMin("Tre"))
+      var (s, q) = giro(@["--lang", "it", "--dir", cA], "@b-cartelle|@b-cartella-sotto|?esito|?cartelle-elenco|@b-cartella-sotto|?esito", "")
+      rec("AC-585", "«Aggiungi le sottocartelle» aggiunge quelle nuove (sub1 e sub3) e lo dice", q.len >= 4 and "aggiunte 2 sottocartelle con file .csc" in q[0] and "sub1" in q[1] and "sub3" in q[1], cut(q.join(" / "), 600))
+      rec("AC-585", "...rifatto subito: «nessuna sottocartella nuova»", q.len >= 4 and "nessuna sottocartella nuova con file .csc" in q[2], cut(q.join(" / "), 600))
+      s.finisci()
+      rec("AC-585", "la memoria ha ora anche le due sottocartelle aggiunte", leggiSe(memo).contains(cA / "sub1") and leggiSe(memo).contains(cA / "sub3"), cut(leggiSe(memo), 400))
+    block:
+      # più --dir esplicite: valgono quelle e si ricordano per la prima
+      var (s, q) = giro(@["--lang", "it", "--dir", cA, "--dir", cB], "?esito", "")
+      rec("AC-585", "più --dir esplicite: valgono quelle (2 cartelle), senza ricerca delle sottocartelle", "apertura cartelle=2" in leggiSe(s.trace) and q.len >= 1 and "Prima apertura" notin q[0], cut(q.join(" / "), 300))
+      s.finisci()
+      let rr = leggiSe(memo).splitLines().filterIt(it.startsWith(cA & "\t"))
+      rec("AC-585", "...e si ricordano per la prima: A ricorda A + B", rr.len == 1 and rr[0] == cA & "\t" & cB, cut(leggiSe(memo), 400))
+      var (s2, q2) = giro(@["--lang", "it", "--dir", cA], "?esito", "")
+      rec("AC-585", "riaprendo A con una sola --dir: A + B (l'ultimo insieme ricordato)", "apertura cartelle=2" in leggiSe(s2.trace), leggiSe(s2.trace))
+      s2.finisci()
+    rec("AC-585", "niente scritto nelle cartelle del progetto: stessi file di prima", elencoFile(cA).filterIt("sub3" notin it) == primaA, "")
+
+# 080:7:23 AC-586: la Scheda non perde il testo del file, e la decisione del registro si sceglie da
+# una tendina con ricerca. Un connettore con 30 promesse da approvare e un registro con 50 decisioni; misure geometriche sotto Xvfb.
+block w29scheda:
+  if not xvfbOk:
+    senzaXvfb("AC-586", "sessione con Xvfb")
+  else:
+    let d = newWd0()
+    var reg = "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n"
+    for n in 1 .. 50: reg.add "| D-" & $n & " | decisione | Titolo numero " & $n & " di prova | " & (if n mod 7 == 0: "Aperto" else: "Chiuso") & " | f | p | 2026 | 2026 |\n"
+    writeFile(d / "WORK_REGISTER.md", reg)
+    var g = "CSC Grande VERSION 0.1\n  STATUS RATIFIED BY D-3\n  PURPOSE \"Un connettore di prova\"\n"
+    for n in 1 .. 30: g.add "  GUARANTEE g" & $n & " STATUS HYPOTHESIS: VERBAL \"La promessa numero " & $n & " vale\"\n                VERIFY BY INSPECTION \"la scheda " & $n & "\"\n"
+    g.add "END\n"
+    writeFile(d / "Grande.csc", g)
+    proc cifra(x, k: string): int =
+      let i = x.find(" " & k & "=")
+      if i < 0: return -9999
+      var j = i + k.len + 2
+      var t = ""
+      while j < x.len and (x[j].isDigit or (x[j] == '-' and t.len == 0)):
+        t.add x[j]
+        inc j
+      if t.len == 0: -9999 else: parseInt(t)
+    proc sess(clic: string, tema = ""): (Sess, seq[string]) =
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "#alb:@csc|#alb:@csc/Grande|" & tema & clic & "|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      result = (s, sondeDi(s))
+    block:
+      var (s, q) = sess("}#scheda-approva|}#scheda-righe|?scheda-approva|_#scheda-approva:100|}#a-menu-cerca|?a-menu|!a-menu-cerca|@a-menu-freccia|?a-menu|}#a-menu|=a-menu-cerca:titolo numero 3|+#a-menu .ap-voce-menu:not([hidden])|?a-menu|" &
+        ":a-menu-cerca:ArrowDown|:a-menu-cerca:ArrowDown|:a-menu-cerca:Enter|!a-num|?a-menu|!a-menu-cerca|:a-menu-cerca:ArrowDown|?a-menu|:a-menu-cerca:Escape|?a-menu|@a-menu-freccia|@a-voce-42|!a-num|?a-menu")
+      let ok = q.len >= 18
+      rec("AC-586", "la sessione risponde a tutte le sonde", ok, $q.len & " " & cut($q, 800))
+      if ok:
+        rec("AC-586", "«Da approvare» ha 30 righe ma sta in una zona alta al più il 40 % della finestra (con un margine), e scorre al suo interno",
+          cifra(q[0], "h") > 0 and cifra(q[0], "h") <= cifra(q[0], "finestra_h") * 40 div 100 + 2 and q[0].contains("scorre=true") and "Promessa g30" in q[2], q[0])
+        rec("AC-586", "il testo del file resta visibile: il suo alto è dentro l'area visibile della Scheda e ha almeno 10 rem",
+          q[1].contains("visibile=true") and cifra(q[1], "top") < cifra(q[1], "scheda_bottom") - 20 and cifra(q[1], "scheda_scroll") == 0 and cifra(q[1], "h") >= 160, q[1])
+        rec("AC-586", "la tendina chiusa è una riga: il campo alto al più 40 px, l'elenco nascosto, nessun valore scelto", cifra(q[4], "h") in 10 .. 40 and "a-menu nascosto" in q[5] and q[6].endsWith("valore="), cut(q[4] & " / " & q[5] & " / " & q[6], 300))
+        rec("AC-586", "aperta con la freccia: l'elenco compare, ha le 50 decisioni nell'ordine del menu (D-50 sopra D-1), sta in un riquadro che scorre e non esce dalla finestra",
+          "a-menu visibile" in q[7] and q[7].find("D-50") < q[7].find("D-49") and q[7].find("D-2 ") < q[7].find("D-1 ") and "(Aperto)" in q[7] and q[8].contains("scorre=true") and cifra(q[8], "bottom") <= cifra(q[8], "finestra_h"), cut(q[8], 300))
+        rec("AC-586", "scrivendo `titolo numero 3` l'elenco si restringe a 11 voci e resta aperto", cifra(q[9], "voci") == 11 and "a-menu visibile" in q[10], cut(q[9] & " / " & q[10], 200))
+        rec("AC-586", "con la tastiera: due frecce e Invio scelgono la seconda voce (D-38), che va nel campo del numero; la tendina si chiude e il campo mostra la voce",
+          "valore=D-38" in q[11] and "a-menu nascosto" in q[12] and "valore=D-38 — Titolo numero 38 di prova" in q[13], cut(q[11] & " / " & q[12] & " / " & q[13], 400))
+        rec("AC-586", "una freccia giù riapre l'elenco; Esc lo chiude senza cambiare la scelta", "a-menu visibile" in q[14] and "a-menu nascosto" in q[15], cut(q[14], 60) & " / " & q[15])
+        rec("AC-586", "col mouse (freccia, voce D-42): il numero è D-42 e la tendina si chiude", "valore=D-42" in q[16] and "a-menu nascosto" in q[17], cut(q[16] & " / " & q[17], 300))
+      s.finisci()
+    block:
+      # la scelta dalla tendina approva come prima: `ratify` con quel numero, sulle righe scelte; il registro non cambia
+      let regPrima = readFile(d / "WORK_REGISTER.md")
+      var (s, q) = sess("@a-sel-g1|@a-sel-g2|_#scheda-approva:100|@a-menu-freccia|@a-voce-42|!a-num|!a-ok|@a-ok")
+      rec("AC-586", "scelto D-42 dalla tendina e approvato: `ratify` parte con D-42, le promesse g1 e g2 sono `RATIFIED BY D-42`, il registro è uguale",
+        q.len >= 2 and righe(s.lanci).anyIt(it.startsWith("ratify") and it.endsWith("D-42")) and readFile(d / "Grande.csc").count("RATIFIED BY D-42") >= 2 and readFile(d / "WORK_REGISTER.md") == regPrima,
+        cut(leggiSe(s.lanci), 400) & " " & cut(q.join(" / "), 200))
+      s.finisci()
+
+# 080:7:24 AC-587: «↑ Contenitore» nella barra del Banco, solo navigazione. Fixture sintetiche (nomi neutri).
+block:
+  proc fxSu(righe: openArray[(string, string, string)]): string =
+    # (nome, righe COMPOSED OF, altro) -> un'entità per riga
+    let d = newWd0()
+    for (n, parti, altro) in righe:
+      writeFile(d / (n & ".csc"), "ENTITY " & n & " VERSION 0.1\n  PURPOSE \"Entità di prova " & n & "\"\n" & altro & (if parti.len > 0: "  COMPOSED OF\n" & parti else: "") & "END\n")
+    d
+  block:
+    # tre livelli A > B > C, via albero (con catena) e senza catena
+    let d = fxSu([("A", "    b : B\n", ""), ("B", "    c : C\n", ""), ("C", "", "")])
+    let prima = fotografia(d)
+    var s = sessAlbero(d, "#tri:A/b|#alb:A/b/c|@b-apri|?percorso|!b-su|~b-su|@b-su|?percorso|?b-togli|@b-su|?percorso|!b-su|~b-su|?b-togli|" &
+      "{C|?percorso|!b-su|@b-su|?percorso|?b-togli|@b-su|?percorso|!b-su|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 17
+    rec("AC-587", "la sessione risponde a tutte le sonde", ok, cut($q, 900))
+    if ok:
+      rec("AC-587", "C scelto dall'albero (Apri C dal posto A/b/c): il percorso è «A / B / C», «↑» acceso e dice che sale a B",
+        q[0].endsWith("A / B / C") and "acceso" in q[1] and "Sali a B" in q[2], cut($q[0 .. 2], 400))
+      rec("AC-587", "un clic su «↑»: si sale a B (percorso «A / B»), da dentro, con la parte c puntata",
+        q[3].endsWith("A / B") and "Togli la parte c" in q[4], cut($q[3 .. 4], 300))
+      rec("AC-587", "un secondo clic: si sale ad A (percorso «… / A»), con la parte b puntata; poi «↑» è spento e dice che A è di primo livello",
+        q[5].endsWith("/ A") and "spento" in q[6] and "primo livello" in q[7] and "Togli la parte b" in q[8], cut($q[5 .. 8], 500))
+      rec("AC-587", "senza catena (Banco portato su C senza passare dall'albero): il percorso si ricostruisce, «A / B / C», e «↑» sale a B e poi ad A",
+        q[10].endsWith("A / B / C") and "acceso" in q[11] and q[12].endsWith("A / B") and "Togli la parte c" in q[13] and q[14].endsWith("/ A") and "spento" in q[15], cut($q[10 .. 15], 700))
+    rec("AC-587", "niente scritto: nessun file cambia, nessun save", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+  block:
+    # C usato in due contenitori: il menu con «Contenitore — parte»
+    let d = fxSu([("X", "    c1 : C\n", ""), ("Y", "    c2 : C\n", ""), ("C", "", "")])
+    let prima = fotografia(d)
+    var s = sessAlbero(d, "{C|!b-su|~b-su|@b-su|?menu-su|*#menu-su .btn|@su-voce-1|?menu-su|?percorso|?b-togli|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 9
+    rec("AC-587", "la sessione risponde a tutte le sonde (due contenitori)", ok, cut($q, 900))
+    if ok:
+      rec("AC-587", "C sta in X (c1) e in Y (c2): «↑» acceso, il titolo dice di scegliere; il clic apre un menu con due voci «X — c1» e «Y — c2»",
+        "acceso" in q[1] and "scegli a quale salire" in q[2] and "visibile" in q[3] and "X — c1" in q[4] and "Y — c2" in q[4] and q[4].startsWith("*#menu-su .btn 2"), cut($q[1 .. 4], 500))
+      rec("AC-587", "la seconda voce (Y — c2) porta a Y da dentro con c2 puntata; il menu si chiude",
+        "assente" in q[5] and q[6].endsWith("/ Y") and "Togli la parte c2" in q[7], cut($q[5 .. 7], 400))
+    rec("AC-587", "niente scritto (due contenitori)", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+  block:
+    # una parte dentro una VARIANT: si seleziona la variante giusta del composto
+    let d = fxSu([("K", "", ""), ("Xa", "", ""), ("Xb", "", ""), ("Yb", "", ""),
+      ("Comp", "    k : K\n  VARIANT m = a\n    x : Xa\n  VARIANT m = b\n    x : Xb\n    y : Yb\n", "")])
+    let prima = fotografia(d)
+    var s = sessAlbero(d, "{Xa|@b-su|?p-x|?p-y|{Yb|!b-su|@b-su|?p-x|?p-y|?percorso|?b-togli|{Xb|@b-su|?p-x|?p-y|{Xa|@b-su|?p-x|?p-y|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 16
+    rec("AC-587", "la sessione risponde a tutte le sonde (varianti)", ok, cut($q, 900))
+    if ok:
+      rec("AC-587", "Xa sta nella variante a (la mostrata): si sale a Comp, p-x è Xa, niente p-y",
+        "Xa" in q[1] and "assente" in q[2], cut($q[1 .. 2], 300))
+      rec("AC-587", "Yb sta solo nella variante b: «↑» sale a Comp e sceglie la variante b (x = Xb, y = Yb), con y puntata",
+        "acceso" in q[4] and "Xb" in q[5] and "Yb" in q[6] and q[7].endsWith("/ Comp") and "Togli la parte y" in q[8], cut($q[4 .. 8], 500))
+      rec("AC-587", "Xb (variante b): resta la b; poi Xa (variante a): si torna alla a",
+        "Xb" in q[10] and "Yb" in q[11] and "Xa" in q[13] and "assente" in q[14], cut($q[10 .. 14], 500))
+    rec("AC-587", "niente scritto (varianti)", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+
 spegni(xvfb)
 removeDir(tmpBase)
 var acFail0 = 0

@@ -35,6 +35,14 @@ if a.scegli:
   for c in sc.cartelle:
     if percorsoPulito(c) notin apri.dirs.mapIt(percorsoPulito(it)): apri.dirs.add c
   apri.dir = apri.dirs[0]
-if apri.dirs.allIt(dirExists(it)): discard ricordaCartelle(apri.dirs)     # le cartelle dell'ultima apertura; la lingua ha il suo file accanto
+if apri.dirs.allIt(dirExists(it)):
+  let ins = insiemeAvvio(apri.dirs)                  # l'insieme ricordato per la cartella principale, o la prima volta le sue sottocartelle
+  chiaveMemoria = apri.dirs[0]
+  if ins.dirs != apri.dirs:
+    apri.dirs = ins.dirs
+    apri.dir = apri.dirs[0]
+  if ins.aggiunte > 0: avvisoAvvio = tx(kSottoAvvio, testoSottoAggiunte(ins.aggiunte))
+  if ins.ricorda: discard ricordaMemoriaCartelle(apri.dirs[0], apri.dirs)
+  discard ricordaCartelle(apri.dirs)     # le cartelle dell'ultima apertura; la lingua ha il suo file accanto
 apriFinestra(apri)
 quit(0)

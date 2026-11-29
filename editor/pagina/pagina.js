@@ -685,20 +685,91 @@ function apriNodo(n) {
   vista = haVistaDentro(e) ? 'dentro' : 'fuori';
   ridisegna();
 }
-// la chiave dell'albero dell'entità che il Banco mostra: la riga scelta se è lei, oppure il suo contenitore, oppure la prima che la mostra
-function chiaveCorrente() {
-  if (!corrente) return null;
+// la chiave dell'albero dell'entità che il Banco mostra: la riga scelta se è lei, oppure il suo contenitore; se la via non ha lasciato la riga
+// (ricerca, «Vai a», salvataggio), la catena che il modello dà quando ogni livello ha un solo contenitore; se no, la prima riga che la mostra.
+// `sicura` dice che la chiave è quella della via fatta (albero) e non una ricostruzione o la prima trovata.
+function catenaCorrente() {
+  if (!corrente) return {chiave: null, sicura: false};
   var k = albSel && nodiAlbero[albSel] ? albSel : null;
   if (k) {
-    if (nodiAlbero[k].entita === corrente) return k;
+    if (nodiAlbero[k].entita === corrente) return {chiave: k, sicura: true};
     var su = k.lastIndexOf('/');
-    if (su > 0 && nodiAlbero[k.substring(0, su)] && nodiAlbero[k.substring(0, su)].entita === corrente) return k.substring(0, su);
+    if (su > 0 && nodiAlbero[k.substring(0, su)] && nodiAlbero[k.substring(0, su)].entita === corrente) return {chiave: k.substring(0, su), sicura: true};
   }
-  if (nodiAlbero[corrente] && nodiAlbero[corrente].entita === corrente) return corrente;
+  if (nodiAlbero[corrente] && nodiAlbero[corrente].entita === corrente) return {chiave: corrente, sicura: true};
+  var ku = chiaveUnica(corrente);
+  if (ku && nodiAlbero[ku] && nodiAlbero[ku].entita === corrente) return {chiave: ku, sicura: false};
   var prima = null;
   Object.keys(nodiAlbero).forEach((c) => { if (prima === null && nodiAlbero[c].entita === corrente && c.charAt(0) !== '@') prima = c; });
-  return prima;
+  return {chiave: prima, sicura: false};
 }
+function chiaveCorrente() { return catenaCorrente().chiave; }
+// Risalire al contenitore. I contenitori di un'entità si calcolano dal modello: le entità che hanno un posto di quel tipo, anche dentro una VARIANT.
+function contenitoriDi(nome) {
+  var r = [];
+  M.entita.forEach((e) => partiTutte(e).forEach((p) => {
+    if (p.entita !== nome) return;
+    var x = r.filter((y) => y.c === e.nome && y.posto === p.parte)[0];
+    if (!x) { x = {c: e.nome, posto: p.parte, parti: []}; r.push(x); }
+    x.parti.push(p);
+  }));
+  return r;
+}
+// la chiave dell'albero di `nome` quando ogni livello ha un solo contenitore, fino a un'entità di primo livello; se no null
+function chiaveUnica(nome, visti) {
+  visti = visti || [];
+  if (visti.indexOf(nome) >= 0) return null;
+  var c = contenitoriDi(nome);
+  if (c.length === 0) return entita(nome) ? nome : null;
+  if (c.length > 1) return null;
+  var su = chiaveUnica(c[0].c, visti.concat([nome]));
+  return su === null ? null : su + '/' + c[0].posto;
+}
+// dove si può salire dall'entità sul Banco: lungo la catena dell'albero se la via l'ha fatta, se no dal modello
+function opzioniSu() {
+  if (!corrente || !M) return [];
+  var cc = catenaCorrente();
+  if (cc.sicura && cc.chiave) {
+    var s = cc.chiave.lastIndexOf('/');
+    var np = nodiAlbero[cc.chiave], nc = s > 0 ? nodiAlbero[cc.chiave.substring(0, s)] : null;
+    if (np && nc && np.posto !== null && !nc.mancante) return [{c: nc.entita, posto: np.posto, chiave: cc.chiave.substring(0, s)}];
+  }
+  return contenitoriDi(corrente).map((x) => ({c: x.c, posto: x.posto, chiave: chiaveUnica(x.c)}));
+}
+// sale: il Banco mostra il contenitore da dentro, con la parte da cui si viene puntata; se la parte sta in una variante, si sceglie quella variante
+function vaiSu(o) {
+  var ec = entita(o.c), da = corrente;
+  if (!ec) return;
+  var cand = partiTutte(ec).filter((p) => p.parte === o.posto && p.entita === da);
+  if (cand.length && !cand.some((p) => ec.parti.indexOf(p) >= 0)) {
+    var pv = cand[0].variante;
+    for (var ix = 0; pv && ix < ec.varianti.length; ix++) if (ec.varianti[ix].dimensione === pv.dimensione) selVar[ec.nome][ix] = pv.scelta;
+    applicaVariante(ec);
+  }
+  chiudiModulo();
+  albSel = o.chiave || null;
+  corrente = o.c;
+  puntato = {tipo: 'parte', parte: o.posto};
+  sel = {tipo: 'entita', nome: o.c};
+  vista = 'dentro';
+  ridisegna();
+}
+function chiudiMenuSu() { var m = $('menu-su'); if (m) m.remove(); }
+function apriMenuSu(b, lista) {
+  var m = el('div', 'menu-altro menu-su');
+  m.id = 'menu-su';
+  m.setAttribute('role', 'menu');
+  m.setAttribute('aria-label', T('su_menu_aria', corrente));
+  lista.forEach((o, i) => {
+    var v = pulsante('su-voce-' + i, o.c + ' — ' + o.posto, 'neutro', () => { chiudiMenuSu(); vaiSu(o); });
+    v.setAttribute('role', 'menuitem');
+    m.appendChild(v);
+  });
+  $('azioni').appendChild(m);
+  if (m.firstChild) m.firstChild.focus();
+}
+document.addEventListener('click', (ev) => { if (ev.target !== $('b-su')) chiudiMenuSu(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') chiudiMenuSu(); });
 function nodoDelPosto(parte) {
   var kc = chiaveCorrente();
   var n = kc ? nodiAlbero[kc + '/' + parte] : null;
@@ -1022,6 +1093,14 @@ function ridisegnaAzioni() {
   var a = $('azioni');
   svuota(a);
   var e = entita(corrente);
+  if (e) {
+    // «↑ Contenitore» porta all'entità che contiene quella mostrata; solo navigazione, non scrive niente
+    var su = opzioniSu();
+    var bsu = pulsante('b-su', T('su_testo'), '', () => { chiudiMenuSu(); if (su.length === 1) vaiSu(su[0]); else apriMenuSu(bsu, su); }, su.length === 0);
+    bsu.title = su.length === 0 ? T('su_nessuno', e.nome) : (su.length === 1 ? T('su_uno', su[0].c, e.nome, su[0].posto) : T('su_piu', e.nome));
+    if (su.length > 1) bsu.setAttribute('aria-haspopup', 'menu');
+    a.appendChild(bsu);
+  }
   a.appendChild(pulsante('b-nuova', T('b_nuova_entita'), '', () => apriModulo('nuova')));
   if (!e) { aggiungiAnnulla(a); if (inAttesa()) for (var j = 0; j < a.childNodes.length; j++) a.childNodes[j].disabled = true; return; }
   var bp = pulsante('b-pubblico', T('b_connettore_pubblico'), '', () => apriModulo('pubblico'));
@@ -3012,6 +3091,30 @@ function motivoScrive(sc) {
   if (m.cod === 'rf') return rifMotivo(m.err);
   return T('ap_motivo_' + m.cod, m.a);
 }
+// La tendina delle decisioni sta in un riquadro `fixed` (non lo taglia il riquadro «Da approvare», che scorre): sotto il campo, o sopra
+// se sotto manca lo spazio. Si ricalcola a ogni scorrimento o ridimensionamento; un clic fuori dalla tendina la chiude.
+function posizionaMenu() {
+  var l = $('a-menu'), c = $('a-menu-cerca');
+  if (!l || !c || l.hidden) return;
+  var r = c.getBoundingClientRect();
+  var sotto = window.innerHeight - r.bottom - 8, sopra = r.top - 8;
+  var su = sotto < 140 && sopra > sotto;
+  l.style.left = Math.round(r.left) + 'px';
+  l.style.width = Math.round(r.width + ($('a-menu-freccia') ? $('a-menu-freccia').offsetWidth : 0)) + 'px';
+  l.style.maxHeight = Math.max(80, Math.min(208, su ? sopra : sotto)) + 'px';
+  if (su) { l.style.top = 'auto'; l.style.bottom = Math.round(window.innerHeight - r.top + 2) + 'px'; }
+  else { l.style.bottom = 'auto'; l.style.top = Math.round(r.bottom + 2) + 'px'; }
+}
+window.addEventListener('resize', posizionaMenu);
+document.addEventListener('scroll', posizionaMenu, true);
+document.addEventListener('mousedown', (ev) => {
+  var l = $('a-menu');
+  if (l && !l.hidden && !(ev.target.closest && ev.target.closest('#a-menu, #a-menu-cerca, #a-menu-freccia'))) {
+    l.hidden = true;
+    var c = $('a-menu-cerca');
+    if (c) c.setAttribute('aria-expanded', 'false');
+  }
+}, true);
 function campoNumero(box, aggiorna, ctx) {
   var o = oggettoSel();
   var fx = o && M && M.ext ? M.ext[o.file] : null;
@@ -3021,8 +3124,11 @@ function campoNumero(box, aggiorna, ctx) {
   var riga = el('div', 'muto piccolo', ri.reg ? ri.riga : '');
   riga.id = 'a-reg';
   box.appendChild(riga);
+  // il menu è una tendina con campo di ricerca (combobox ARIA): chiusa è una riga sola,
+  // aperta mostra l'elenco in un riquadro fisso sotto (o sopra) il campo, che scorre al suo interno; stesse voci, stesso ordine, stessi filtri di M1-M9
   var menu = el('div', 'ap-menu-box');
   var ml = el('label', null, T('ap_menu'));
+  ml.htmlFor = 'a-menu-cerca';
   var cerca = el('input');
   cerca.id = 'a-menu-cerca';
   cerca.type = 'text';
@@ -3030,38 +3136,113 @@ function campoNumero(box, aggiorna, ctx) {
   cerca.placeholder = T('ap_menu_cerca');
   cerca.setAttribute('autocomplete', 'off');
   cerca.setAttribute('spellcheck', 'false');
+  cerca.setAttribute('role', 'combobox');
+  cerca.setAttribute('aria-autocomplete', 'list');
+  cerca.setAttribute('aria-haspopup', 'listbox');
+  cerca.setAttribute('aria-controls', 'a-menu');
+  cerca.setAttribute('aria-expanded', 'false');
+  var freccia = el('button', 'btn neutro ap-combo-freccia', '▾');
+  freccia.type = 'button';
+  freccia.id = 'a-menu-freccia';
+  freccia.tabIndex = -1;
+  freccia.title = T('ap_menu_apri');
+  freccia.setAttribute('aria-label', T('ap_menu_apri'));
+  var riga1 = el('div', 'ap-combo-riga');
+  riga1.appendChild(cerca);
+  riga1.appendChild(freccia);
   var lista = el('div', 'ap-menu');
   lista.id = 'a-menu';
+  lista.setAttribute('role', 'listbox');
+  lista.hidden = true;
   var nota = el('div', 'muto piccolo');
   nota.id = 'a-menu-nota';
-  ml.appendChild(cerca);
   menu.appendChild(ml);
+  menu.appendChild(riga1);
   menu.appendChild(lista);
   menu.appendChild(nota);
   var voci = ri.reg ? ri.reg.menu : [];
   var bottoni = [];
+  var filtro = '';          // quello che la persona ha scritto: dopo una scelta il campo mostra la voce, ma l'elenco riaperto è intero
+  var attiva = -1;          // l'indice (in `bottoni`) della voce evidenziata con la tastiera
   var i = el('input');
   var mostra = () => {};
+  var visibili = () => bottoni.filter((x) => !x[0].hidden);
+  var evidenzia = (k) => {
+    var v = visibili();
+    bottoni.forEach((x) => { x[0].classList.remove('att'); x[0].setAttribute('aria-selected', 'false'); });
+    attiva = -1;
+    cerca.removeAttribute('aria-activedescendant');
+    if (k >= 0 && k < v.length) {
+      attiva = bottoni.indexOf(v[k]);
+      v[k][0].classList.add('att');
+      v[k][0].setAttribute('aria-selected', 'true');
+      cerca.setAttribute('aria-activedescendant', v[k][0].id);
+      if (v[k][0].scrollIntoView) v[k][0].scrollIntoView({block: 'nearest'});
+    }
+  };
+  var chiudi = () => { lista.hidden = true; cerca.setAttribute('aria-expanded', 'false'); evidenzia(-1); };
+  var apriTendina = () => {
+    if (cerca.disabled || voci.length === 0) return;
+    lista.hidden = false;
+    cerca.setAttribute('aria-expanded', 'true');
+    posizionaMenu();
+  };
+  var scegli = (v, testo) => {
+    appr.numero = v.num;
+    i.value = v.num;
+    cerca.value = testo;
+    filtro = '';
+    filtra();
+    chiudi();
+    mostra();
+    aggiorna();
+  };
   voci.forEach((v) => {
     var testo = v.num + ' — ' + v.titolo + (v.stato ? ' (' + v.stato + ')' : '') + (v.volte > 1 ? ' ' + T('ap_menu_volte', v.volte) : '');
     var b = el('button', 'btn neutro ap-voce-menu', testo);
     b.type = 'button';
     b.id = 'a-voce-' + v.n;
+    b.tabIndex = -1;
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', 'false');
     b.setAttribute('data-id', 'a-voce-' + v.n);
     b.title = v.riga;
-    b.addEventListener('click', () => { appr.numero = v.num; i.value = v.num; mostra(); aggiorna(); });
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());       // il campo non perde il fuoco mentre si sceglie col mouse
+    b.addEventListener('click', () => scegli(v, testo));
     lista.appendChild(b);
     bottoni.push([b, (v.num + ' ' + v.titolo).toLowerCase()]);
   });
   var filtra = () => {
-    var q = cerca.value.trim().toLowerCase();
+    var q = filtro.trim().toLowerCase();
     var n = 0;
     bottoni.forEach((x) => { var si = q === '' || x[1].indexOf(q) >= 0; x[0].hidden = !si; if (si) n++; });
     nota.textContent = !ri.reg ? ri.motivo : (voci.length === 0 ? T('ap_menu_vuoto') : (n === 0 ? T('ap_menu_nessuna') : ''));
   };
-  cerca.addEventListener('input', filtra);
+  cerca.addEventListener('input', () => { filtro = cerca.value; filtra(); evidenzia(-1); apriTendina(); });
+  cerca.addEventListener('click', () => { if (lista.hidden) apriTendina(); });
+  cerca.addEventListener('keydown', (ev) => {
+    var v = visibili();
+    var k = v.findIndex((x) => bottoni.indexOf(x) === attiva);
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (lista.hidden) { apriTendina(); return; }
+      if (v.length === 0) return;
+      evidenzia(ev.key === 'ArrowDown' ? (k < 0 ? 0 : Math.min(k + 1, v.length - 1)) : (k <= 0 ? 0 : k - 1));
+    } else if (ev.key === 'Enter') {
+      if (!lista.hidden && k >= 0) { ev.preventDefault(); v[k][0].click(); }
+    } else if (ev.key === 'Escape') {
+      if (!lista.hidden) { ev.preventDefault(); ev.stopPropagation(); chiudi(); }
+    } else if (ev.key === 'Tab') {
+      chiudi();
+    }
+  });
+  freccia.addEventListener('mousedown', (ev) => ev.preventDefault());
+  freccia.addEventListener('click', () => {
+    if (cerca.disabled) return;
+    if (lista.hidden) { filtro = ''; filtra(); apriTendina(); cerca.focus(); } else chiudi();
+  });
   cerca.disabled = !ri.reg || voci.length === 0;
-  lista.hidden = !ri.reg || voci.length === 0;
+  freccia.disabled = cerca.disabled;
   filtra();
   box.appendChild(menu);
   // «Nuova decisione»
@@ -3338,7 +3519,8 @@ function ridisegnaApprova() {
     for (var k in appr.scelte) if (!ancora[k]) delete appr.scelte[k];
   }
   var modo = appr ? appr.modo : 'elenco';
-  if (modo === 'elenco' && da.length === 0) { box.hidden = true; return; }
+  var dip = o.scheda.dipendono || [];   // BCDD/: dichiarazioni che si approvano con l'intestazione, non caselle
+  if (modo === 'elenco' && da.length === 0 && dip.length === 0) { box.hidden = true; return; }
   if (modo === 'intero' && o.scheda.intero === null) { appr = null; box.hidden = true; return; }
   box.hidden = false;
   var riga = el('div', 'riga-btn');
@@ -3362,6 +3544,10 @@ function ridisegnaApprova() {
     }
   } else {
     box.appendChild(el('div', 'cc-testa', T('ap_da_approvare')));
+    if (dip.length > 0) {
+      box.appendChild(el('div', 'cc-msg ap-dip', T('ap_dipendono', dip.map((x) => { var v = voceTesto(x); return v.charAt(0).toLowerCase() + v.slice(1); }).join(', '))));
+      if (da.length === 0) return;   // restano solo le dichiarazioni dell'intestazione: niente caselle, niente numero
+    }
   }
   if (blocca.length > 0) {
     box.appendChild(el('div', 'cc-msg cc-err', T('ap_prima_errori')));
@@ -4218,6 +4404,7 @@ function apriChiudiCartelle(apri) {
 $('b-cartelle').addEventListener('click', () => apriChiudiCartelle(!cartelleAperto()));
 $('b-cartelle-chiudi').addEventListener('click', () => apriChiudiCartelle(false));
 $('b-cartella-aggiungi').addEventListener('click', () => invia({azione: 'cartella_aggiungi', indice: '0'}));
+$('b-cartella-sotto').addEventListener('click', () => invia({azione: 'cartella_sotto', indice: '0'}));
 $('b-cartella-togli').addEventListener('click', () => {
   var i = (M.cartelle || []).findIndex((c) => c.selezionata);
   if (i >= 0 && M.cartelle.length > 1) invia({azione: 'cartella_togli', indice: String(i)});

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Noli Paolo
 # 001:1:1 edbcdd: gli argomenti dell'editor e la lettura di `bcdd check --json`. Puro: nessun GTK.
-import std/[json, strutils, tables, os, unicode]
+import std/[json, strutils, tables, os, unicode, algorithm, sequtils]
 import edtesti
 
 const
@@ -171,6 +171,108 @@ proc ricordaCartelle*(dirs: seq[string]): bool =
     false
 
 proc ricordaCartella*(dir: string): bool = ricordaCartelle(@[dir])
+
+# La memoria per cartella principale e le sottocartelle automatiche.
+const
+  profondMaxSotto* = 4          # 001:5:7 quanto in basso si cercano le sottocartelle con file `.csc`
+  visiteMaxSotto = 3000         # 001:5:8 tetto alle cartelle guardate (una cartella di rete lenta non blocca l'apertura)
+  sottoMax* = 60                # 001:5:9 tetto alle sottocartelle aggiunte da sole (la riga di comando di `bcdd` ha un limite, su Windows 32 k)
+  memoriaMaxRighe = 200
+
+proc fileMemoriaCartelle*(): string = cartellaConfigurazione() / "bcdd-editor" / "cartelle-memoria"
+
+proc chiaveCartella*(d: string): string =
+  ## 001:5:10 La chiave della memoria: il percorso assoluto senza separatori in fondo (su Windows, senza distinguere le maiuscole e con `\`).
+  result = percorsoPulito(d)
+  when defined(windows): result = result.toLowerAscii.replace('/', '\\')
+
+proc percorsoMemorizzabile(d: string): bool = d.len > 0 and '\t' notin d and '\n' notin d and '\r' notin d
+
+proc leggiMemoriaCartelle*(principale: string, trovata: var bool): seq[string] =
+  ## 001:5:11 L'insieme ricordato per la cartella principale: righe `principale TAB cartella TAB cartella...` (la principale è sempre la prima della riga);
+  ## `trovata` dice se c'è una riga per quella principale. Le cartelle che non esistono più restano nell'elenco: il chiamante le salta.
+  trovata = false
+  try:
+    let k = chiaveCartella(principale)
+    for r in readFile(fileMemoriaCartelle()).split('\n'):
+      let c = r.strip(chars = {'\r'}).split('\t')
+      if c.len > 0 and c[0].len > 0 and chiaveCartella(c[0]) == k:
+        trovata = true
+        result = @[]
+        for x in c:
+          if x.len > 0 and x notin result: result.add x
+  except CatchableError:
+    discard
+
+proc ricordaMemoriaCartelle*(principale: string, dirs: seq[string]): bool =
+  ## 001:5:12 Mette l'insieme per la cartella principale (in fondo al file, le altre righe restano), con un file temporaneo e la sostituzione; mai nella
+  ## cartella del progetto. false se non ci riesce o se un percorso ha TAB o a capo (la scelta vale per la finestra aperta).
+  try:
+    let k = chiaveCartella(principale)
+    var righe: seq[string]
+    try:
+      for r in readFile(fileMemoriaCartelle()).split('\n'):
+        let c = r.strip(chars = {'\r'}).split('\t')
+        if c.len > 0 and c[0].len > 0 and chiaveCartella(c[0]) != k: righe.add r.strip(chars = {'\r'})
+    except CatchableError:
+      discard
+    var nuova: seq[string]
+    for d in dirs:
+      let a = percorsoPulito(d)
+      if not percorsoMemorizzabile(a): return false
+      if a notin nuova: nuova.add a
+    righe.add nuova.join("\t")
+    if righe.len > memoriaMaxRighe: righe = righe[righe.len - memoriaMaxRighe .. ^1]
+    let f = fileMemoriaCartelle()
+    createDir(parentDir(f))
+    let tmp = f & ".tmp"
+    writeFile(tmp, righe.join("\n") & "\n")
+    moveFile(tmp, f)
+    true
+  except CatchableError:
+    false
+
+proc trovaSottocartelle*(radice: string): seq[string] =
+  ## 001:5:13 Le sottocartelle di `radice` (ricorsive, fino a `profondMaxSotto`) che hanno almeno un `.csc` direttamente dentro, in ordine alfabetico del
+  ## percorso. Si saltano le cartelle nascoste, `nimcache` e i collegamenti a cartelle; al più `visiteMaxSotto` cartelle guardate e `sottoMax` trovate.
+  var visite = 0
+  proc scendi(d: string, prof: int, fuori: var seq[string]) =
+    if prof > profondMaxSotto or visite >= visiteMaxSotto: return
+    inc visite
+    var figli: seq[string]
+    var haCsc = false
+    try:
+      for (k, p) in walkDir(d, relative = false, checkDir = false):
+        let n = extractFilename(p)
+        case k
+        of pcDir:
+          if n.len > 0 and n[0] != '.' and n != "nimcache": figli.add p
+        of pcFile, pcLinkToFile:
+          if n.endsWith(".csc"): haCsc = true
+        else: discard
+    except CatchableError:
+      return
+    if prof > 0 and haCsc: fuori.add d
+    for f in figli: scendi(f, prof + 1, fuori)
+  scendi(percorsoPulito(radice), 0, result)
+  result.sort(proc(a, b: string): int = cmp(a.toLowerAscii, b.toLowerAscii))
+  if result.len > sottoMax: result.setLen(sottoMax)
+
+proc insiemeAvvio*(dirs: seq[string]): tuple[dirs: seq[string], aggiunte: int, ricorda: bool] =
+  ## 001:5:14 Le cartelle con cui si apre: più di una data (`--dir` ripetuto o scelta multipla) valgono così; una sola: l'insieme ricordato per
+  ## quella cartella principale (con la principale per prima, senza le cartelle sparite), oppure, la prima volta, la principale più le sue
+  ## sottocartelle con file `.csc` (`aggiunte` è quante). Niente si scrive qui: il chiamante ricorda l'insieme.
+  if dirs.len != 1: return (dirs, 0, true)             # date a mano: valgono e si ricordano per la prima
+  var trovata = false
+  let mem = leggiMemoriaCartelle(dirs[0], trovata)
+  result.dirs = @[dirs[0]]
+  result.ricorda = not trovata                          # un insieme già ricordato non si riscrive all'apertura (le cartelle di rete scollegate non si perdono)
+  if trovata:
+    for d in mem:
+      if dirExists(d) and chiaveCartella(d) notin result.dirs.mapIt(chiaveCartella(it)): result.dirs.add d
+  else:
+    for d in trovaSottocartelle(dirs[0]): result.dirs.add d
+    result.aggiunte = result.dirs.len - 1
 
 proc fileChi*(): string = cartellaConfigurazione() / "bcdd-editor" / "chi"
 

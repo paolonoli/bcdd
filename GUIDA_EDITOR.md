@@ -45,6 +45,14 @@ clic sulla cartella o su uno dei suoi file. «Aggiungi cartella…» riapre la f
 dall'elenco la cartella evidenziata, senza toccarne i file. Deve restare almeno una cartella. L'editor ricorda
 l'insieme e lo propone all'avvio successivo.
 
+L'editor ricorda l'insieme per cartella principale, cioè la prima dell'elenco, e lo salva nel proprio file di
+configurazione, mai nella cartella del progetto. Riaprendo quella cartella, con o senza `--dir`, anche dopo aver aperto altri
+progetti, si ritrova lo stesso insieme, con le aggiunte e le esclusioni fatte. Se si indicano più `--dir`, l'insieme è
+quello scritto e si ricorda per la prima cartella. La prima volta che si apre una cartella principale, l'editor aggiunge
+le sue sottocartelle che contengono almeno un file `.csc` (fino a quattro livelli, escluse quelle nascoste) e lo dice in
+una breve nota. «Aggiungi le sottocartelle» ripete la ricerca e aggiunge quelle nuove, utile se altre sottocartelle sono
+state create nel frattempo.
+
 Se due cartelle contengono un file con lo stesso nome, si usa quello della cartella che viene prima nell'elenco, come
 fa `bcdd` quando cerca i file citati; l'altro non si apre e una barra di avviso lo segnala. Un file nuovo non può avere un nome
 già usato in una delle cartelle.
@@ -92,6 +100,14 @@ entità, parte e chiusura è nei capitoli 12 e 13.
 
 Il connettore scelto, nell'albero o sul Banco, è evidenziato in blu: linee, etichette e palline. Le linee degli altri
 connettori si attenuano.
+
+Il bottone «↑ Contenitore» della barra del Banco porta all'entità che contiene quella mostrata: il Banco apre il
+contenitore nella vista da dentro e punta la parte da cui si proviene. Se l'entità è stata raggiunta dall'albero, il
+bottone risale di un livello lungo quel percorso; altrimenti cerca i contenitori fra tutte le entità delle cartelle aperte.
+Se sono più d'uno compare un menu «Contenitore — parte»; per un'entità che non è parte di nessun'altra (di primo livello)
+il bottone è spento. Se la parte sta in una variante, il Banco seleziona quella variante. Il percorso in alto resta
+cliccabile anche quando si arriva all'entità senza passare dall'albero, purché a ogni livello il contenitore sia uno
+solo. La navigazione non scrive alcun file.
 
 Se l'entità ha varianti (capitolo 20), sopra il disegno della vista da dentro compare una fila di bottoni per ogni
 gruppo di scelte. Il Banco mostra le parti comuni e quelle delle scelte correnti, con i soli collegamenti di quella

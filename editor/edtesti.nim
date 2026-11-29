@@ -667,6 +667,18 @@ catalogo:
   voce kCartellaAggiunta,
     "aggiunta la cartella $1",
     "folder added: $1"
+  voce kSottoNessuna,
+    "nessuna sottocartella nuova con file .csc",
+    "no new subfolders containing .csc files"
+  voce kSottoUna,
+    "aggiunta una sottocartella con file .csc",
+    "added 1 subfolder containing .csc files"
+  voce kSottoAggiunte,
+    "aggiunte $1 sottocartelle con file .csc",
+    "added $1 subfolders containing .csc files"
+  voce kSottoAvvio,
+    "Prima apertura di questa cartella: $1. Se non ti servono, toglile con «Cartelle».",
+    "First opening of this folder: $1. If you do not need them, remove them with “Folders”."
   voce kCartellaTolta,
     "tolta la cartella $1 (i suoi file restano dove sono)",
     "folder removed: $1 (its files stay where they are)"

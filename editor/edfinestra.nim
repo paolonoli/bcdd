@@ -190,6 +190,14 @@ function bcddProvaClic(tok) {
     var ev2 = document.querySelector('#scheda-righe .evidenza');
     return 'Q:)' + cv[0] + ' riga=' + (ev2 ? ev2.getAttribute('data-id') : 'nessuna') + ' scheda=' + document.getElementById('scheda-nome').textContent;
   }
+  if (tok.charAt(0) === '}') {
+    // la geometria di un elemento rispetto alla Scheda: `}SELETTORE` dice alto, basso e altezza dell'elemento, e alto, basso, scorrimento della Scheda
+    var gq = document.querySelector(tok.substring(1));
+    if (!gq) return 'Q:}' + tok.substring(1) + ' assente';
+    var gr = gq.getBoundingClientRect(), gs = document.getElementById('scheda'), gsr = gs.getBoundingClientRect();
+    return 'Q:}' + tok.substring(1) + ' top=' + Math.round(gr.top) + ' bottom=' + Math.round(gr.bottom) + ' h=' + Math.round(gr.height) + ' scheda_top=' + Math.round(gsr.top) + ' scheda_bottom=' + Math.round(gsr.bottom) +
+      ' scheda_scroll=' + gs.scrollTop + ' finestra_h=' + window.innerHeight + ' visibile=' + (gr.top >= gsr.top && gr.top < gsr.bottom - 20 && gr.top < window.innerHeight - 20) + ' scorre=' + (gq.scrollHeight > gq.clientHeight + 1);
+  }
   if (tok.charAt(0) === ':') {
     // un tasto su un elemento: :ID:Enter, :ID:Escape (la ricerca nell'albero)
     var kt = tok.substring(1).split(':');
@@ -303,6 +311,11 @@ function bcddProvaClic(tok) {
       ' scheda_righe=' + dentro(rg, document.getElementById('scheda')) + '/' + rg.length + ' albero_larg=' + document.getElementById('entita-pannello').offsetWidth +
       ' scheda_larg=' + document.getElementById('scheda').offsetWidth + ' banco_larg=' + document.getElementById('banco').offsetWidth +
       ' riga_albero=' + (nodi.length ? Math.round(nodi[0].getBoundingClientRect().height) : 0) + ' font=' + cs.fontSize;
+  }
+  if (tok.charAt(0) === '{') {
+    // porta il Banco su un'entità senza passare dall'albero (come dopo un salvataggio o un «Vai a»): nessuna riga scelta, nessuna catena
+    albSel = null; corrente = tok.substring(1); puntato = null; sel = {tipo: 'entita', nome: corrente}; vista = 'dentro'; ridisegna();
+    return 'Q:{' + corrente + ' fatto';
   }
   if (tok.charAt(0) === '#') {
     var els = document.querySelectorAll('[data-id="' + tok.substring(1) + '"]');
@@ -1545,6 +1558,18 @@ proc scegliRinvio(file: string) =
       rinvioLibero = primoLibero(usati)
   rinfresca(nil)
 
+var
+  chiaveMemoria* = ""        # la cartella principale con cui si è aperta la finestra: sotto questa si ricorda l'insieme (vuota: la prima dell'elenco)
+  avvisoAvvio* = ""          # il messaggio del primo disegno (le sottocartelle aggiunte da sole)
+
+proc ricordaInsieme() =
+  ## Ogni cambio dell'insieme: l'ultimo aperto (per la finestra di scelta) e quello della cartella principale.
+  discard ricordaCartelle(cartelle)
+  discard ricordaMemoriaCartelle(if chiaveMemoria.len > 0: chiaveMemoria else: cartelle[0], cartelle)
+
+proc testoSottoAggiunte*(n: int): string =
+  if n == 0: tx(kSottoNessuna) elif n == 1: tx(kSottoUna) else: tx(kSottoAggiunte, $n)
+
 proc gestisciCartelle(j: JsonNode) =
   ## Le tre azioni sull'insieme delle cartelle (nessuna scrive un `.csc`): scegliere la cartella dei file nuovi, aggiungerne (con la finestra
   ## di scelta), toglierne. Ogni cambio dell'insieme è ricordato; dopo, tutto si rilegge.
@@ -1562,9 +1587,19 @@ proc gestisciCartelle(j: JsonNode) =
       cartelle.delete(i)
       if i < cartellaSel: dec cartellaSel
       cartellaSel = min(cartellaSel, cartelle.len - 1)
-      discard ricordaCartelle(cartelle)
+      ricordaInsieme()
       titoloCartella = titoloDa(cartelle[0])
       esito = esitoJson(true, tx(kCartellaTolta, nome))
+  of "cartella_sotto":
+    # Si rifà la ricerca sotto la cartella principale e si aggiungono, in fondo, quelle che nell'elenco non ci sono
+    var nuove: seq[string]
+    let presenti = cartelle.mapIt(chiaveCartella(it))
+    for d in trovaSottocartelle(cartelle[0]):
+      if chiaveCartella(d) notin presenti: nuove.add d
+    if nuove.len > 0:
+      cartelle.add nuove
+      ricordaInsieme()
+    esito = esitoJson(true, testoSottoAggiunte(nuove.len))
   else:
     let sc = scegliCartelle(tx(kScegliCartella), tx(kScegliAnnulla), tx(kScegliApri), cartelle[cartellaSel], aggiungi = true)
     if not sc.ok:
@@ -1580,7 +1615,7 @@ proc gestisciCartelle(j: JsonNode) =
       if aggiunte.len > 0:
         cartellaSel = cartelle.len
         cartelle.add aggiunte
-        discard ricordaCartelle(cartelle)
+        ricordaInsieme()
         titoloCartella = titoloDa(cartelle[0])
         esito = esitoJson(true, (if aggiunte.len == 1: tx(kCartellaAggiunta, aggiunte[0]) else: tx(kCartelleAggiunte, aggiunte.join(", "))) &
           (if errori.len > 0: "; " & errori.join(" ") else: ""))
@@ -1848,7 +1883,7 @@ proc allaCaricata() {.nimcall.} =
   if not paginaPronta:
     paginaPronta = true
     if remoto: valuta("document.body.classList.add('remoto');", "", cbEsito)
-    disegna(modelloTesto(), esitoJson(true, ""))
+    disegna(modelloTesto(), esitoJson(true, avvisoAvvio))
 
 proc campiEsatti(j: JsonNode, chiavi: openArray[string]): bool =
   if j.len != chiavi.len: return false
@@ -1940,7 +1975,7 @@ proc messaggioValido(j: JsonNode): bool =
   case j["azione"].getStr
   of "cartella_scegli", "cartella_togli":
     result = campiEsatti(j, ["azione", "indice"]) and cifre(j["indice"].getStr)
-  of "cartella_aggiungi":
+  of "cartella_aggiungi", "cartella_sotto":
     result = campiEsatti(j, ["azione", "indice"]) and j["indice"].getStr == "0"
   of "ricarica":
     result = campiEsatti(j, ["azione"])
@@ -2188,7 +2223,7 @@ proc alMessaggio(testo: string) {.nimcall.} =
     else:
       avviaRefine(2, @["refine", "--json", "--answers", file], $(%*{"risposte": j["risposte"]}))
     return
-  if az in ["cartella_scegli", "cartella_togli", "cartella_aggiungi"]:
+  if az in ["cartella_scegli", "cartella_togli", "cartella_aggiungi", "cartella_sotto"]:
     gestisciCartelle(j)
     return
   if az == "rinvio_azzera":

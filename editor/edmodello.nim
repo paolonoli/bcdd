@@ -235,17 +235,28 @@ proc righeIpotesi(j: JsonNode): seq[int] =
   for x in j["rapporto"]["ipotesi"]:
     if str(x, "tipo") in ["DEFINE", "SCENARIO"]: result.add num(x, "riga")
 
+proc nonRiconosciuteDi(j, b: JsonNode): seq[int] =
+  ## 002:9:4 Le righe non riconosciute che cadono nel blocco `b`.
+  let da = num(b, "da")
+  let a = num(b, "a")
+  for x in j["rapporto"]["non_riconosciute"]:
+    let r = num(x, "riga")
+    if r >= da and r <= a: result.add r
+
+proc ereditaIntestazione(c: JsonNode, nonric: seq[int]): bool =
+  ## 002:9:5 BCDD/: una dichiarazione di un connettore (CSC) ha il suo stato dall'intestazione (STATUS) se è CAPABILITY, EVENT, STATE, TYPE,
+  ## o un DEFINE/SCENARIO senza DETAILS, e non è fra le non riconosciute. È l'unico riconoscitore: lo usano `maturita` (il conteggio),
+  ## `scheda` (il colore) e `da_approvare` (la riga che rimanda a «Approva il connettore intero»), perché non dicano mai cose diverse.
+  let t = str(c, "tipo")
+  if t notin ["CAPABILITY", "EVENT", "STATE", "DEFINE", "TYPE", "SCENARIO"] or num(c, "riga") in nonric: return false
+  not (t in ["DEFINE", "SCENARIO"] and eDettaglio(c))
+
 proc maturita(j, b: JsonNode): JsonNode =
   ## 002:9:3 L'indicatore di maturità di un connettore (CSC) o di un'entità: dai soli dati di `check`.
   ## L'unità è la dichiarazione. Una voce la cui riga è fra le non riconosciute del blocco conta solo come non riconosciuta (niente doppio conto).
   ## Livelli: vuoto (A+D+U = 0), bozza (A = 0), parte (A > 0 e D+U > 0), approvato (A > 0, D+U = 0).
-  let da = num(b, "da")
-  let a = num(b, "a")
   let csc = str(b, "tipo") == "CSC"
-  var nonric: seq[int]
-  for x in j["rapporto"]["non_riconosciute"]:
-    let r = num(x, "riga")
-    if r >= da and r <= a: nonric.add r
+  let nonric = nonRiconosciuteDi(j, b)
   let ipo = righeIpotesi(j)
   var ap, dap, f, v, x = 0
   for g in b["garanzie"]:
@@ -261,8 +272,8 @@ proc maturita(j, b: JsonNode): JsonNode =
       let t = str(c, "tipo")
       if t notin ["CAPABILITY", "EVENT", "STATE", "DEFINE", "TYPE", "SCENARIO"] or num(c, "riga") in nonric: continue
       let approvata =
-        if t in ["DEFINE", "SCENARIO"] and eDettaglio(c): num(c, "riga") notin ipo
-        else: str(b, "stato") == "contratto"
+        if ereditaIntestazione(c, nonric): str(b, "stato") == "contratto"
+        else: num(c, "riga") notin ipo
       if approvata: inc ap else: inc dap
   let u = nonric.len
   let livello =
@@ -302,6 +313,22 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
     let col = if num(c, "riga") in ipoRighe: "giallo" else: "verde"
     for n in num(c, "riga") .. z:
       if n >= da and n <= a: colore[n - da] = col
+  # 002:6:7 BCDD/ : le dichiarazioni che ereditano lo stato dell'intestazione (le stesse che `maturita` conta, un solo
+  # riconoscitore) e la riga STATUS stessa si colorano come l'intestazione: gialle se il connettore è da approvare, verdi se è contratto.
+  if tipoBl == "CSC" and str(b, "stato") in ["ipotesi", "contratto"]:
+    let colInt = if str(b, "stato") == "contratto": "verde" else: "giallo"
+    let nonricB = nonRiconosciuteDi(j, b)
+    for c in b["dichiarazioni"]:
+      if not ereditaIntestazione(c, nonricB): continue
+      var z = num(c, "fino")
+      if str(c, "tipo") == "SCENARIO":
+        while haPasso(z + 1) and z + 1 <= a: inc z
+      for n in num(c, "riga") .. z:
+        if n >= da and n <= a and colore[n - da] == "": colore[n - da] = colInt
+    for n in da .. min(a, testoRiga0.len):
+      if testoRiga0[n - 1].strip.startsWith("STATUS "):
+        if colore[n - da] == "": colore[n - da] = colInt
+        break
   for (riga, _, _) in errori:
     if riga >= da and riga <= a: colore[riga - da] = "rosso"
   # 002:2:3 (pezzo 3) Le dichiarazioni che il modulo conosce (`dich`); ogni riga dice a quale appartiene (`g`, -1 se a nessuna) e,
@@ -467,6 +494,21 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
       o["frase"] = %""
       o["suo"] = %true
       daApprovare.add o
+  # 002:3:6 BCDD/ Le dichiarazioni che dipendono dall'intestazione ancora da approvare: non sono caselle (`ratify` non approva un EVENT da solo),
+  # la pagina le nomina e rimanda a «Approva il connettore intero». Vuoto se l'intestazione è già contratto o se non è un connettore.
+  var dipendono = newJArray()
+  if tipoBl == "CSC" and str(b, "stato") != "contratto":
+    let nonricD = nonRiconosciuteDi(j, b)
+    for c in b["dichiarazioni"]:
+      if not ereditaIntestazione(c, nonricD): continue
+      var genere = "dichiarazione"
+      for (k, v) in generiDichiarazione:
+        if str(c, "tipo") == k: genere = v
+      var o = newJObject()
+      o["genere"] = %genere
+      o["nome"] = %str(c, "nome")
+      o["riga"] = %num(c, "riga")
+      dipendono.add o
   var blocca = newJArray()
   for e in j["rapporto"]["errori"]:
     blocca.add %tx(kRigaMsg, num(e, "riga"), str(e, "messaggio"))
@@ -506,6 +548,7 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
   result["versione_nuova"] = %versioneNuova
   result["dich"] = dich
   result["da_approvare"] = daApprovare
+  result["dipendono"] = dipendono
   result["intero"] = intero(b)
   result["blocca"] = blocca
   # 002:6:6 A-11 le voci delle sezioni 14 e 15 nel posto del blocco; neutre, non bloccano Approva

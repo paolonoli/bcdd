@@ -44,6 +44,14 @@ clicking the folder or one of its files. “Add folder…” reopens the folder 
 highlighted folder from the list, without touching its files. At least one folder must remain. The editor remembers
 the set and offers it at the next start.
 
+The editor remembers the set per main folder, that is the first one in the list, and saves it in its own configuration
+file, never in the project folder. When that folder is opened again, with or without `--dir`, even after opening other
+projects, the same set is restored, with the additions and removals made. If several `--dir` options are given, the set is
+the one written and is remembered for the first folder. The first time a main folder is opened, the editor automatically
+adds its subfolders that contain at least one `.csc` file (up to four levels, hidden ones excluded) and says so in a short
+note. “Add subfolders” repeats the search and adds the new ones, which is useful if further subfolders have been created
+in the meantime.
+
 If two folders contain a file with the same name, the one in the folder that comes first in the list is used, as
 `bcdd` does when it looks for cited files; the other one is not opened and a warning bar reports it. A new file cannot have a name
 already used in one of the folders.
@@ -91,6 +99,14 @@ part and closure is in chapters 12 and 13.
 
 The chosen connector, in the tree or on the Workbench, is highlighted in blue: lines, labels and dots. The lines of the
 other connectors are dimmed.
+
+The “↑ Container” button in the Workbench bar goes to the entity that contains the one shown: the Workbench opens the
+container in the inside view and points to the part it came from. If the entity was reached from the tree, the button
+goes up one level along that path; otherwise it looks for the containers among all the entities of the open folders. If
+there is more than one, a “Container — part” menu appears; for an entity that is not a part of any other (top level) the
+button is disabled. If the part is in a variant, the Workbench selects that variant. The path at
+the top stays clickable even when the entity is reached without going through the tree, provided that each level has a
+single container. Navigation writes no file.
 
 If the entity has variants (chapter 20), a row of buttons for each choice group appears above the drawing of the
 inside view. The Workbench shows the common parts and those of the current choices, with only the connections of that
