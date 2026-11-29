@@ -19,6 +19,7 @@ type
     offre, usa: seq[string]
     trovata: bool
     molt: string          # la molteplicità della parte, `m .. n`, o `n` se minimo e massimo coincidono (GRAMMATICA_F1 1.20), "" se non c'è
+    varDim, varScelta: string   # BCDD/: la variante della parte (`VARIANT dimensione = scelta`), "" per le parti comuni
 
 proc str(n: JsonNode, k: string): string =
   if n.hasKey(k) and n[k].kind == JString: n[k].getStr else: ""
@@ -779,6 +780,17 @@ proc nomiDichiarati*(caricati: seq[(string, JsonNode)]): JsonNode =
       for g in b["garanzie"]:
         if str(g, "id").len > 0: result.add voce(file, bt, bn, str(g, "id"), str(g, "tipo"), num(g, "da"), str(g, "testo"))
 
+proc varianteDiRiga(b: JsonNode, riga: int): (string, string) =
+  ## BCDD/ La variante a cui appartiene una riga dell'entità: quella dell'ultima riga `VARIANT` che la precede ("" , "" se è comune).
+  ## Serve solo per i posti che `check` non elenca fra le citazioni (entità mancante): per gli altri c'è `variante` nella citazione.
+  var best = 0
+  if b.hasKey("varianti") and b["varianti"].kind == JArray:
+    for v in b["varianti"]:
+      let r = num(v, "riga")
+      if r < riga and r > best:
+        best = r
+        result = (str(v, "dimensione"), str(v, "scelta"))
+
 proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode =
   ## 002:2:2 `caricati` è l'elenco (nome del file, JSON di check) in ordine di nome di file.
   result = newJObject()
@@ -829,9 +841,9 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
       # C-10: «lo scopo è ancora da compilare» lo dice `bcdd` (un solo riconoscitore), la pagina non guarda il testo
       v["scopo_da_compilare"] = %(b.hasKey("scopo") and b["scopo"].kind == JObject and b["scopo"].hasKey("da_compilare") and b["scopo"]["da_compilare"].getBool)
       var altri = newJArray()
-      var chiusuraCheck: seq[string]
+      var chiusuraCheck: seq[(int, string)]          # BCDD/: (riga, messaggio), la riga dice a quale variante appartiene
       for (riga, codice, msg) in errs:
-        if codice in codiciChiusura: chiusuraCheck.add tx(kRigaMsg, riga, msg)
+        if codice in codiciChiusura: chiusuraCheck.add (riga, tx(kRigaMsg, riga, msg))
         else:
           var e = newJObject()
           e["riga"] = %riga
@@ -870,6 +882,9 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
       for c in b["citazioni"]:
         if str(c, "tipo") != "PART": continue
         var p = Parte(parte: str(c, "parte"), entita: str(c, "nome"), riga: num(c, "riga"))
+        if c.hasKey("variante") and c["variante"].kind == JObject:          # BCDD/: null per le parti comuni
+          p.varDim = str(c["variante"], "dimensione")
+          p.varScelta = str(c["variante"], "scelta")
         # `molteplicita` è {"min","max"} o null (null anche per un limite con il punto, E19): in quel caso si legge dalla riga
         if c.hasKey("molteplicita") and c["molteplicita"].kind == JObject:
           p.molt = moltCanonica($num(c["molteplicita"], "min"), $num(c["molteplicita"], "max"))
@@ -893,12 +908,16 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
           if num(rg, "n") != r: continue
           let q = postoDiRiga(str(rg, "testo"))
           if q.ok and q.entita == str(x, "nome") and not parti.anyIt(it.riga == r):
-            parti.add Parte(parte: q.parte, entita: q.entita, riga: r, trovata: false, molt: q.molt)
+            var pn = Parte(parte: q.parte, entita: q.entita, riga: r, trovata: false, molt: q.molt)
+            let (vd, vs) = varianteDiRiga(b, r)
+            pn.varDim = vd
+            pn.varScelta = vs
+            parti.add pn
       parti = parti.sortedByIt(it.riga)
-      var nonTrovate: seq[string]
+      var nonTrovate: seq[(int, string)]          # BCDD/: (riga, messaggio)
       for x in j["rapporto"]["non_controllate"]:
         let r = num(x, "riga")
-        if r >= da and r <= a: nonTrovate.add tx(kRigaMsg, r, str(x, "nome"))
+        if r >= da and r <= a: nonTrovate.add (r, tx(kRigaMsg, r, str(x, "nome")))
       var jp = newJArray()
       for i, p in parti:
         var o = newJObject()
@@ -911,107 +930,166 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
         o["offre"] = %p.offre
         o["usa"] = %p.usa
         o["colonna"] = %i
+        o["variante"] = if p.varDim.len > 0: %*{"dimensione": p.varDim, "scelta": p.varScelta} else: newJNull()
         jp.add o
       v["parti"] = jp
-      # accoppiamenti: X offerta da una parte e usata da un'altra
-      var acc = newJArray()
-      var offertaDa, usataDa: seq[(string, string)]    # (csc, parte) di tutte le parti
-      for p in parti:
-        for x in p.offre: offertaDa.add (x, p.parte)
-        for x in p.usa: usataDa.add (x, p.parte)
-      for (x, pa) in offertaDa:
-        for (y, pb) in usataDa:
-          if x == y and pa != pb:
-            var o = newJObject()
-            o["csc"] = %x
-            o["da"] = %pa
-            o["a"] = %pb
-            acc.add o
-      v["accoppiamenti"] = acc
-      # passaggi: una CSC pubblica che una parte espone dallo stesso lato
-      var pass = newJArray()
-      var problemi = newJArray()
-      proc problema(codice, csc, lato, parte, testo: string) =
-        var o = newJObject()
-        o["codice"] = %codice
-        o["csc"] = %csc
-        o["lato"] = %lato
-        o["parte"] = %parte
-        o["testo"] = %testo
-        problemi.add o
-      for x in offre:
-        var tenuta = false
+      let tutte = parti                       # BCDD/: le parti di tutte le varianti; `calcola` ne sceglie una configurazione
+      let nonTrovateTutte = nonTrovate
+      let chiusuraTutte = chiusuraCheck
+      # BCDD/ Le varianti: le dimensioni (nell'ordine del file) con le loro scelte. Accoppiamenti, passaggi, liberi, problemi e stato si
+      # calcolano su un insieme di parti: tutte (entità senza VARIANT, come sempre) o le comuni più quelle della configurazione (una scelta
+      # per dimensione). I campi di primo livello sono quelli della prima configurazione; `configurazioni` le porta tutte (la pagina sceglie).
+      var dims: seq[(string, seq[string])]
+      if b.hasKey("varianti") and b["varianti"].kind == JArray:
+        for x in b["varianti"]:
+          let dd = str(x, "dimensione")
+          let sc = str(x, "scelta")
+          var k = -1
+          for i, d in dims:
+            if d[0] == dd: k = i
+          if k < 0: dims.add (dd, @[sc])
+          elif sc notin dims[k][1]: dims[k][1].add sc
+      proc inConf(sel: seq[string], dim, scelta: string): bool =
+        if dim.len == 0: return true
+        for i, d in dims:
+          if d[0] == dim: return sel[i] == scelta
+        true
+      proc calcola(sel: seq[string]): JsonNode =
+        var parti: seq[Parte]
+        for p in tutte:
+          if inConf(sel, p.varDim, p.varScelta): parti.add p
+        var nonTrovate: seq[string]
+        for (r, m) in nonTrovateTutte:
+          let (vd, vs) = varianteDiRiga(b, r)
+          if inConf(sel, vd, vs): nonTrovate.add m
+        var chiusuraCheck: seq[string]
+        for (r, m) in chiusuraTutte:
+          let (vd, vs) = varianteDiRiga(b, r)
+          if inConf(sel, vd, vs): chiusuraCheck.add m
+        result = newJObject()
+        # accoppiamenti: X offerta da una parte e usata da un'altra
+        var acc = newJArray()
+        var offertaDa, usataDa: seq[(string, string)]    # (csc, parte) di tutte le parti
         for p in parti:
-          if haNome(p.offre, x):
-            tenuta = true
+          for x in p.offre: offertaDa.add (x, p.parte)
+          for x in p.usa: usataDa.add (x, p.parte)
+        for (x, pa) in offertaDa:
+          for (y, pb) in usataDa:
+            if x == y and pa != pb:
+              var o = newJObject()
+              o["csc"] = %x
+              o["da"] = %pa
+              o["a"] = %pb
+              acc.add o
+        result["accoppiamenti"] = acc
+        # passaggi: una CSC pubblica che una parte espone dallo stesso lato
+        var pass = newJArray()
+        var problemi = newJArray()
+        proc problema(codice, csc, lato, parte, testo: string) =
+          var o = newJObject()
+          o["codice"] = %codice
+          o["csc"] = %csc
+          o["lato"] = %lato
+          o["parte"] = %parte
+          o["testo"] = %testo
+          problemi.add o
+        for x in offre:
+          var tenuta = false
+          for p in parti:
+            if haNome(p.offre, x):
+              tenuta = true
+              var o = newJObject()
+              o["csc"] = %x
+              o["lato"] = %"OFFERS"
+              o["parte"] = %p.parte
+              pass.add o
+          if not tenuta: problema("E16", x, "OFFERS", "", tx(kPubNonAffidatoOfferto, x, nome))
+        for x in usa:
+          var tenuta = false
+          for p in parti:
+            if haNome(p.usa, x):
+              tenuta = true
+              var o = newJObject()
+              o["csc"] = %x
+              o["lato"] = %"USES"
+              o["parte"] = %p.parte
+              pass.add o
+          if not tenuta: problema("E16", x, "USES", "", tx(kPubNonAffidatoUsato, x, nome))
+        result["passaggi"] = pass
+        # liberi: i connettori delle parti che nessun'altra parte accoppia
+        var liberi = newJArray()
+        for p in parti:
+          for x in p.offre:
+            var usata = false
+            for (y, pb) in usataDa:
+              if y == x and pb != p.parte: usata = true
+            if usata: continue
+            let pubblico = haNome(offre, x)
             var o = newJObject()
+            o["parte"] = %p.parte
             o["csc"] = %x
             o["lato"] = %"OFFERS"
-            o["parte"] = %p.parte
-            pass.add o
-        if not tenuta: problema("E16", x, "OFFERS", "", tx(kPubNonAffidatoOfferto, x, nome))
-      for x in usa:
-        var tenuta = false
-        for p in parti:
-          if haNome(p.usa, x):
-            tenuta = true
+            o["pubblico"] = %pubblico
+            liberi.add o
+            if not pubblico:
+              problema("E17", x, "OFFERS", p.parte, tx(kParteOffreNessuno, p.parte, x, nome))
+          for x in p.usa:
+            var offerta = false
+            for (y, pb) in offertaDa:
+              if y == x and pb != p.parte: offerta = true
+            if offerta: continue
+            let pubblico = haNome(usa, x)
             var o = newJObject()
+            o["parte"] = %p.parte
             o["csc"] = %x
             o["lato"] = %"USES"
-            o["parte"] = %p.parte
-            pass.add o
-        if not tenuta: problema("E16", x, "USES", "", tx(kPubNonAffidatoUsato, x, nome))
-      v["passaggi"] = pass
-      # liberi: i connettori delle parti che nessun'altra parte accoppia
-      var liberi = newJArray()
-      for p in parti:
-        for x in p.offre:
-          var usata = false
-          for (y, pb) in usataDa:
-            if y == x and pb != p.parte: usata = true
-          if usata: continue
-          let pubblico = haNome(offre, x)
-          var o = newJObject()
-          o["parte"] = %p.parte
-          o["csc"] = %x
-          o["lato"] = %"OFFERS"
-          o["pubblico"] = %pubblico
-          liberi.add o
-          if not pubblico:
-            problema("E17", x, "OFFERS", p.parte, tx(kParteOffreNessuno, p.parte, x, nome))
-        for x in p.usa:
-          var offerta = false
-          for (y, pb) in offertaDa:
-            if y == x and pb != p.parte: offerta = true
-          if offerta: continue
-          let pubblico = haNome(usa, x)
-          var o = newJObject()
-          o["parte"] = %p.parte
-          o["csc"] = %x
-          o["lato"] = %"USES"
-          o["pubblico"] = %pubblico
-          liberi.add o
-          if not pubblico:
-            problema("E14", x, "USES", p.parte, tx(kParteUsaNessuno, p.parte, x, nome))
-      v["liberi"] = liberi
-      v["problemi"] = problemi
-      v["non_trovate"] = %nonTrovate
-      # lo stato: non scomposta, sospesa, zoppa, chiusa
-      var messaggi: seq[string]
-      var st = "non_scomposta"
-      if parti.len > 0:
-        if nonTrovate.len > 0:
-          st = "sospesa"
-          messaggi = nonTrovate
-        elif problemi.len > 0 or chiusuraCheck.len > 0:
-          st = "zoppa"
-          if chiusuraCheck.len > 0: messaggi = chiusuraCheck
+            o["pubblico"] = %pubblico
+            liberi.add o
+            if not pubblico:
+              problema("E14", x, "USES", p.parte, tx(kParteUsaNessuno, p.parte, x, nome))
+        result["liberi"] = liberi
+        result["problemi"] = problemi
+        result["non_trovate"] = %nonTrovate
+        # lo stato: non scomposta, sospesa, zoppa, chiusa
+        var messaggi: seq[string]
+        var st = "non_scomposta"
+        if parti.len > 0:
+          if nonTrovate.len > 0:
+            st = "sospesa"
+            messaggi = nonTrovate
+          elif problemi.len > 0 or chiusuraCheck.len > 0:
+            st = "zoppa"
+            if chiusuraCheck.len > 0: messaggi = chiusuraCheck
+            else:
+              for p in problemi: messaggi.add p["testo"].getStr
           else:
-            for p in problemi: messaggi.add p["testo"].getStr
-        else:
-          st = "chiusa"
-      v["stato"] = %st
-      v["messaggi"] = %messaggi
+            st = "chiusa"
+        result["stato"] = %st
+        result["messaggi"] = %messaggi
+      # le configurazioni: il prodotto delle scelte delle dimensioni (al più 256; oltre, la pagina resta sulla prima)
+      var confs = newJArray()
+      var sel0: seq[string]
+      for d in dims: sel0.add d[1][0]
+      var scelteTutte: seq[seq[string]] = @[newSeq[string]()]
+      for d in dims:
+        var nuovo: seq[seq[string]]
+        for pre in scelteTutte:
+          for sc in d[1]: nuovo.add pre & sc
+        scelteTutte = nuovo
+        if scelteTutte.len > 256:
+          scelteTutte.setLen 256
+          break
+      let conf0 = calcola(sel0)
+      for sel in scelteTutte:
+        if dims.len == 0: break
+        var c = if sel == sel0: conf0 else: calcola(sel)
+        c["scelte"] = %sel
+        confs.add c
+      for k in ["accoppiamenti", "passaggi", "liberi", "problemi", "non_trovate", "stato", "messaggi"]: v[k] = conf0[k]
+      var jv = newJArray()
+      for d in dims: jv.add %*{"dimensione": d[0], "scelte": d[1]}
+      v["varianti"] = jv
+      v["configurazioni"] = confs
       entita.add v
   # 002:7:3 A-8: i blocchi BINDING e VERIFICATION stanno nella scheda del loro connettore; i profili e i blocchi senza connettore nell'albero
   var profili = newJArray()

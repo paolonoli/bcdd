@@ -272,6 +272,57 @@ function puntatoValido(e) {
   if (p.tipo === 'acc') { for (i = 0; i < e.accoppiamenti.length; i++) if (e.accoppiamenti[i].csc === p.csc && e.accoppiamenti[i].da === p.da && e.accoppiamenti[i].a === p.a) return vista === 'dentro'; return false; }
   return false;
 }
+// BCDD/ Le varianti. Una entità con `VARIANT` porta `varianti` (le dimensioni con le scelte) e `configurazioni` (una per combinazione di scelte, già calcolate
+// dal modello: accoppiamenti, passaggi, liberi, problemi, stato). La finestra ricorda la scelta per entità finché resta aperta. `e.tutte` sono le parti di tutte
+// le varianti; `e.parti` (e con lei accoppiamenti, passaggi, ...) sono quelle della configurazione scelta, quindi il disegno e i comandi non cambiano.
+var selVar = {};
+function applicaVariante(e) {
+  if (!e.tutte) e.tutte = e.parti;
+  if (!e.varianti || !e.varianti.length) return;
+  var s0 = selVar[e.nome] || [];
+  var sel = e.varianti.map((d, i) => d.scelte.indexOf(s0[i]) >= 0 ? s0[i] : d.scelte[0]);
+  var conf = null;
+  for (var i = 0; i < e.configurazioni.length; i++) if (e.configurazioni[i].scelte.join('\u0001') === sel.join('\u0001')) conf = e.configurazioni[i];
+  if (!conf) { sel = e.varianti.map((d) => d.scelte[0]); conf = e.configurazioni[0]; }
+  selVar[e.nome] = sel;
+  e.parti = e.tutte.filter((p) => {
+    if (!p.variante) return true;
+    for (var k = 0; k < e.varianti.length; k++) if (e.varianti[k].dimensione === p.variante.dimensione) return sel[k] === p.variante.scelta;
+    return true;
+  });
+  ['accoppiamenti', 'passaggi', 'liberi', 'problemi', 'non_trovate', 'stato', 'messaggi'].forEach((k) => { e[k] = conf[k]; });
+}
+function partiTutte(e) { return e.tutte || e.parti; }
+function partiComuni(e) { return e.parti.filter((p) => !p.variante); }
+function parteInVariante(e, nome) { for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === nome) return !!e.parti[i].variante; return false; }
+function ridisegnaVariante(e) {
+  var b = $('sel-variante');
+  svuota(b);
+  b.hidden = !(e && vista === 'dentro' && e.varianti && e.varianti.length);
+  if (b.hidden) return;
+  b.title = T('variante_aiuto');
+  e.varianti.forEach((d, ix) => {
+    var g = el('span', 'sel-var-gruppo');
+    g.setAttribute('role', 'radiogroup');
+    g.setAttribute('aria-label', T('variante_dim', d.dimensione));
+    g.appendChild(el('span', 'muto piccolo', T('variante_dim', d.dimensione)));
+    d.scelte.forEach((sc) => {
+      var on = selVar[e.nome][ix] === sc;
+      var bt = pulsante('sv-' + d.dimensione + '-' + sc, sc, 'neutro mini' + (on ? ' on' : ''), () => {
+        if (selVar[e.nome][ix] === sc) return;
+        selVar[e.nome][ix] = sc;
+        applicaVariante(e);
+        puntato = null;
+        chiudiModulo();
+        ridisegna();
+      });
+      bt.setAttribute('role', 'radio');
+      bt.setAttribute('aria-checked', on ? 'true' : 'false');
+      g.appendChild(bt);
+    });
+    b.appendChild(g);
+  });
+}
 function tipoDi(e, parte) { for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === parte) return e.parti[i].entita; return parte; }
 // la frase di conferma e il messaggio per il programma, per ciò che è puntato
 function perTogliere(e) {
@@ -326,18 +377,18 @@ function moltDi(contenitore, parte) {
 }
 function postiDi(nome) {
   var r = [];
-  M.entita.forEach((e) => e.parti.forEach((p) => { if (p.entita === nome) r.push({c: e.nome, posto: p.parte}); }));
+  M.entita.forEach((e) => partiTutte(e).forEach((p) => { if (p.entita === nome && !r.some((x) => x.c === e.nome && x.posto === p.parte)) r.push({c: e.nome, posto: p.parte}); }));
   return r;
 }
 function radiciAlbero() {
   var occ = {}, visti = {};
-  M.entita.forEach((e) => e.parti.forEach((p) => { occ[p.entita] = true; }));
+  M.entita.forEach((e) => partiTutte(e).forEach((p) => { occ[p.entita] = true; }));
   var r = M.entita.map((e) => e.nome).filter((n) => !occ[n]).sort(cmpNome);
   function visita(n) {
     if (visti[n]) return;
     visti[n] = true;
     var e = entita(n);
-    if (e) e.parti.forEach((p) => visita(p.entita));
+    if (e) partiTutte(e).forEach((p) => visita(p.entita));
   }
   r.forEach(visita);
   // un giro che nessuna radice raggiunge entra comunque, una volta, per nome
@@ -351,7 +402,11 @@ function nodoAlbero(entNome, posto, contenitore, antenati, chiave, prof) {
   if (!e) return n;
   if (antenati.indexOf(entNome) >= 0) { n.giro = true; return n; }
   var anc = antenati.concat([entNome]);
-  e.parti.forEach((p) => n.figli.push(nodoAlbero(p.entita, p.parte, entNome, anc, chiave + '/' + p.parte, prof + 1)));
+  e.parti.forEach((p) => {
+    var f = nodoAlbero(p.entita, p.parte, entNome, anc, chiave + '/' + p.parte, prof + 1);
+    f.inVariante = !!p.variante;          // BCDD/: il posto sta dentro una VARIANT: non si sposta da qui (la scrittura per nome toccherebbe le altre varianti)
+    n.figli.push(f);
+  });
   return n;
 }
 function combacia(n, f) { return n.entita.toLowerCase().indexOf(f) >= 0 || (n.posto !== null && n.posto.toLowerCase().indexOf(f) >= 0); }
@@ -415,7 +470,7 @@ function ridisegnaAlbero() {
     if (haFigli) r.setAttribute('aria-expanded', aperto ? 'true' : 'false');
     r.setAttribute('aria-selected', n.chiave === marcata ? 'true' : 'false');
     r.tabIndex = n.chiave === marcata ? 0 : -1;
-    r.draggable = true;
+    r.draggable = !n.inVariante;
     r.style.paddingLeft = (n.prof * rientroAlbero() + 2) + 'px';
     r.setAttribute('data-id', 'alb:' + n.chiave);
     if (haFigli) {
@@ -733,7 +788,7 @@ function dentroDi(radice, cercata) {
     if (visti[x]) continue;
     visti[x] = true;
     var e = entita(x);
-    if (e) e.parti.forEach((p) => pila.push(p.entita));
+    if (e) partiTutte(e).forEach((p) => pila.push(p.entita));
   }
   return false;
 }
@@ -748,7 +803,7 @@ function erroreNomePosto(c, nome) {
   if (!NOME.test(nome)) return T('nome_non_valido', nome);
   if (M.riservate.indexOf(nome) >= 0) return T('parola_riservata', nome);
   var e = entita(c);
-  if (e) for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === nome) return T('posto_gia_esiste', c, nome);
+  if (e) for (var i = 0; i < partiTutte(e).length; i++) if (partiTutte(e)[i].parte === nome) return T('posto_gia_esiste', c, nome);
   return '';
 }
 // il trascinamento: un'entità (riga in cima) si mette dentro quella su cui si lascia, un posto (riga sotto un'altra) si sposta
@@ -979,20 +1034,25 @@ function ridisegnaAzioni() {
     a.appendChild(pulsante('b-scomponi', T('b_dividi'), 'primario', () => { scomposte[e.nome] = true; vista = 'dentro'; puntato = null; ridisegna(); }));
   } else {
     a.appendChild(pulsante('b-parte', T('b_parte'), '', () => apriModulo('parte')));
-    a.appendChild(pulsante('b-passa', T('b_affida'), '', () => apriModulo('passa'), e.parti.length === 0 || daPassare(e).length === 0));
-    a.appendChild(pulsante('b-connettore', T('b_nuovo_conn_parti'), 'primario', () => apriModulo('connettore'), e.parti.length < 2));
+    var bpa = pulsante('b-passa', T('b_affida'), '', () => apriModulo('passa'), e.parti.length === 0 || daPassare(e).length === 0);
+    var bcn = pulsante('b-connettore', T('b_nuovo_conn_parti'), 'primario', () => apriModulo('connettore'), partiComuni(e).length < 2);
+    // BCDD/: le parti dentro una VARIANT hanno nomi che altre varianti ridichiarano, e queste azioni scrivono «per nome»: qui si scelgono solo le parti comuni
+    if (e.parti.some((p) => p.variante)) { bpa.title = T('b_variante_solo_comuni'); bcn.title = T('b_variante_solo_comuni'); }
+    a.appendChild(bpa);
+    a.appendChild(bcn);
   }
   if (puntatoValido(e)) {
     var t = perTogliere(e);
     if (puntato.tipo === 'parte') {
       // : il posto puntato si rinomina dal Banco, accanto a «Togli la parte»
       var spPosto = {kind: 'part', vecchio: puntato.parte, blocco: e.nome, dove: 'entita'};
-      var bpr = pulsante('b-rinomina-posto', T('b_rinomina_posto'), '', () => avviaRinomina(spPosto), completa !== null);
-      bpr.title = T('b_rinomina_aiuto');
+      var inVar = parteInVariante(e, puntato.parte);          // BCDD/: la parte sta dentro una VARIANT
+      var bpr = pulsante('b-rinomina-posto', T('b_rinomina_posto'), '', () => avviaRinomina(spPosto), completa !== null || inVar);
+      bpr.title = inVar ? T('b_variante_non_qui') : T('b_rinomina_aiuto');
       a.appendChild(bpr);
       // le copie della parte puntata, accanto a «Rinomina la parte…» e a «Togli la parte»
-      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null);
-      bco.title = T('b_copie_aiuto');
+      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null || inVar);
+      bco.title = inVar ? T('b_variante_non_qui') : T('b_copie_aiuto');
       a.appendChild(bco);
       // «Sposta prima» / «Sposta dopo» scambiano la riga della parte con quella vicina dello stesso gruppo
       [['prima', 'b-sposta-prima', 'b_sposta_prima', -1], ['dopo', 'b-sposta-dopo', 'b_sposta_dopo', 1]].forEach((x) => {
@@ -1006,7 +1066,12 @@ function ridisegnaAzioni() {
         a.appendChild(bs);
       });
     }
-    a.appendChild(pulsante('b-togli', t.testo, 'togli dx', () => apriConferma(t.frase, t.msg)));
+    // BCDD/: togliere una parte, o scollegare ciò che passa da una parte di una VARIANT, scrive «per nome»: da qui non si fa
+    var perVar = (puntato.tipo === 'parte' || puntato.tipo === 'passaggio') ? parteInVariante(e, puntato.parte) :
+      (puntato.tipo === 'acc' ? (parteInVariante(e, puntato.da) || parteInVariante(e, puntato.a)) : false);
+    var btg = pulsante('b-togli', t.testo, 'togli dx', () => apriConferma(t.frase, t.msg), perVar);
+    if (perVar) btg.title = T('b_variante_non_qui');
+    a.appendChild(btg);
   }
   aggiungiAnnulla(a);
   if (inAttesa()) for (var k = 0; k < a.childNodes.length; k++) a.childNodes[k].disabled = true;
@@ -1090,7 +1155,7 @@ function parteVicina(e, parte, verso) {
 }
 var ripunta = null;      // dopo «Sposta prima/dopo» la parte resta puntata nel disegno che segue
 function partiSenza(e, lato, csc) {
-  return e.parti.filter((p) => p.trovata !== false && (lato === 'OFFERS' ? p.offre : p.usa).indexOf(csc) < 0);
+  return partiComuni(e).filter((p) => p.trovata !== false && (lato === 'OFFERS' ? p.offre : p.usa).indexOf(csc) < 0);
 }
 // i connettori pubblici di `e` (OFFERS e USES) che almeno una parte può ancora avere: lo stesso connettore si affida a più parti
 function daPassare(e) {
@@ -1166,7 +1231,7 @@ function scelta(m, id, etichetta, opzioni) {
   m.appendChild(l);
   return s;
 }
-function nomiParti(e) { return e.parti.map((p) => [p.parte, p.parte + ' : ' + p.entita]); }
+function nomiParti(e) { return partiComuni(e).map((p) => [p.parte, p.parte + ' : ' + p.entita]); }
 
 // : chi offre e chi usa una CSC fra le entità della cartella, letto dal banco già calcolato
 function chiHa(csc) {
@@ -1425,6 +1490,7 @@ function selEnt(nome) { return sel && sel.tipo === 'entita' && sel.nome === nome
 function connettore(g, x, y, lato, csc, rosso, conAnello, puntabile, idParte) {
   var gc = sv('g', {'class': 'cliccabile'});
   gc.setAttribute('data-id', idParte ? 'cp-' + idParte + '-' + csc : 'c-' + csc);
+  gc.setAttribute('data-csc', csc);                   // a quale connettore appartiene, per evidenziarlo quando è scelto
   if (conAnello) gc.appendChild(sv('circle', {cx: x, cy: y, r: SR + 6, 'class': 'sel-anello'}));
   gc.appendChild(sv('circle', {cx: x, cy: y, r: SR + 6, fill: 'transparent', 'class': 'zona'}));
   presa(gc, lato, x, y, rosso);
@@ -1452,6 +1518,18 @@ function percorso(pts, r) {
 }
 
 // Le funzioni di tracciamento ritornano {w, h}: la misura che serve davvero (più grande del riquadro = scorre)
+// con un connettore scelto, nel disegno si evidenziano tutti i suoi elementi (fili, etichette, prese, passaggi) con la classe `evid`, che il
+// CSS colora come l'anello dell'entità scelta (var(--offer)); gli elementi evidenziati si portano in cima e i fili degli altri connettori si attenuano.
+// Se il connettore non compare nel disegno non cambia niente. Solo presentazione: nessun messaggio, nessuna scrittura.
+function evidenziaCsc(svg) {
+  if (!sel || sel.tipo !== 'csc') return;
+  var tutti = svg.querySelectorAll('[data-csc]'), ev = [], i;
+  for (i = 0; i < tutti.length; i++) if (tutti[i].getAttribute('data-csc') === sel.nome) ev.push(tutti[i]);
+  if (!ev.length) return;
+  for (i = 0; i < tutti.length; i++) if (tutti[i].getAttribute('data-filo') && ev.indexOf(tutti[i]) < 0) tutti[i].classList.add('attenua');
+  ev.forEach((x) => { x.classList.add('evid'); svg.appendChild(x); });
+}
+
 function tracciaCartella(svg, W, H) {
   // senza un'entità scelta: le entità della cartella in vista da fuori, in una griglia che segue la larghezza
   var n = M.entita.length, i;
@@ -1484,6 +1562,7 @@ function tracciaCartella(svg, W, H) {
 function etichettaPubblica(svg, g, testo, x, y, ancora, csc, lato, puntabile) {
   var t = svtSegno({x: x, y: y + 4, 'text-anchor': ancora, 'class': 'cliccabile conn'}, testo, cscDi(csc), false);
   t.setAttribute('data-id', 'l-' + csc);
+  t.setAttribute('data-csc', csc);
   t.addEventListener('click', () => { if (puntabile) puntato = {tipo: 'pubblico', csc: csc, lato: lato}; scegliCsc(csc); });
   g.appendChild(t);
 }
@@ -1515,13 +1594,13 @@ function tracciaFuori(svg, W, H, e) {
   for (i = 0; i < e.usa.length; i++) {
     connettore(svg, bx, ys[i], 'USES', e.usa[i], false, selCsc(e.usa[i]), true);
     etichettaPubblica(svg, svg, etU[i], bx - SR - 10, ys[i], 'end', e.usa[i], 'USES', true);
-    if (noU[i]) svg.appendChild(svt({x: bx - SR - 10, y: ys[i] + 20, 'text-anchor': 'end', 'class': 'nota', 'data-id': 'n-' + e.usa[i]}, noU[i]));
+    if (noU[i]) svg.appendChild(svt({x: bx - SR - 10, y: ys[i] + 20, 'text-anchor': 'end', 'class': 'nota', 'data-id': 'n-' + e.usa[i], 'data-csc': e.usa[i]}, noU[i]));
   }
   ys = ripartisci(e.offre.length, by + h / 2, 36);
   for (i = 0; i < e.offre.length; i++) {
     connettore(svg, bx + w, ys[i], 'OFFERS', e.offre[i], false, selCsc(e.offre[i]), true);
     etichettaPubblica(svg, svg, etO[i], bx + w + SR + 10, ys[i], 'start', e.offre[i], 'OFFERS', true);
-    if (noO[i]) svg.appendChild(svt({x: bx + w + SR + 10, y: ys[i] + 20, 'text-anchor': 'start', 'class': 'nota', 'data-id': 'n-' + e.offre[i]}, noO[i]));
+    if (noO[i]) svg.appendChild(svt({x: bx + w + SR + 10, y: ys[i] + 20, 'text-anchor': 'start', 'class': 'nota', 'data-id': 'n-' + e.offre[i], 'data-csc': e.offre[i]}, noO[i]));
   }
   var fine = by + h + PAD;
   if (e.usa.length === 0 && e.offre.length === 0) {
@@ -1682,8 +1761,8 @@ function tracciaDentro(svg, W, H, e) {
     g.appendChild(svt({x: px + q.w / 2, y: py + 19, 'text-anchor': 'middle', 'class': 'parte-et'}, tronca(svg, T('parte_et', p.parte + (p.molteplicita ? ' [' + p.molteplicita + ']' : '')), 'parte-et', q.w - 16)));
     var eP = p.trovata ? entita(p.entita) : null;
     g.appendChild(svtSegno({x: px + q.w / 2, y: py + 38, 'text-anchor': 'middle', 'class': 'parte-n'}, conSegno(tronca(svg, p.entita, 'parte-n', q.w - 16 - (matLivello(eP) ? misura(svg, ' ' + GLIFI_MAT[matLivello(eP)], 'parte-n') : 0)), eP), eP, true));
-    for (k = 0; k < p.usa.length; k++) g.appendChild(svt({x: px + SR + 8, y: py + TESTA + 14 + k * RIGA + 4, 'class': 'dentro-s'}, q.u[k]));
-    for (k = 0; k < p.offre.length; k++) g.appendChild(svt({x: px + q.w - SR - 8, y: py + TESTA + 14 + k * RIGA + 4, 'text-anchor': 'end', 'class': 'dentro-s'}, q.o[k]));
+    for (k = 0; k < p.usa.length; k++) g.appendChild(svt({x: px + SR + 8, y: py + TESTA + 14 + k * RIGA + 4, 'class': 'dentro-s', 'data-csc': p.usa[k]}, q.u[k]));
+    for (k = 0; k < p.offre.length; k++) g.appendChild(svt({x: px + q.w - SR - 8, y: py + TESTA + 14 + k * RIGA + 4, 'text-anchor': 'end', 'class': 'dentro-s', 'data-csc': p.offre[k]}, q.o[k]));
     svg.appendChild(g);
   }
   function presaParte(i2, lato, idx) { var b = pos[i2]; return [lato === 'OFFERS' ? b.x + b.w : b.x, b.y + TESTA + 14 + idx * RIGA]; }
@@ -1706,6 +1785,7 @@ function tracciaDentro(svg, W, H, e) {
     if (f.t === 'acc') {
       lp = ((x2) => () => punta({tipo: 'acc', csc: x2.csc, da: x2.da, a: x2.a}, () => scegliCsc(x2.csc)))(f);
       g2 = gruppoTela('acc-' + f.csc, lp);
+      g2.setAttribute('data-csc', f.csc); g2.setAttribute('data-filo', '1');
       g2.appendChild(sv('path', {d: d, fill: 'none', stroke: 'var(--text)', 'stroke-width': 2.5, 'class': 'filo'}));
       g2.appendChild(sv('path', {d: d, fill: 'none', stroke: 'transparent', 'stroke-width': 14}));
       svg.appendChild(g2);
@@ -1715,10 +1795,12 @@ function tracciaDentro(svg, W, H, e) {
       else { lx = xs + 7; ly2 = (S[1] + E[1]) / 2 + 4; anc = 'start'; }
       var t = svtSegno({x: lx, y: ly2, 'text-anchor': anc, 'class': 'cliccabile filo-et'}, conSegno(f.csc, cscDi(f.csc)), cscDi(f.csc), false);
       t.setAttribute('data-id', 'l-' + f.csc);
+      t.setAttribute('data-csc', f.csc); t.setAttribute('data-filo', '1');
       t.addEventListener('click', lp);
       svg.appendChild(t);
     } else {
       g2 = gruppoTela('pas-' + f.csc + '-' + f.parte, ((x2) => () => punta({tipo: 'passaggio', csc: x2.csc, lato: x2.lato, parte: x2.parte}, () => scegliCsc(x2.csc)))(f));
+      g2.setAttribute('data-csc', f.csc); g2.setAttribute('data-filo', '1');
       g2.appendChild(sv('path', {d: d, fill: 'none', stroke: 'var(--offer)', 'stroke-width': 2, 'stroke-dasharray': '6 5', 'class': 'filo'}));
       g2.appendChild(sv('path', {d: d, fill: 'none', stroke: 'transparent', 'stroke-width': 14}));
       svg.appendChild(g2);
@@ -1793,6 +1875,7 @@ function ridisegnaTela() {
     svg.setAttribute('width', Math.max(w, m.w));
     svg.setAttribute('height', Math.max(H, m.h));
     disegnaSegniSvg(svg);
+    evidenziaCsc(svg);
     return m;
   }
   var m = una(W);
@@ -2405,6 +2488,7 @@ function ridisegnaTutto() {
   $('banco-hint').textContent = !e ? T('banco_hint_scegli') : (vista === 'fuori' ?
     T('fai_clic_scheda') : T('banco_hint_dentro', e.nome));
   $('banco-hint').title = $('banco-hint').textContent;
+  ridisegnaVariante(e);          // BCDD/
   $('t-fuori').className = 'tab' + (vista === 'fuori' ? ' on' : '');
   $('t-dentro').className = 'tab' + (vista === 'dentro' ? ' on' : '');
   $('t-fuori').disabled = !e;
@@ -2428,6 +2512,7 @@ $('t-dentro').addEventListener('click', () => { if (haVistaDentro(entita(corrent
 // ---- le chiamate dal programma
 function bcddDisegna(testo, ora, esito, seleziona) {
   M = JSON.parse(testo);
+  M.entita.forEach(applicaVariante);          // BCDD/
   if (M.lingua && M.lingua !== LINGUA) {
     // il cambio di lingua: i moduli aperti (senza modifiche, altrimenti il comando era spento) si chiudono, la pagina prende il dizionario nuovo
     LINGUA = M.lingua;

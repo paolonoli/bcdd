@@ -89,6 +89,15 @@ connectors (those that the entity shows to the outside): the filled dot marks a 
 the public connectors assigned to a part. A connector without a connection is a red circle. The meaning of entity,
 part and closure is in chapters 12 and 13.
 
+The chosen connector, in the tree or on the Workbench, is highlighted in blue: lines, labels and dots. The lines of the
+other connectors are dimmed.
+
+If the entity has variants (chapter 20), a row of buttons for each choice group appears above the drawing of the
+inside view. The Workbench shows the common parts and those of the current choices, with only the connections of that
+combination. A part inside a variant cannot be removed, renamed or unlinked from the Workbench, and its copies cannot be
+changed there; “Assign a public connector to a part” and “New connector between two parts” offer only the common parts.
+These changes are made by hand in the file.
+
 Each Workbench button, except “Divide into parts”, writes through `bcdd save` (or creates a connector with
 `bcdd new`) and changes only the lines needed:
 

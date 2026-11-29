@@ -86,6 +86,12 @@ header { display: flex; flex-wrap: nowrap; align-items: center; justify-content:
 .btn.tema { display: flex; align-items: center; gap: var(--sp-2); }
 .azioni { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .azioni .dx { margin-left: auto; }
+/* BCDD/: il selettore della variante, sopra il disegno della vista da dentro */
+.sel-variante { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+.sel-variante[hidden] { display: none; }
+.sel-var-gruppo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; }
+.sel-var-gruppo > .piccolo { white-space: nowrap; margin-right: var(--sp-1); }
+.sel-var-gruppo .btn.on { background: var(--text); color: var(--surface); }
 /* la barra del Banco sta su una riga; quello che non ci sta va nel menu «Altro…» */
 #azioni { flex-wrap: nowrap; position: relative; }
 #azioni > .btn { flex: 0 0 auto; white-space: nowrap; }
@@ -164,6 +170,11 @@ body:not(.remoto) .divisore:hover { background: var(--border2); }
 .tela text.filo-et { font: 600 11px var(--font); paint-order: stroke; stroke: var(--well); stroke-width: 4px; stroke-linejoin: round; }
 .tela .cliccabile { cursor: pointer; }
 .tela .sel-anello { fill: none; stroke: var(--offer); stroke-width: 3; }
+/* il connettore scelto nel disegno: stesso blu dell'anello dell'entità; i fili degli altri connettori si attenuano */
+.tela .evid path.filo { stroke: var(--offer); stroke-width: 4.5; }
+.tela .evid .zona { fill: var(--offer); fill-opacity: .25; stroke: var(--offer); stroke-width: 2; }
+.tela text.evid { fill: var(--offer); font-weight: 700; }
+.tela .attenua { opacity: .3; }
 body:not(.remoto) .tela .cliccabile:hover .bordo { stroke: var(--offer); }
 body:not(.remoto) .tela .cliccabile:hover .zona { fill: var(--offer); fill-opacity: .2; }
 body:not(.remoto) .tela .cliccabile:hover .filo { stroke-width: 4; }

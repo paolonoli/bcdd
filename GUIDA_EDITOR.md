@@ -90,6 +90,15 @@ connettori pubblici (quelli che l'entità mostra all'esterno): la pallina piena 
 connettori pubblici affidati a una parte. Un connettore senza collegamento è un cerchio rosso. Il significato di
 entità, parte e chiusura è nei capitoli 12 e 13.
 
+Il connettore scelto, nell'albero o sul Banco, è evidenziato in blu: linee, etichette e palline. Le linee degli altri
+connettori si attenuano.
+
+Se l'entità ha varianti (capitolo 20), sopra il disegno della vista da dentro compare una fila di bottoni per ogni
+gruppo di scelte. Il Banco mostra le parti comuni e quelle delle scelte correnti, con i soli collegamenti di quella
+combinazione. Dal Banco non si può togliere, rinominare o scollegare una parte che sta dentro una variante, né cambiarne le
+copie; «Affida un connettore pubblico a una parte» e «Nuovo connettore fra due parti» propongono solo le parti comuni.
+Queste modifiche si fanno a mano nel file.
+
 Ogni bottone del Banco, tranne «Dividi in parti», scrive tramite `bcdd save` (o crea un connettore con `bcdd new`) e
 cambia solo le righe necessarie:
 

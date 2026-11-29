@@ -1376,7 +1376,10 @@ proc eseguiAzione(a: JsonNode): string =
     for e in m["entita"]:
       var mie: seq[string]
       for p in e["parti"]:
-        if p["entita"].getStr == ent: mie.add p["parte"].getStr
+        if p["entita"].getStr == ent:
+          # BCDD/ Una parte dentro una VARIANT ha il nome che altre varianti ridichiarano: togliere «per nome» toglierebbe anche le altre. Non si scrive.
+          if p.hasKey("variante") and p["variante"].kind == JObject and e["nome"].getStr != ent: return tx(kPostoInVariante, e["nome"].getStr, p["parte"].getStr, ent)
+          mie.add p["parte"].getStr
       if e["nome"].getStr == ent:
         if e["approvata"].getBool: return tx(kRigheApprovateNonSiToglie, ent)
         continue

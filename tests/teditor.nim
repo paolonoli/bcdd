@@ -5166,6 +5166,207 @@ block w25regfin:
         q.len >= 3 and "il file scelto non ha decisioni" in q[0] and "spento" in q[1] and not fileExists(d / "csc" / "WORK_REGISTER.md"), q.join(" / "))
       s.finisci()
 
+# 080:7:20 AC-575..AC-580 (BCDD/ «La vista da dentro con le varianti»): un composto con VARIANT. Fixture sintetica (nomi neutri):
+# due parti comuni (cattura, modulo) e tre varianti di «modo» che ridichiarano `master` e `firmware` con entità diverse (la `c` ha anche `ponte`).
+# Prima della correzione: 12 linee «Rete» (3 master x 4 che usano Rete) invece di 1, 1 e 2; ora una configurazione per scelta.
+block:
+  proc fxVarianti(conProblema = false): string =
+    let d = newWd0()
+    for (n, t) in [("Orologio", "CSC Orologio VERSION 0.1\n  PURPOSE \"Il tempo di riferimento\"\nEND\n"),
+        ("Rete", "CSC Rete VERSION 0.1\n  PURPOSE \"Il canale fra master e firmware\"\nEND\n"),
+        ("Misura", "CSC Misura VERSION 0.1\n  PURPOSE \"La misura che il sistema offre\"\nEND\n"),
+        ("Segnale", "CSC Segnale VERSION 0.1\n  PURPOSE \"Un segnale che nessuno usa\"\nEND\n"),
+        ("Cattura", "ENTITY Cattura VERSION 0.1\n  PURPOSE \"Fornisce il tempo\"\n  OFFERS Orologio\nEND\n"),
+        ("Modulo", "ENTITY Modulo VERSION 0.1\n  PURPOSE \"Produce la misura\"\n  OFFERS Misura\nEND\n"),
+        ("PonteC", "ENTITY PonteC VERSION 0.1\n  PURPOSE \"Il ponte della variante c\"\n  USES Rete\n" & (if conProblema: "  OFFERS Segnale\n" else: "") & "END\n"),
+        ("Sistema", "ENTITY Sistema VERSION 0.1\n  PURPOSE \"Un composto con tre varianti\"\n  OFFERS Misura\n  COMPOSED OF\n    cattura : Cattura\n    modulo  : Modulo\n" &
+          "  VARIANT modo = a\n    master   : MasterA\n    firmware : FirmwareA\n  VARIANT modo = b\n    master   : MasterB\n    firmware : FirmwareB\n" &
+          "  VARIANT modo = c\n    master   : MasterC\n    ponte    : PonteC\n    firmware : FirmwareC\nEND\n")]:
+      writeFile(d / (n & ".csc"), t)
+    for x in ["A", "B", "C"]:
+      writeFile(d / ("Master" & x & ".csc"), "ENTITY Master" & x & " VERSION 0.1\n  PURPOSE \"Il master della variante " & x.toLowerAscii & "\"\n  OFFERS Rete\n  USES Orologio\nEND\n")
+      writeFile(d / ("Firmware" & x & ".csc"), "ENTITY Firmware" & x & " VERSION 0.1\n  PURPOSE \"Il firmware della variante " & x.toLowerAscii & "\"\n  USES Rete\nEND\n")
+    d
+  proc modelloVarianti(d: string): (JsonNode, seq[(string, JsonNode)]) =
+    var caricati: seq[(string, JsonNode)]
+    var nomi: seq[string]
+    for f in walkFiles(d / "*.csc"): nomi.add f.extractFilename
+    nomi.sort()
+    for f in nomi:
+      let j = jsonDi(@["--dir", ".", f], d)
+      if j != nil: caricati.add (f, j)
+    (buildBanco("var", caricati), caricati)
+  proc entV(m: JsonNode, n: string): JsonNode =
+    for e in m["entita"]:
+      if e["nome"].getStr == n: return e
+    newJNull()
+  proc contaAcc(c: JsonNode, csc: string): int =
+    for a in c["accoppiamenti"]:
+      if a["csc"].getStr == csc: inc result
+  block:
+    let d = fxVarianti()
+    let (m, caricati) = modelloVarianti(d)
+    let e = entV(m, "Sistema")
+    var jS: JsonNode
+    for (f, j) in caricati:
+      if f == "Sistema.csc": jS = j
+    rec("AC-575", "il modello di Sistema porta la dimensione «modo» con a, b, c e tre configurazioni; il check è senza errori",
+      e.kind == JObject and e["varianti"].len == 1 and e["varianti"][0]["scelte"].mapIt(it.getStr) == @["a", "b", "c"] and e["configurazioni"].len == 3 and
+      jS["rapporto"]["errori"].len == 0, cut($e["varianti"] & $jS["rapporto"]["errori"], 300))
+    var righeCfg: seq[string]
+    var coerenti = true
+    for i, c in e["configurazioni"].getElems:
+      let sc = c["scelte"][0].getStr
+      let rete = contaAcc(c, "Rete")
+      let tot = c["accoppiamenti"].len
+      # lo stesso conto di `bcdd check`: gli usi della variante `modo = x` che hanno un'offerta
+      var usi = 0
+      for u in jS["rapporto"]["usi"]:
+        if u["in"].kind == JString and u["in"].getStr == "modo = " & sc and u["esito"].getStr == "offerta": inc usi
+      righeCfg.add sc & ": Rete=" & $rete & " tot=" & $tot & " usi=" & $usi
+      if tot != usi: coerenti = false
+    rec("AC-575", "linee «Rete» per variante: a=1, b=1, c=2 (non 12); gli accoppiamenti di ogni scelta sono tanti quanti gli usi con offerta di `bcdd check` in quella variante",
+      e["configurazioni"].mapIt(contaAcc(it, "Rete")) == @[1, 1, 2] and coerenti, righeCfg.join("; "))
+    rec("AC-575", "i campi di primo livello sono quelli della prima scelta (a)", e["accoppiamenti"] == e["configurazioni"][0]["accoppiamenti"] and e["stato"].getStr == "chiusa", $e["stato"])
+    # AC-576: nessun accoppiamento fra parti di varianti diverse; ogni parte porta la sua variante
+    var comuni, invariante = 0
+    for p in e["parti"]:
+      if p["variante"].kind == JNull: inc comuni else: inc invariante
+    var fuori = 0
+    for c in e["configurazioni"]:
+      let sc = c["scelte"][0].getStr
+      proc inConf(p: JsonNode): bool = p["variante"].kind == JNull or p["variante"]["scelta"].getStr == sc
+      for a in c["accoppiamenti"]:
+        var pa, pb: JsonNode
+        for p in e["parti"]:
+          if p["parte"].getStr == a["da"].getStr and inConf(p): pa = p
+          if p["parte"].getStr == a["a"].getStr and inConf(p): pb = p
+        if pa == nil or pb == nil or not (a["csc"].getStr in pa["offre"].mapIt(it.getStr)) or not (a["csc"].getStr in pb["usa"].mapIt(it.getStr)): inc fuori
+    rec("AC-576", "9 parti: 2 comuni e 7 di variante, ognuna con (dimensione, scelta); ogni accoppiamento di una scelta lega due parti di quella scelta (o comuni)",
+      comuni == 2 and invariante == 7 and fuori == 0, "comuni=" & $comuni & " variante=" & $invariante & " fuori=" & $fuori)
+    # senza VARIANT: nessuna dimensione, nessuna configurazione, parti senza variante
+    let dA = cartellaAlbero()
+    let (mA, _) = modelloVarianti(dA)
+    var semplice = true
+    for x in mA["entita"]:
+      if x["varianti"].len != 0 or x["configurazioni"].len != 0: semplice = false
+      for p in x["parti"]:
+        if p["variante"].kind != JNull: semplice = false
+    rec("AC-579", "senza VARIANT: `varianti` e `configurazioni` vuote, nessuna parte con variante (modello come prima)", semplice and mA["entita"].len >= 8, $mA["entita"].len)
+  block:
+    # AC-577: problemi e stato per configurazione: un'offerta che nessuno usa nella sola variante c
+    let d = fxVarianti(conProblema = true)
+    let (m, _) = modelloVarianti(d)
+    let e = entV(m, "Sistema")
+    let st = e["configurazioni"].mapIt(it["stato"].getStr)
+    let pr = e["configurazioni"].mapIt(it["problemi"].len)
+    rec("AC-577", "con un problema solo nella variante c: stato chiusa, chiusa, zoppa; problemi 0, 0, 1 (E17); il primo livello (a) è chiusa",
+      st == @["chiusa", "chiusa", "zoppa"] and pr == @[0, 0, 1] and e["configurazioni"][2]["problemi"][0]["codice"].getStr == "E17" and e["stato"].getStr == "chiusa", $st & $pr)
+  block:
+    # AC-581: «Nuova parte» su un composto con VARIANT scrive fra le parti comuni, mai dentro una VARIANT
+    let d = fxVarianti()
+    let (_, caricati) = modelloVarianti(d)
+    var jS: JsonNode
+    for (f, j) in caricati:
+      if f == "Sistema.csc": jS = j
+    var err = ""
+    let nuovo = aggiungiParte(readFile(d / "Sistema.csc"), jS, "Sistema", "extra", "Modulo", err)
+    let rr = nuovo.splitLines()
+    rec("AC-581", "la parte nuova sta subito dopo l'ultima parte comune, prima della prima VARIANT",
+      err == "" and rr.len > 8 and rr[6].strip == "extra : Modulo" and rr[7].strip.startsWith("VARIANT modo = a"), err & " " & cut(nuovo, 400))
+  # AC-578, AC-580 (finestra): il selettore, il cambio di variante, i comandi spenti sulle parti di variante
+  block:
+    let d = fxVarianti()
+    let prima = fotografia(d)
+    let acc = "*[data-id=\"acc-Rete\"]"
+    let ps = "*[data-id^=\"p-\"]"
+    var s = sessAlbero(d, "#alb:Sistema|@t-dentro|?sel-variante|" & acc & "|" & ps & "|?p-master|?p-firmware|@sv-modo-c|" & acc & "|" & ps & "|?p-master|?p-ponte|" &
+      "@t-fuori|@t-dentro|?p-ponte|@sv-modo-b|" & acc & "|" & ps & "|?p-master|?p-ponte|@sv-modo-a|?sv-modo-a|" & "?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 16
+    rec("AC-578", "la sessione risponde a tutte le sonde", ok, cut($q, 900))
+    if ok:
+      rec("AC-578", "all'apertura: il selettore «Variante «modo»:» con a, b, c; scelta a: 1 linea Rete, 4 parti, master = MasterA, firmware = FirmwareA",
+        "visibile" in q[0] and "Variante «modo»:" in q[0] and q[1].startsWith(acc & " 1 ") and q[2].startsWith(ps & " 4 ") and "MasterA" in q[3] and "FirmwareA" in q[4], cut($q[0 .. 4], 700))
+      rec("AC-578", "variante c: 2 linee Rete, 5 parti, master = MasterC, ponte = PonteC",
+        q[5].startsWith(acc & " 2 ") and q[6].startsWith(ps & " 5 ") and "MasterC" in q[7] and "PonteC" in q[8], cut($q[5 .. 8], 700))
+      rec("AC-578", "la scelta si ricorda per entità: fuori e di nuovo dentro, il ponte c'è ancora; variante b: 1 linea, 4 parti, MasterB, niente ponte",
+        "PonteC" in q[9] and q[10].startsWith(acc & " 1 ") and q[11].startsWith(ps & " 4 ") and "MasterB" in q[12] and "assente" in q[13], cut($q[9 .. 13], 700))
+    rec("AC-578", "niente scritto: nessun file cambia, nessun save", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+  block:
+    let d = fxVarianti()
+    let prima = fotografia(d)
+    var s = sessAlbero(d, "#alb:Sistema|@t-dentro|@sv-modo-c|#p-master|!b-togli|!b-rinomina-posto|!b-copie|~b-togli|#p-cattura|!b-togli|!b-rinomina-posto|!b-copie|" &
+      "?b-passa|!b-connettore|~b-connettore|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 11
+    rec("AC-580", "la sessione risponde a tutte le sonde", ok, cut($q, 900))
+    if ok:
+      rec("AC-580", "una parte dentro una VARIANT (master, scelta c): Togli, Rinomina e Copie spenti, con il motivo nel titolo",
+        "spento" in q[0] and "spento" in q[1] and "spento" in q[2] and "dentro una variante" in q[3], cut($q[0 .. 3], 700))
+      rec("AC-580", "una parte comune (cattura): Togli, Rinomina e Copie accesi",
+        "acceso" in q[4] and "acceso" in q[5] and "acceso" in q[6], cut($q[4 .. 6], 500))
+      rec("AC-580", "Nuovo connettore fra due parti: acceso (due parti comuni) e dice che si scelgono solo le comuni",
+        "acceso" in q[8] and "solo le parti comuni" in q[9], cut($q[7 .. 9], 500))
+    rec("AC-580", "niente scritto", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+  block:
+    # AC-579: un'entità senza VARIANT non ha il selettore
+    let d = cartellaAlbero()
+    var s = sessAlbero(d, "#alb:Ascensore|@t-dentro|?sel-variante|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    rec("AC-579", "senza VARIANT il selettore resta nascosto", q.len >= 2 and "nascosto" in q[0], cut($q, 300))
+    s.finisci()
+  block:
+    # AC-582: Togli l'entità di un'entità usata dentro una VARIANT non scrive (toglierebbe per nome anche i posti omonimi delle altre varianti)
+    let d = fxVarianti()
+    let prima = fotografia(d)
+    var s = sessAlbero(d, "#alb:Sistema/master|@b-togli-entita|@f-ok|?esito|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    rec("AC-582", "Togli l'entità MasterA (posto `master` dentro una VARIANT): rifiuto che lo dice, nessun file cambia",
+      q.len >= 2 and "dentro una variante" in q[0] and fotografia(d) == prima and azioniLanci(s).count("save") == 0, cut($q, 600) & $azioniLanci(s))
+    s.finisci()
+  block:
+    # AC-583: il connettore scelto si evidenzia nel disegno (classe `evid`: fili, etichette, prese, passaggi); gli altri no; la scelta si sposta; niente scritto
+    let d = fxVarianti()
+    let prima = fotografia(d)
+    let evR = "*[data-csc=\"Rete\"].evid"
+    let evM = "*[data-csc=\"Misura\"].evid"
+    let tuttiEv = "*.tela .evid"
+    let fuoriR = "*.tela [data-csc]:not([data-csc=\"Rete\"]).evid, .tela .evid.attenua"
+    let atten = "*.tela .attenua"
+    var s = sessAlbero(d, "#alb:Sistema|@t-dentro|" & tuttiEv & "|#l-Rete|" & evR & "|" & tuttiEv & "|" & atten & "|" & fuoriR & "|" &
+      "@sv-modo-c|" & evR & "|#l-Misura|" & evR & "|" & evM & "|" & tuttiEv & "|#alb:Sistema/cattura|" & tuttiEv & "|" &
+      "#alb:Sistema|@t-fuori|#l-Misura|" & evM & "|" & tuttiEv & "|" & atten & "|#l-Misura|?FINE", "sonda Q:FINE")
+    let q = sondeDi(s)
+    let ok = q.len >= 13
+    rec("AC-583", "la sessione risponde a tutte le sonde", ok, cut($q, 1200))
+    if ok:
+      # «Q:*SELETTORE N | ...»: N elementi (il selettore può contenere spazi, quindi si toglie a parte)
+      let sels = @[tuttiEv, evR, tuttiEv, atten, fuoriR, evR, evR, evM, tuttiEv, tuttiEv, evM, tuttiEv, atten]
+      let n = proc(x: string): int =
+        for i, sl in sels:
+          if q[i] == x:
+            if x.startsWith(sl & " "):
+              let k = x[sl.len + 1 .. ^1].split(" ")[0]
+              return (if k.allCharsInSet({'0'..'9'}): parseInt(k) else: -1)
+        -1
+      rec("AC-583", "senza connettore scelto, niente evidenziato; scelto Rete (dentro): ha elementi evidenziati, tutti e soli di Rete; i fili degli altri si attenuano",
+        n(q[0]) == 0 and n(q[1]) >= 4 and n(q[2]) == n(q[1]) and n(q[4]) == 0, cut($q[0 .. 4], 700))
+      rec("AC-583", "i fili degli altri connettori sono attenuati, mai quelli evidenziati (nessun elemento è insieme evidenziato e attenuato)",
+        n(q[3]) >= 1 and n(q[4]) == 0, cut($q[3 .. 3], 300))
+      rec("AC-583", "variante c: gli elementi di Rete evidenziati sono quelli della configurazione mostrata (più linee di prima)",
+        n(q[5]) > n(q[1]), cut($(@[q[1], q[5]]), 500))
+      rec("AC-583", "cambio di scelta (Misura): l'evidenziazione segue, Rete non lo è più",
+        n(q[6]) == 0 and n(q[7]) >= 2 and n(q[8]) == n(q[7]), cut($q[6 .. 8], 500))
+      rec("AC-583", "scelta un'entità: niente più evidenziato",
+        n(q[9]) == 0, cut($q[9 .. 9], 300))
+      rec("AC-583", "vista da fuori: il connettore Misura è evidenziato (presa e nome)",
+        n(q[10]) >= 2 and n(q[11]) == n(q[10]), cut($q[10 .. 11], 500))
+    rec("AC-583", "niente scritto: nessun file cambia, nessun save", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
+    s.finisci()
+
 spegni(xvfb)
 removeDir(tmpBase)
 var acFail0 = 0

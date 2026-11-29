@@ -442,6 +442,9 @@ catalogo:
   voce kRigheApprovatePosto,
     "$1 ha righe approvate: la parte $2 non si toglie",
     "$1 has approved lines: the part $2 cannot be removed"
+  voce kPostoInVariante,
+    "$1 usa $3 nella parte $2, dentro una variante: da qui non tolgo $3, perché il programma potrebbe cambiare la riga di un'altra scelta. Modifica il file a mano",
+    "$1 uses $3 in the part $2, inside a variant: I am not removing $3 from here, because the program could change the line of another choice. Edit the file by hand"
   voce kFileContieneAltro,
     "$1 contiene anche altro: non lo tolgo",
     "$1 contains something else too: I am not removing it"

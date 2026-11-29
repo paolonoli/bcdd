@@ -152,16 +152,21 @@ proc aggiungiParte*(raw: string, j: JsonNode, entita, parte, tipo: string, error
       break
   var ultimaParte = 0
   var dopo = dopoIntestazione(b)
+  # BCDD/ Il posto nuovo è comune: va dopo l'ultimo posto comune, mai dentro una VARIANT (le parti delle varianti stanno dopo la prima riga VARIANT)
+  var primaVariante = high(int)
+  if b.hasKey("varianti") and b["varianti"].kind == JArray:
+    for v in b["varianti"]: primaVariante = min(primaVariante, num(v, "riga"))
   for c in b["citazioni"]:
     case str(c, "tipo")
     of "PART":
       if str(c, "parte") == parte:
         errore = tx(kHaGiaParte, entita, parte)
         return
-      ultimaParte = max(ultimaParte, num(c, "riga"))
+      if num(c, "riga") < primaVariante: ultimaParte = max(ultimaParte, num(c, "riga"))
     of "OFFERS", "USES": dopo = max(dopo, num(c, "riga"))
     else: discard
-  for r in righePartiMancanti(raw, j, b): ultimaParte = max(ultimaParte, r)
+  for r in righePartiMancanti(raw, j, b):
+    if r < primaVariante: ultimaParte = max(ultimaParte, r)
   let riga = "    " & parte & " : " & tipo & (if molt.len > 0: " [" & moltScritta(molt) & "]" else: "")
   if composed > 0:
     result = inserisciDopo(raw, max(composed, ultimaParte), riga)
