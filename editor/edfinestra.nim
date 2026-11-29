@@ -56,6 +56,64 @@ function bcddProvaClic(tok) {
     if (!q) return 'Q:' + tok.substring(1) + ' assente';
     return 'Q:' + tok.substring(1) + ' ' + (q.hidden ? 'nascosto' : 'visibile') + ' ' + q.textContent;
   }
+  if (tok === '-') {
+    // W-25 (9): simula un motore che ricalcola il layout a metà ridisegno (come fa WebView2): ogni svuota() legge l'altezza del
+    // contenitore dopo averlo svuotato, e lì uno scorrimento oltre la nuova altezza viene riportato in alto
+    window.svuota = function (n) { while (n.firstChild) n.removeChild(n.firstChild); void document.body.offsetHeight; };
+    return 'Q:- layout forzato a ogni svuota';
+  }
+  if (tok.charAt(0) === '_') {
+    // W-25 (9): scorre un contenitore a metà: `_SELETTORE:P` mette scrollTop a P per cento dello scorrimento possibile
+    var sx = tok.substring(1), sp = sx.lastIndexOf(':');
+    var sc1 = document.querySelector(sx.substring(0, sp));
+    if (!sc1) return 'Q:_ assente';
+    sc1.scrollTop = Math.round((sc1.scrollHeight - sc1.clientHeight) * parseInt(sx.substring(sp + 1), 10) / 100);
+    return 'Q:_' + sx.substring(0, sp) + ' scrollTop=' + sc1.scrollTop + ' max=' + (sc1.scrollHeight - sc1.clientHeight);
+  }
+  if (tok.charAt(0) === '<') {
+    // lo scorrimento di un contenitore, e di quanto il bottone indicato (`<SELETTORE>#id`) sta sotto il suo bordo alto
+    var sy = tok.substring(1).split('>');
+    var sc2 = document.querySelector(sy[0]);
+    if (!sc2) return 'Q:< assente';
+    var rs = 'Q:<' + sy[0] + ' scrollTop=' + sc2.scrollTop + ' max=' + (sc2.scrollHeight - sc2.clientHeight);
+    if (sy.length > 1) { var bb = document.querySelector(sy[1]); rs += ' voce=' + (bb ? Math.round(bb.getBoundingClientRect().top - sc2.getBoundingClientRect().top) : 'assente'); if (bb) { var rb3 = bb.getBoundingClientRect(); rs += ' x=' + Math.round(rb3.left + rb3.width / 2) + ' y=' + Math.round(rb3.top + rb3.height / 2); } }
+    return rs;
+  }
+  if (tok === '++') {
+    // W-26 (`++`): la scansione di tutta la pagina: i genitori le cui voci in flusso si sovrappongono (in verticale e in orizzontale) e gli elementi
+    // il cui contenuto esce dalla casella (overflow visibile); dice dove, col nome dell'elemento
+    var nome = function (x) { return x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + (x.className && typeof x.className === 'string' ? '.' + x.className.trim().split(/\s+/).join('.') : ''); };
+    var cattivi = [];
+    Array.prototype.forEach.call(document.body.querySelectorAll('*'), function (g) {
+      var cs0 = getComputedStyle(g);
+      if (cs0.display === 'none' || g.closest('svg') || g.tagName === 'SCRIPT') return;
+      var fl = Array.prototype.filter.call(g.children, function (c) { var cs = getComputedStyle(c); if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') return false; var r = c.getBoundingClientRect(); return r.height > 0 && r.width > 0; });
+      for (var a = 0; a + 1 < fl.length; a++) {
+        var r1 = fl[a].getBoundingClientRect(), r2 = fl[a + 1].getBoundingClientRect();
+        var oriz = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), vert = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
+        if (oriz > 2 && vert > 1) cattivi.push('sovrapposti ' + nome(g) + ' > ' + nome(fl[a]) + ' / ' + nome(fl[a + 1]));
+      }
+    });
+    Array.prototype.forEach.call(document.body.querySelectorAll('button, label, .voce-csc, .nodo, li, .scelta, .cc-scelta'), function (x) {
+      var cs = getComputedStyle(x);
+      if (cs.display === 'none' || x.getBoundingClientRect().height === 0) return;
+      if (cs.overflowY === 'visible' && x.scrollHeight > x.clientHeight + 1 && x.clientHeight > 0) cattivi.push('esce dalla casella ' + nome(x));
+    });
+    return 'Q:++ ' + cattivi.length + (cattivi.length ? ' | ' + cattivi.slice(0, 12).join(' | ') : '');
+  }
+  if (tok.charAt(0) === '+') {
+    // W-26: la non-sovrapposizione delle voci di una lista: `+SELETTORE` dice quante voci, quante si sovrappongono alla seguente
+    // e quante hanno il contenuto più alto della voce (testo che esce dalla propria casella)
+    var vl = Array.prototype.slice.call(document.querySelectorAll(tok.substring(1)));
+    var sov = 0, tagl = 0, alt = [];
+    vl.forEach(function (x, k) {
+      var rc1 = x.getBoundingClientRect();
+      if (x.scrollHeight > x.clientHeight + 1) tagl++;
+      alt.push(Math.round(rc1.height));
+      if (k + 1 < vl.length) { var rc2 = vl[k + 1].getBoundingClientRect(); if (rc2.top < rc1.bottom - 0.5) sov++; }
+    });
+    return 'Q:+' + tok.substring(1) + ' voci=' + vl.length + ' sovrapposte=' + sov + ' tagliate=' + tagl + ' altezze=' + alt.join(',');
+  }
   if (tok.charAt(0) === '*') {
     // i titoli (tooltip) di tutti gli elementi di un selettore, con il loro testo: `*SELETTORE`
     var ql = document.querySelectorAll(tok.substring(1));
@@ -158,6 +216,42 @@ function bcddProvaClic(tok) {
     rb.dispatchEvent(mk2('drop'));
     ra.dispatchEvent(mk2('dragend'));
     return 'Q:/trascina ' + (acc ? 'accettato' : 'rifiutato') + (ft[1] === 'FUORI' ? ' fascia=' + (fvis ? 'visibile' : 'nascosta') + ' layout=' + (fermo ? 'fermo' : 'spostato') + ' fr=' + Math.round(fr0.left) + ',' + Math.round(fr0.top) + ',' + Math.round(fr0.width) + 'x' + Math.round(fr0.height) + ' albero_top=' + Math.round(document.getElementById('albero').getBoundingClientRect().top) : '');
+  }
+  if (tok === ';;') {
+    // la geometria del Banco: i testi di <svg> che si sovrappongono, i nomi di parte che escono dal loro riquadro, le larghezze dei riquadri
+    var tx = Array.prototype.slice.call(document.querySelectorAll('#tela text')).filter(function (x) { var b0 = x.getBoundingClientRect(); return b0.width > 0; });
+    var sovr = [];
+    for (var ia = 0; ia < tx.length; ia++) for (var ib = ia + 1; ib < tx.length; ib++) {
+      var q1 = tx[ia].getBoundingClientRect(), q2 = tx[ib].getBoundingClientRect();
+      var ox = Math.min(q1.right, q2.right) - Math.max(q1.left, q2.left), oy = Math.min(q1.bottom, q2.bottom) - Math.max(q1.top, q2.top);
+      if (ox > 1.5 && oy > 3) sovr.push(tx[ia].textContent + '~' + tx[ib].textContent);
+    }
+    var fuori = [], larg = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#tela g'), function (g) {
+      var rc = g.querySelector('rect.bordo');
+      if (!rc) return;
+      var rb = rc.getBoundingClientRect();
+      larg.push(Math.round(rb.width));
+      Array.prototype.forEach.call(g.querySelectorAll('text'), function (x) {
+        var xb = x.getBoundingClientRect();
+        if (xb.width > 0 && (xb.left < rb.left - 1 || xb.right > rb.right + 1)) fuori.push(x.textContent);
+      });
+    });
+    return 'Q:;; testi=' + tx.length + ' sovrapposti=' + sovr.length + (sovr.length ? '[' + sovr.slice(0, 6).join(' | ') + ']' : '') + ' fuori=' + fuori.length + (fuori.length ? '[' + fuori.join(' | ') + ']' : '') + ' larghezze=' + larg.join(',');
+  }
+  if (tok.charAt(0) === ';') {
+    // i segni di maturità di un selettore (`;.mat`, `;#albero .mat`): per ognuno glifo, livello, misura, titolo e se tocca l'elemento che lo precede
+    var ml = Array.prototype.slice.call(document.querySelectorAll(tok.substring(1)));
+    var mo = ml.map(function (m) {
+      var r0 = m.getBoundingClientRect(), pv = m.previousElementSibling, ov = false;
+      if (pv && !(m instanceof SVGElement)) { var rp = pv.getBoundingClientRect(); ov = Math.min(r0.right, rp.right) - Math.max(r0.left, rp.left) > 1 && Math.min(r0.bottom, rp.bottom) - Math.max(r0.top, rp.top) > 1; }
+      var nm = m.closest('.nodo') ? m.closest('.nodo').querySelector('.nome-nodo').textContent : (m.closest('text') && m.closest('text').firstChild ? m.closest('text').firstChild.textContent.trim() : '');
+      var tt = m.title || (m.querySelector && m.querySelector('title') ? m.querySelector('title').textContent : '');
+      var nd = m.closest('.nodo'), ord = '';
+      if (nd && nd.querySelector('.pallino') && nd.querySelector('.nome-nodo')) ord = '/ordine=' + (nd.querySelector('.pallino').getBoundingClientRect().right <= nd.querySelector('.nome-nodo').getBoundingClientRect().left + 1 && nd.querySelector('.nome-nodo').getBoundingClientRect().right <= r0.left + 1 ? 'ok' : 'storto');
+      return nm.replace(/ [○◔◑●]$/, '') + '/' + m.textContent.charAt(0) + '/' + m.getAttribute('data-liv') + '/' + Math.round(r0.width) + 'x' + Math.round(r0.height) + (ov ? '/SOVRAPPOSTO' : '') + ord + '/' + tt;
+    });
+    return 'Q:;' + tok.substring(1) + ' n=' + ml.length + ' | ' + mo.join(' | ');
   }
   if (tok.charAt(0) === '^') {
     // l'albero delle entità: per ogni riga il livello, il testo, '*' se è la scelta, '>' se è aperta, i segni

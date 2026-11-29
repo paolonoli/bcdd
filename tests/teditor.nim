@@ -3996,6 +3996,224 @@ block:
         fine and "ha righe approvate: l'ordine delle parti non si può cambiare" in pag and azioniLanci(s).count("save") == 0 and fotografia(d) == prima, cut(pag[max(0, pag.len - 300) .. ^1]))
       s.finisci()
 
+  # ==== AC-479: le voci degli elenchi vanno a capo e non si sovrappongono (editor 1.0-beta.4: nel modulo «+ Connettore pubblico» le descrizioni su due righe finivano le une sulle altre) ====
+  # Finestra stretta (520x700, BCDD_EDITOR_PROVA_DIM): il modulo ha altezza limitata e l'elenco non entra. Caso dell'operatore congelato in editor/prove/w26/AudioMeterNet.
+  # La misura è geometrica (getBoundingClientRect): nessuna voce sopra la seguente, nessun testo oltre la casella della voce; `++` scansiona tutta la pagina.
+  block w26:
+    proc sessioneListe(lingua, clic: string): seq[string] =
+      let d = copiaCartella(root / "editor" / "prove" / "w26" / "AudioMeterNet")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", lingua, "--dir", d, "AudioMeterNet"], root, @[("BCDD_EDITOR_PROVA_DIM", "520x700"), ("BCDD_EDITOR_PROVA_CLIC", clic)])
+      discard attendi(s.trace, "sonda Q:++", 25)
+      sleep(300)
+      raccogli(s)
+      result = leggiSe(s.trace).splitLines().filterIt("sonda Q:" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+      s.finisci()
+    for lingua in ["en", "it"]:
+      let so = sessioneListe(lingua, "@b-pubblico|+.lista-csc .voce-csc|++")
+      let altezze = (if so.len > 0 and "altezze=" in so[0]: so[0][so[0].find("altezze=") + 8 .. ^1].split(',').mapIt(parseInt(it)) else: @[])
+      rec("AC-479", "«+ Connettore pubblico» (" & lingua & ", 520 px): 5 voci, nessuna sovrapposta né tagliata",
+        so.len >= 2 and "voci=5 sovrapposte=0 tagliate=0" in so[0], $so)
+      rec("AC-479", "«+ Connettore pubblico» (" & lingua & "): la voce con la descrizione lunga è più alta delle altre (va a capo, non si schiaccia)",
+        altezze.len == 5 and altezze.max >= 30, $altezze)
+      rec("AC-479", "«+ Connettore pubblico» (" & lingua & "): la scansione della pagina non trova voci sovrapposte né testo fuori casella", so.len >= 2 and so[^1] == "++ 0", $so)
+    for (nome, clic) in [("Metti dentro", "@b-metti|++"), ("Collega a", "@b-collega|++"), ("Sposta in", "@b-sposta|++"), ("Rinomina", "@b-rinomina|++")]:
+      let so = sessioneListe("en", clic)
+      rec("AC-479", "«" & nome & "» (520 px): la scansione della pagina non trova voci sovrapposte né testo fuori casella", so.len == 1 and so[0] == "++ 0", $so)
+
+  # ==== AC-480: dopo Accetta e Scarta la lista di Completa resta dov'era (con WebView2 tornava in cima a ogni scelta) ====
+  # Dieci proposte (editor/prove/w26/risposte/lunga.json, LLM finto, mai il bcdd di release). `_SEL:50` scorre a metà, `<SEL>#id` legge scrollTop e la
+  # posizione del bottone, `-` fa forzare il layout a ogni svuota(): è il modo di riprodurre sotto WebKitGTK il ricalcolo a metà ridisegno che
+  # su WebView2 riporta il contenitore in cima. Senza `-` la prova misura il caso normale; con `-` la correzione (ricordare e rimettere lo scorrimento).
+  block w25scorrimento:
+    proc sessioneScorri(larghezza: int, contenitore, forza: string): seq[string] =
+      let d = newWd0()
+      copyFile(root / "prove" / "f2" / "refine" / "Luce.csc", d / "Luce.csc")
+      writeFile(d / "Lampada.csc", "ENTITY Lampada VERSION 0.1\n  PURPOSE \"La lampada\"\n  OFFERS Luce\nEND\n")
+      var s = nuovaSessione()
+      createDir s.dir / "aux"
+      let rf = root / "prove" / "f2" / "refine"
+      let voce = contenitore & ">#c-acc-p6"
+      let clic = "#c-Luce|@b-completa|_" & contenitore & ":50|<" & voce & "|" & forza & "@c-acc-p6|<" & voce & "|@c-sca-p7|<" & voce & "|_" & contenitore & ":100|<" & voce & "|@c-acc-p10|<" & voce
+      s.avviaEditor(@["--dir", d, "Lampada"], root, @[("BCDD_LLM", root / "prove" / "f2" / "ULlmFinto.sh"), ("BCDD_ATTESA_LLM", "30"),
+        ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_REGISTRO", s.dir / "chiamate.tsv"), ("BCDD_FINTO_CONTA", s.dir / "aux" / "conta"),
+        ("BCDD_FINTO_RISPOSTA", root / "editor" / "prove" / "w26" / "risposte" / "lunga.json"), ("BCDD_EDITOR_PROVA_DIM", $larghezza & "x700"),
+        ("BCDD_EDITOR_PROVA_CLIC", clic)])
+      discard attendi(s.trace, "sonda Q:<" & voce & " scrollTop", 40)
+      sleep(2500)
+      raccogli(s)
+      result = leggiSe(s.trace).splitLines().filterIt("sonda Q:<" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+      s.finisci()
+    proc scrollTopDi(riga: string): int =
+      let a = riga.find("scrollTop=")
+      if a < 0: return -1
+      parseInt(riga[a + 10 .. ^1].split(' ')[0])
+    for (nome, larghezza, contenitore, forza) in [("finestra larga, caso normale", 1200, "#scheda", ""), ("finestra larga, layout forzato a ogni svuota", 1200, "#scheda", "-|"),
+        ("finestra stretta (800 px: scorre la fascia), layout forzato", 800, ".colonne", "-|")]:
+      let so = sessioneScorri(larghezza, contenitore, forza)
+      # so: [dopo lo scorrimento, dopo Accetta, dopo Scarta, dopo lo scorrimento in fondo, dopo Accetta in fondo]
+      let t = so.mapIt(scrollTopDi(it))
+      rec("AC-480", nome & ": la lista era scorsa a metà prima di decidere", t.len == 5 and t[0] > 100, $so)
+      rec("AC-480", nome & ": Accetta e Scarta lasciano lo scorrimento com'era", t.len == 5 and t[1] == t[0] and t[2] == t[0], $so)
+      rec("AC-480", nome & ": anche in fondo alla lista (Accetta)", t.len == 5 and t[3] > t[0] and t[4] == t[3], $so)
+
+  # ==== AC-481..AC-489: l'indicatore di maturità ====
+  # Il livello e i conteggi li calcola il modello (`maturita` in edmodello.nim) dai soli dati di `check --json`; la pagina mostra il segno (○ ◔ ◑ ●) dopo il nome.
+  # Casi congelati in editor/prove/w25/ (copie congelate, mai casi vivi). `;SELETTORE` e `;;` sono le sonde della pagina di prova.
+  block w25maturita:
+    let m25 = root / "editor" / "prove" / "w25"
+    proc mat(d, file, nome: string): JsonNode =
+      ## il campo `maturita` del connettore o dell'entità `nome` nel modello del Banco, o nil
+      let j = jsonDi(@["--dir", ".", file], d)
+      if j.isNil: return nil
+      let m = buildBanco("w25", @[(file, j)])
+      for k in ["csc", "entita"]:
+        for v in m[k]:
+          if v["nome"].getStr == nome: return v["maturita"]
+    proc cod(m: JsonNode): string =
+      if m.isNil: "nil" else: m["livello"].getStr & " A=" & $m["A"].getInt & " D=" & $m["D"].getInt & " U=" & $m["U"].getInt & " F=" & $m["F"].getInt & " V=" & $m["V"].getInt & " X=" & $m["X"].getInt
+    proc cartellaMat(sotto: string, extra: openArray[(string, string)] = []): string =
+      result = copiaCartella(m25 / sotto)
+      for (n, c) in extra: writeFile(result / n, c)
+    proc contenuti(d: string): string =
+      for f in sorted(toSeq(walkFiles(d / "*.csc"))): result.add readFile(f)
+    proc senzaSegno(s: string): bool = not (s.contains("○") or s.contains("◔") or s.contains("◑") or s.contains("●"))
+    proc ospite(csc: string): (string, string) = ("Ospite.csc", "ENTITY Ospite VERSION 0.1\n  PURPOSE \"Ospita il connettore\"\n  OFFERS " & csc & "\nEND\n")
+    proc sessMat(d: string, args: seq[string], clic, attesa: string, extra: seq[(string, string)] = @[]): (Sess, seq[string]) =
+      var s = nuovaSessione()
+      let (lg, resto) = (if args.len >= 2 and args[0] == "--lang": (args[0 .. 1], args[2 .. ^1]) else: (@[], args))
+      s.avviaEditor(lg & @["--dir", d] & resto, root, extra & @[("BCDD_EDITOR_PROVA_CLIC", clic)])
+      discard attendi(s.trace, attesa, 40)
+      sleep(400)
+      raccogli(s)
+      result = (s, sondeDi(s))
+    # --- AC-481: lo scheletro di `bcdd new` e un'entità di sola struttura sono Vuoti
+    block:
+      let d = newWd0()
+      discard runBcdd(@["new", "Nuovo"], d)
+      copyFile(m25 / "uno" / "Vuota.csc", d / "Vuota.csc")
+      rec("AC-481", "modello: lo scheletro di `bcdd new Nuovo` è vuoto, A=D=U=0", cod(mat(d, "Nuovo.csc", "Nuovo")) == "vuoto A=0 D=0 U=0 F=0 V=0 X=0", cod(mat(d, "Nuovo.csc", "Nuovo")))
+      rec("AC-481", "modello: l'entità con OFFERS, due parti e una storia è vuota", cod(mat(d, "Vuota.csc", "Vuota")) == "vuoto A=0 D=0 U=0 F=0 V=0 X=0", cod(mat(d, "Vuota.csc", "Vuota")))
+      var (s, q) = sessMat(d, @["Vuota"], "#alb:Vuota|?scheda-mat|~scheda-mat|#c-Nuovo|?scheda-mat|;#tela .mat", "sonda Q:;#tela")
+      rec("AC-481", "pagina: riepilogo dell'entità con «Nessuna promessa…» e ○; del connettore con «Nessuna riga di contratto…»",
+        q.len >= 4 and "Maturità: ○ Vuota" in q[0] and "Nessuna promessa: i connettori e le parti non sono righe da approvare." in q[0] and "Maturità: ○ Vuoto" in q[2] and
+        "Nessuna riga di contratto: solo l'intestazione e lo scopo." in q[2] and "Righe di contratto" notin q[2], $q)
+      rec("AC-481", "pagina: sul Banco il segno ○ sta dopo il nome Nuovo, grigio (classe mat-vuoto), con il testo breve", q.len >= 4 and "Nuovo/○/vuoto/" in q[3] and "Connettore: Vuoto. Righe approvate (contratto): 0; da approvare: 0" in q[3], $q)
+      s.finisci()
+    # --- AC-482: bozza, due livelli di righe, promessa su due righe contata una volta
+    block:
+      let d = cartellaMat("bozza", [ospite("Bozza")])
+      rec("AC-482", "modello: EVENT, STATE e due promesse (una su due righe) = bozza, A=0, D=4; formali 1, a parole 1", cod(mat(d, "Bozza.csc", "Bozza")) == "bozza A=0 D=4 U=0 F=1 V=1 X=0", cod(mat(d, "Bozza.csc", "Bozza")))
+      var (s, q) = sessMat(d, @["Ospite"], "#c-Bozza|?scheda-mat", "sonda Q:scheda-mat")
+      rec("AC-482", "pagina: «Maturità: ◔ Bozza», «0 approvate, 4 da approvare», «1 formale, 1 a parole»",
+        q.len >= 1 and "Maturità: ◔ Bozza" in q[0] and "Righe di contratto: 0 approvate, 4 da approvare" in q[0] and "Promesse e presupposti: 1 formale, 1 a parole" in q[0], $q)
+      s.finisci()
+    # --- AC-483: STATUS RATIFIED BY con una riga da approvare: in parte approvato, A=6 D=2 (Prova.csc)
+    block:
+      let d = cartellaMat("parte", [ospite("Prova")])
+      rec("AC-483", "modello: TYPE, STATE, EVENT, DEFINE K, storia e g1 approvati; K2 e g2 da approvare = parte, A=6, D=2", cod(mat(d, "Prova.csc", "Prova")) == "parte A=6 D=2 U=0 F=1 V=1 X=0", cod(mat(d, "Prova.csc", "Prova")))
+      var (s, q) = sessMat(d, @["Ospite"], "#c-Prova|?scheda-mat|;.mat", "sonda Q:;.mat")
+      rec("AC-483", "pagina (it): «Maturità: ◑ In parte approvato», «6 approvate, 2 da approvare», segno ◑ con il testo breve",
+        q.len >= 2 and "Maturità: ◑ In parte approvato" in q[0] and "Righe di contratto: 6 approvate, 2 da approvare" in q[0] and "Promesse e presupposti: 1 formale, 1 a parole" in q[0] and
+        "Prova/◑/parte/" in q[1] and "Connettore: In parte approvato. Righe approvate (contratto): 6; da approvare: 2" in q[1], $q)
+      s.finisci()
+      # AC-488: gli stessi dati in inglese, con i testi esatti della colonna English
+      var (s2, q2) = sessMat(d, @["--lang", "en", "Ospite"], "#alb:Ospite|?scheda-mat|;#albero .mat|#c-Prova|?scheda-mat|;.mat", "sonda Q:;.mat")
+      rec("AC-488", "en: entità vuota «Maturity: ○ Empty» e «No guarantees: connectors and parts are not lines to approve.»; testo breve «Entity: Empty. Approved lines (contract): 0; pending approval: 0»",
+        q2.len >= 4 and "Maturity: ○ Empty" in q2[0] and "No guarantees: connectors and parts are not lines to approve." in q2[0] and "Entity: Empty. Approved lines (contract): 0; pending approval: 0" in q2[1], $q2)
+      rec("AC-488", "en: connettore «Maturity: ◑ Partly approved», «6 approved, 2 pending approval», «1 formal, 1 verbal», testo breve «Connector: Partly approved. Approved lines (contract): 6; pending approval: 2»",
+        q2.len >= 4 and "Maturity: ◑ Partly approved" in q2[2] and "Contract lines: 6 approved, 2 pending approval" in q2[2] and "Guarantees and assumptions: 1 formal, 1 verbal" in q2[2] and
+        "Connector: Partly approved. Approved lines (contract): 6; pending approval: 2" in q2[3], $q2)
+      s2.finisci()
+    # --- AC-484 e AC-489: Approva di g2 e K2 dalla Scheda: ◑ → ●, senza riaprire la cartella
+    # (con l'intestazione approvata `bcdd save` rifiuta ogni modifica: «Torna indietro» dopo Approva non è possibile su una CSC approvata; il caso con Torna indietro è sotto)
+    block:
+      let d = cartellaMat("parte", [ospite("Prova")])
+      var (s, q) = sessMat(d, @["Ospite"], "#c-Prova|?scheda-mat|=a-num:D-5|@a-sel-g2|@a-sel-K2|@a-ok|?scheda-mat|;.mat", "sonda Q:;.mat")
+      rec("AC-484", "pagina: dopo Approva di g2 e K2 (D-5) «Maturità: ● Approvato», «8 approvate, 0 da approvare»",
+        q.len >= 3 and "◑" in q[0] and "6 approvate, 2 da approvare" in q[0] and "Maturità: ● Approvato" in q[1] and "8 approvate, 0 da approvare" in q[1], $q)
+      rec("AC-489", "Approva da ◑ a ● senza riaprire la cartella: il segno sul Banco passa a ● e il testo breve a «Righe approvate (contratto): 8; da approvare: 0»", q.len >= 3 and "Prova/●/approvato/" in q[2] and "Righe approvate (contratto): 8; da approvare: 0" in q[2], $q)
+      s.finisci()
+      # il modello sui file dopo Approva: lo stesso calcolo su una copia approvata con `bcdd_prova ratify`
+      let d2 = cartellaMat("parte")
+      discard runExe(bcddProva, @["ratify", "Prova.csc", "--dir", ".", "--csc", "Prova", "g2", "D-5"], d2)
+      discard runExe(bcddProva, @["ratify", "Prova.csc", "--dir", ".", "--csc", "Prova", "K2", "D-5"], d2)
+      rec("AC-484", "modello: la CSC dopo `ratify` di g2 e K2 è «approvato», A=8, D=0", cod(mat(d2, "Prova.csc", "Prova")) == "approvato A=8 D=0 U=0 F=1 V=1 X=0", cod(mat(d2, "Prova.csc", "Prova")))
+    # un'entità: Approva di p2 porta ◑ a ●; «Torna indietro di un'azione» la riporta ◑ e i file come prima
+    block:
+      let d = cartellaMat("ent1")
+      let prima = contenuti(d)
+      var (s, q) = sessMat(d, @["Ent"], "#alb:Ent|?scheda-mat|;#albero .mat|=a-num:D-5|@a-sel-p2|@a-ok|?scheda-mat|;#albero .mat|@b-annulla|@f-ok|?scheda-mat|;#albero .mat", "pagina 3")
+      sleep(500)
+      raccogli(s)
+      q = sondeDi(s)
+      rec("AC-489", "entità: Approva di p2 porta ◑ a ●; Torna indietro la riporta ◑ e i file com'erano",
+        q.len >= 6 and "◑" in q[0] and "Ent/◑/parte/" in q[1] and "● Approvata" in q[2] and "Ent/●/approvato/" in q[3] and "◑" in q[4] and "Ent/◑/parte/" in q[5] and contenuti(d) == prima, $q)
+      s.finisci()
+    block:
+      let d = cartellaMat("bozza", [ospite("Bozza")])
+      let prima = contenuti(d)
+      var (s, q) = sessMat(d, @["Ospite"], "#c-Bozza|;.mat|=a-num:D-5|@a-sel-g1|@a-ok|;.mat|@b-annulla|@f-ok|;.mat", "pagina 3")
+      sleep(500)
+      raccogli(s)
+      q = sondeDi(s)
+      rec("AC-489", "Approva di g1 su una bozza: il segno passa da ◔ a ◑ e, dopo Torna indietro, torna ◔",
+        q.len >= 3 and "Bozza/◔/bozza/" in q[0] and "Bozza/◑/parte/" in q[1] and "Righe approvate (contratto): 1; da approvare: 3" in q[1] and "Bozza/◔/bozza/" in q[2] and contenuti(d) == prima, $q)
+      s.finisci()
+    block:
+      let d = cartellaMat("dd", [ospite("Dd")])
+      rec("AC-484", "modello: CSC HYPOTHESIS con DEFINE K e K2 DETAILS K approvato = parte, A=1 (K2), D=1 (K)", cod(mat(d, "Dd.csc", "Dd")) == "parte A=1 D=1 U=0 F=0 V=0 X=0", cod(mat(d, "Dd.csc", "Dd")))
+      var (s, q) = sessMat(d, @["Ospite"], "#c-Dd|?scheda-mat", "sonda Q:scheda-mat")
+      rec("AC-484", "pagina: «◑ In parte approvato», «1 approvata, 1 da approvare»; con zero promesse «0 formali, 0 a parole»",
+        q.len >= 1 and "Maturità: ◑ In parte approvato" in q[0] and "Righe di contratto: 1 approvata, 1 da approvare" in q[0] and "Promesse e presupposti: 0 formali, 0 a parole" in q[0], $q)
+      s.finisci()
+    # --- AC-485: entità con una promessa approvata e una no; poi tutte e due
+    block:
+      let d1 = cartellaMat("ent1")
+      let d2 = cartellaMat("ent2")
+      rec("AC-485", "modello: una promessa approvata e una no = parte, A=1 D=1", cod(mat(d1, "Ent.csc", "Ent")) == "parte A=1 D=1 U=0 F=0 V=2 X=0", cod(mat(d1, "Ent.csc", "Ent")))
+      rec("AC-485", "modello: tutte e due approvate = approvato, A=2 D=0", cod(mat(d2, "Ent.csc", "Ent")) == "approvato A=2 D=0 U=0 F=0 V=2 X=0", cod(mat(d2, "Ent.csc", "Ent")))
+      var (s, q) = sessMat(d1, @["Ent"], "#alb:Ent|?scheda-mat|;#albero .mat", "sonda Q:;#albero")
+      rec("AC-485", "pagina: «Maturità: ◑ In parte approvata», «1 approvata, 1 da approvare», «Promesse: 0 formali, 2 a parole»; il segno ◑ è nell'albero",
+        q.len >= 2 and "Maturità: ◑ In parte approvata" in q[0] and "Righe di contratto: 1 approvata, 1 da approvare" in q[0] and "Promesse: 0 formali, 2 a parole" in q[0] and "Ent/◑/parte/" in q[1] and "Entità: In parte approvata." in q[1], $q)
+      s.finisci()
+      (s, q) = sessMat(d2, @["Ent"], "#alb:Ent|?scheda-mat|;#albero .mat", "sonda Q:;#albero")
+      rec("AC-485", "pagina: tutte approvate = «Maturità: ● Approvata»", q.len >= 2 and "Maturità: ● Approvata" in q[0] and "Ent/●/approvato/" in q[1], $q)
+      s.finisci()
+    # --- AC-487 (connettori non usati): il segno sta anche sui connettori in fondo all'albero (dopo la revisione dei testi)
+    block:
+      let d = cartellaMat("dd")
+      var (s, q) = sessMat(d, @[], "#tri:@csc|;#albero .mat", "sonda Q:;#albero")
+      rec("AC-487", "albero: il connettore non usato Dd ha il segno ◑ dopo il nome, con il testo breve", q.len >= 1 and "Dd/◑/parte/" in q[0] and "ordine=" notin q[0] and "SOVRAPPOSTO" notin q[0] and "Connettore: In parte approvato." in q[0], $q)
+      s.finisci()
+    # --- AC-486: tutte le promesse approvate ma una riga non riconosciuta (`p : X [4]`): in parte, non approvato
+    block:
+      let d = cartellaMat("nonric")
+      rec("AC-486", "modello: promesse approvate e una riga non riconosciuta = parte (non approvato), A=1 U=1", cod(mat(d, "Ent.csc", "Ent")) == "parte A=1 D=0 U=1 F=0 V=1 X=0", cod(mat(d, "Ent.csc", "Ent")))
+      var (s, q) = sessMat(d, @["Ent"], "#alb:Ent|?scheda-mat", "sonda Q:scheda-mat")
+      rec("AC-486", "pagina: «◑ In parte approvata» e, nella riga 2, «; 1 riga non riconosciuta (da correggere prima di approvare)»",
+        q.len >= 1 and "Maturità: ◑ In parte approvata" in q[0] and "; 1 riga non riconosciuta (da correggere prima di approvare)" in q[0] and "1 approvata, 0 da approvare" in q[0], $q)
+      s.finisci()
+    # --- AC-487: entità composta, parte mancante e connettore citato non trovato; i segni dopo il nome, il pallino prima
+    block:
+      let d = copiaCartella(m25 / "composta")
+      var (s, q) = sessMat(d, @["Composta"], "^|;#albero .mat|@t-dentro|;#tela .mat|;;|?p-m|?l-Fantasma|?l-Servizio", "sonda Q:l-Servizio")
+      rec("AC-487", "albero: tre segni (Composta ◔, Figlia ●, Altra ○), nessuno sulla parte mancante; il pallino viene prima del nome e il segno dopo il nome; nessuno sovrapposto",
+        q.len >= 7 and "n=3" in q[1] and "Composta/◔/bozza/" in q[1] and "Figlia/●/approvato/" in q[1] and "Altra/○/vuoto/" in q[1] and "Mancante/" notin q[1] and
+        "SOVRAPPOSTO" notin q[1] and q[1].count("ordine=ok") == 3 and "ordine=storto" notin q[1], $q[1])
+      rec("AC-487", "Banco: i segni stanno sul connettore pubblico Servizio (◔), sul filo Canale (●) e nei riquadri delle parti Figlia (●) e Altra (○)",
+        q.len >= 7 and "n=4" in q[2] and "Servizio/◔/bozza/" in q[2] and "Canale/●/approvato/" in q[2] and "Figlia/●/approvato/" in q[2] and "Altra/○/vuoto/" in q[2], $q[2])
+      rec("AC-487", "Banco: nessun segno sulla parte mancante né sul connettore non trovato (Fantasma)", q.len >= 7 and senzaSegno(q[4]) and senzaSegno(q[5]), $q[4..^1])
+      rec("AC-487", "Banco: nessun testo sovrapposto né fuori dal proprio riquadro", q.len >= 7 and "sovrapposti=0" in q[3] and "fuori=0" in q[3], q[3])
+      s.finisci()
+    # --- AC-487 (geometria): i segni non allargano i riquadri in modo anomalo e non coprono i nomi, in italiano e in inglese, tema notte e giorno
+    block:
+      for lingua in ["it", "en"]:
+        let d = copiaCartella(m25 / "composta")
+        var (s, q) = sessMat(d, @["--lang", lingua, "Composta"], "@t-dentro|;;|;#tela .mat|@t-fuori|;;|@b-tema|@t-dentro|;;|?scheda-nome", "sonda Q:scheda-nome", @[("BCDD_EDITOR_PROVA_DIM", "900x700")])
+        rec("AC-487", "geometria (" & lingua & "): dentro, fuori e tema giorno senza testi sovrapposti né fuori riquadro", q.len >= 5 and q[0].contains("sovrapposti=0 fuori=0") and q[2].contains("sovrapposti=0 fuori=0") and q[3].contains("sovrapposti=0 fuori=0"), $q)
+        s.finisci()
+
 spegni(xvfb)
 removeDir(tmpBase)
 var acFail0 = 0

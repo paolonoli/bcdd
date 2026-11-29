@@ -1,0 +1,4 @@
+ENTITY Altra VERSION 0.1
+  PURPOSE "L'altra"
+  USES Canale
+END

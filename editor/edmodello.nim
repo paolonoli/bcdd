@@ -223,6 +223,54 @@ proc citaRiga(j, b: JsonNode, n: int): JsonNode =
     return
   result = newJNull()
 
+proc eDettaglio(c: JsonNode): bool =
+  ## 002:9:1 Un DEFINE o uno SCENARIO è un dettaglio se la terza parola è DETAILS. È una lettura del testo (rilievo R-1):
+  ## la usano insieme la colorazione della scheda e l'indicatore di maturità, perché non dicano mai cose diverse. Quando `check` darà `dettaglia` si cambia qui.
+  let w = str(c, "testo").splitWhitespace
+  w.len >= 3 and w[2] == "DETAILS"
+
+proc righeIpotesi(j: JsonNode): seq[int] =
+  ## 002:9:2 Le righe di DEFINE e SCENARIO che `check` mette fra le ipotesi (un dettaglio da approvare).
+  for x in j["rapporto"]["ipotesi"]:
+    if str(x, "tipo") in ["DEFINE", "SCENARIO"]: result.add num(x, "riga")
+
+proc maturita(j, b: JsonNode): JsonNode =
+  ## 002:9:3 L'indicatore di maturità di un connettore (CSC) o di un'entità: dai soli dati di `check`.
+  ## L'unità è la dichiarazione. Una voce la cui riga è fra le non riconosciute del blocco conta solo come non riconosciuta (niente doppio conto).
+  ## Livelli: vuoto (A+D+U = 0), bozza (A = 0), parte (A > 0 e D+U > 0), approvato (A > 0, D+U = 0).
+  let da = num(b, "da")
+  let a = num(b, "a")
+  let csc = str(b, "tipo") == "CSC"
+  var nonric: seq[int]
+  for x in j["rapporto"]["non_riconosciute"]:
+    let r = num(x, "riga")
+    if r >= da and r <= a: nonric.add r
+  let ipo = righeIpotesi(j)
+  var ap, dap, f, v, x = 0
+  for g in b["garanzie"]:
+    if num(g, "da") in nonric: continue
+    if str(g, "stato") == "contratto": inc ap else: inc dap
+    case str(g, "grado")
+    of "formale": inc f
+    of "verbale": inc v
+    of "estensione_dichiarata": inc x
+    else: discard
+  if csc:
+    for c in b["dichiarazioni"]:
+      let t = str(c, "tipo")
+      if t notin ["CAPABILITY", "EVENT", "STATE", "DEFINE", "TYPE", "SCENARIO"] or num(c, "riga") in nonric: continue
+      let approvata =
+        if t in ["DEFINE", "SCENARIO"] and eDettaglio(c): num(c, "riga") notin ipo
+        else: str(b, "stato") == "contratto"
+      if approvata: inc ap else: inc dap
+  let u = nonric.len
+  let livello =
+    if ap + dap + u == 0: "vuoto"
+    elif ap == 0: "bozza"
+    elif dap + u > 0: "parte"
+    else: "approvato"
+  result = %*{"livello": livello, "A": ap, "D": dap, "U": u, "F": f, "V": v, "X": x}
+
 proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Segmento]] = @[]): JsonNode =
   ## 002:2:1 Le righe del blocco con il loro colore: contratto verde, ipotesi gialla, errore rosso.
   let da = num(b, "da")
@@ -237,9 +285,7 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
   let tipoBl = str(b, "tipo")
   if tipoBl in ["BINDING", "PROFILE"] and str(b, "stato") in ["ipotesi", "contratto"]:
     for n in da .. a: colore[n - da] = if str(b, "stato") == "contratto": "verde" else: "giallo"
-  var ipoRighe: seq[int]
-  for x in j["rapporto"]["ipotesi"]:
-    if str(x, "tipo") in ["DEFINE", "SCENARIO"]: ipoRighe.add num(x, "riga")
+  let ipoRighe = righeIpotesi(j)
   var testoRiga0: seq[string]
   for r in j["righe"]:
     let n = num(r, "n")
@@ -247,9 +293,6 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
     testoRiga0[n - 1] = str(r, "testo")
   proc haPasso(n: int): bool =
     n >= 1 and n <= testoRiga0.len and (testoRiga0[n - 1].strip.startsWith("@") or testoRiga0[n - 1].strip.startsWith("REPEAT"))
-  proc eDettaglio(c: JsonNode): bool =
-    let w = str(c, "testo").splitWhitespace
-    w.len >= 3 and w[2] == "DETAILS"
   for c in b["dichiarazioni"]:
     if str(c, "tipo") notin ["DEFINE", "SCENARIO"] or not eDettaglio(c): continue
     var z = num(c, "fino")
@@ -797,6 +840,7 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
           altri.add e
       v["errori"] = altri
       v["scheda"] = scheda(j, b, errs, segsDi[file])
+      v["maturita"] = maturita(j, b)          # ○ ◔ ◑ ●
       if tipo == "CSC":
         v["stato"] = %str(b, "stato")
         v["decisione"] = if b.hasKey("decisione"): b["decisione"] else: newJNull()

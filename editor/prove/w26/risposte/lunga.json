@@ -1,0 +1,89 @@
+{
+  "formato": "bcdd-refine-5",
+  "domande": [],
+  "proposte": [
+    {
+      "tipo": "GUARANTEE",
+      "id": "g1a",
+      "dettaglia": "g1",
+      "testo": "Proposta 1 numero a: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g1b",
+      "dettaglia": "g1",
+      "testo": "Proposta 2 numero b: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g1c",
+      "dettaglia": "g1",
+      "testo": "Proposta 3 numero c: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g1d",
+      "dettaglia": "g1",
+      "testo": "Proposta 4 numero d: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g1e",
+      "dettaglia": "g1",
+      "testo": "Proposta 5 numero e: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g2a",
+      "dettaglia": "g2",
+      "testo": "Proposta 6 numero a: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g2b",
+      "dettaglia": "g2",
+      "testo": "Proposta 7 numero b: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g2c",
+      "dettaglia": "g2",
+      "testo": "Proposta 8 numero c: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g2d",
+      "dettaglia": "g2",
+      "testo": "Proposta 9 numero d: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    },
+    {
+      "tipo": "GUARANTEE",
+      "id": "g2e",
+      "dettaglia": "g2",
+      "testo": "Proposta 10 numero e: una frase abbastanza lunga da occupare più di una riga nella scheda, per dare altezza alla carta",
+      "verifica": "JUDGEMENT",
+      "verifica_testo": "l'operatore, con un cronometro e un foglio dove scrive i tempi misurati"
+    }
+  ],
+  "nuove_csc": [],
+  "sostituzioni": [],
+  "interfaccia": []
+}

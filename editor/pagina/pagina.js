@@ -56,6 +56,55 @@ function cscDi(nome) {
   return null;
 }
 
+// ---- l'indicatore di maturità: il livello lo calcola il modello (`maturita`), la pagina lo mostra e basta
+var GLIFI_MAT = {vuoto: '\u25CB', bozza: '\u25D4', parte: '\u25D1', approvato: '\u25CF'};
+function matLivello(o) { return o && o.maturita && GLIFI_MAT[o.maturita.livello] ? o.maturita.livello : null; }
+function matNome(lv, entitaGenere) { return T('mat_' + lv + (entitaGenere ? '_e' : '')); }
+// il testo breve del passaggio del mouse: «Connettore: {livello}. Approvate (contratto): {A}; da approvare: {D}»
+function matTitolo(o, entitaGenere) {
+  var m = o.maturita;
+  return T(entitaGenere ? 'mat_tip_ent' : 'mat_tip_csc', matNome(m.livello, entitaGenere), m.A, m.D);
+}
+// il segno in HTML (albero): dopo il nome, nel colore del testo (○ spento); `genere` è true per un'entità
+function matSegno(o, entitaGenere) {
+  var lv = matLivello(o);
+  if (!lv) return null;
+  var e = el('span', 'mat mat-' + lv, GLIFI_MAT[lv]);
+  e.setAttribute('data-liv', lv);
+  e.title = matTitolo(o, entitaGenere);
+  return e;
+}
+// il testo di una etichetta del Banco con il segno in coda (serve a misurarla e accorciarla insieme: il segno è sempre «spazio + un carattere»)
+function conSegno(testo, o) { var lv = matLivello(o); return lv ? testo + ' ' + GLIFI_MAT[lv] : testo; }
+// l'elemento <text> di un'etichetta del Banco; se `o` ha il segno, `testo` finisce con «spazio + glifo» e il glifo va in un tspan (colore e passaggio del mouse suoi)
+function svtSegno(attrs, testo, o, entitaGenere) {
+  var lv = matLivello(o);
+  var t = svt(attrs, lv ? testo.slice(0, -1) : testo);
+  if (lv) {
+    var ts = sv('tspan', {'class': 'mat mat-' + lv, 'data-liv': lv});
+    ts.textContent = GLIFI_MAT[lv];
+    var ti = sv('title', {});
+    ti.textContent = matTitolo(o, entitaGenere);
+    ts.appendChild(ti);
+    t.appendChild(ts);
+  }
+  return t;
+}
+// il riepilogo in cima alla Scheda: righe di testo, o [] se il blocco non ha l'indicatore
+function matRiepilogo(o, entitaGenere) {
+  var lv = matLivello(o);
+  if (!lv) return [];
+  var m = o.maturita, r = [T('mat_r1', GLIFI_MAT[lv], matNome(lv, entitaGenere))];
+  if (lv === 'vuoto') { r.push(T(entitaGenere ? 'mat_vuoto_ent' : 'mat_vuoto_csc')); return r; }
+  var r2 = T(m.A === 1 ? 'mat_r2_una' : 'mat_r2', m.A, m.D);
+  if (m.U > 0) r2 += T(m.U === 1 ? 'mat_r2_nonric_una' : 'mat_r2_nonric', m.U);
+  r.push(r2);
+  var r3 = T(entitaGenere ? 'mat_r3_ent' : 'mat_r3_csc', T(m.F === 1 ? 'mat_formale_una' : 'mat_formali', m.F), m.V);
+  if (m.X > 0) r3 += T('mat_r3_est', m.X);
+  r.push(r3);
+  return r;
+}
+
 // ---- tema
 function applicaTema(notte) {
   document.body.classList.remove('tema-notte', 'tema-giorno');
@@ -349,6 +398,8 @@ function ridisegnaAlbero() {
     var nome = el('span', 'nome-nodo');
     scriviEtichetta(nome, testo, filtro);
     r.appendChild(nome);
+    var segnoM = e ? matSegno(e, true) : null;
+    if (segnoM) { nome.classList.add('con-mat'); r.appendChild(segnoM); }
     var titolo = testo;
     if (n.mancante) { r.appendChild(el('span', 'segno a-capo', T('parte_mancante'))); titolo += T('parte_mancante_titolo', n.entita); }
     if (n.giro) {
@@ -481,6 +532,8 @@ function ridisegnaAlbero() {
       var ncs = el('span', 'nome-nodo');
       scriviEtichetta(ncs, nc, filtro);
       rc.appendChild(ncs);
+      var segnoC = matSegno(cscDi(nc), false);
+      if (segnoC) { ncs.classList.add('con-mat'); rc.appendChild(segnoC); }
       rc.title = T('connettore_non_usato_titolo', nc);
       rc.addEventListener('click', () => scegliNodo(nn));
       rc.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { scegliNodo(nn); ev.preventDefault(); } else tastoNodo(ev, nn, false, false); });
@@ -693,6 +746,7 @@ function elencoDove(m, valide, scelto, dopoScelta) {
   lista.id = 'f-elenco';
   m.insertBefore(lista, cerca.parentNode.nextSibling);
   var ridisegnaLista = () => {
+    var scorso = lista.scrollTop;
     svuota(lista);
     var f = cerca.value.trim().toLowerCase(), n = 0;
     valide.forEach((nome) => {
@@ -706,6 +760,7 @@ function elencoDove(m, valide, scelto, dopoScelta) {
       lista.appendChild(b);
     });
     if (n === 0) lista.appendChild(el('div', 'muto piccolo', T(valide.length === 0 ? 'nessuna_entita_dove' : 'nessuna_entita_nome')));
+    if (scorso > 0 && lista.scrollTop !== scorso) lista.scrollTop = scorso;
   };
   cerca.addEventListener('input', ridisegnaLista);
   ridisegnaLista();
@@ -1391,7 +1446,7 @@ function tracciaCartella(svg, W, H) {
 }
 
 function etichettaPubblica(svg, g, testo, x, y, ancora, csc, lato, puntabile) {
-  var t = svt({x: x, y: y + 4, 'text-anchor': ancora, 'class': 'cliccabile conn'}, testo);
+  var t = svtSegno({x: x, y: y + 4, 'text-anchor': ancora, 'class': 'cliccabile conn'}, testo, cscDi(csc), false);
   t.setAttribute('data-id', 'l-' + csc);
   t.addEventListener('click', () => { if (puntabile) puntato = {tipo: 'pubblico', csc: csc, lato: lato}; scegliCsc(csc); });
   g.appendChild(t);
@@ -1399,7 +1454,7 @@ function etichettaPubblica(svg, g, testo, x, y, ancora, csc, lato, puntabile) {
 
 function tracciaFuori(svg, W, H, e) {
   var labMax = Math.max(70, Math.floor(W * 0.22)), i;
-  var etU = e.usa.map((c) => tronca(svg, c, 'conn', labMax)), etO = e.offre.map((c) => tronca(svg, c, 'conn', labMax));
+  var etU = e.usa.map((c) => conSegno(tronca(svg, c, 'conn', labMax), cscDi(c))), etO = e.offre.map((c) => conSegno(tronca(svg, c, 'conn', labMax), cscDi(c)));
   // accanto a ogni connettore pubblico, l'entità (o le entità) che lo prende dall'altro lato
   var dal = (c, lato) => { var h = chiHa(c), l = (lato === 'USES' ? h.offre : h.usa).filter((n) => n !== e.nome); return l.length ? tronca(svg, T('con_elenco', l.join(', ')), 'nota', labMax) : ''; };
   var noU = e.usa.map((c) => dal(c, 'USES')), noO = e.offre.map((c) => dal(c, 'OFFERS'));
@@ -1444,7 +1499,7 @@ function tracciaDentro(svg, W, H, e) {
   var n = e.parti.length, i, k, c, r;
   var RIGA = 22, TESTA = 44;
   var labMax = Math.max(60, Math.floor(W * 0.16));
-  var etU = e.usa.map((x) => tronca(svg, x, 'conn', labMax)), etO = e.offre.map((x) => tronca(svg, x, 'conn', labMax));
+  var etU = e.usa.map((x) => conSegno(tronca(svg, x, 'conn', labMax), cscDi(x))), etO = e.offre.map((x) => conSegno(tronca(svg, x, 'conn', labMax), cscDi(x)));
   var Lw = maxLarg(svg, etU, 'conn'), Rw = maxLarg(svg, etO, 'conn');
   var margS = Lw ? Lw + SR + 12 : SR + 6, margD = Rw ? Rw + SR + 12 : SR + 6;
   var fx0 = PAD + margS, fx1 = W - PAD - margD;
@@ -1453,7 +1508,7 @@ function tracciaDentro(svg, W, H, e) {
   function costruisciParti(labW) {
     P = e.parti.map((p) => {
       var u = p.usa.map((x) => tronca(svg, x, 'dentro-s', labW)), o = p.offre.map((x) => tronca(svg, x, 'dentro-s', labW));
-      var wTesta = Math.max(misura(svg, p.entita, 'parte-n'), misura(svg, T('parte_et', p.parte + (p.molteplicita ? ' [' + p.molteplicita + ']' : '')), 'parte-et')) + 28;
+      var wTesta = Math.max(misura(svg, conSegno(p.entita, p.trovata ? entita(p.entita) : null), 'parte-n'), misura(svg, T('parte_et', p.parte + (p.molteplicita ? ' [' + p.molteplicita + ']' : '')), 'parte-et')) + 28;
       var wPrese = maxLarg(svg, u, 'dentro-s') + maxLarg(svg, o, 'dentro-s') + 2 * (SR + 8) + 16;
       var nr = Math.max(p.usa.length, p.offre.length);
       return {p: p, u: u, o: o, w: Math.max(120, Math.min(260, Math.max(wTesta, wPrese))), h: Math.max(76, TESTA + 14 + nr * RIGA)};
@@ -1468,7 +1523,7 @@ function tracciaDentro(svg, W, H, e) {
     if (ia < 0 || ib < 0) continue;
     var sa = e.parti[ia].offre.indexOf(a.csc), sb = e.parti[ib].usa.indexOf(a.csc);
     if (sa < 0 || sb < 0) continue;
-    fili.push({t: 'acc', csc: a.csc, da: a.da, a: a.a, ia: ia, ib: ib, sa: sa, sb: sb, lw: misura(svg, a.csc, 'filo-et')});
+    fili.push({t: 'acc', csc: a.csc, da: a.da, a: a.a, ia: ia, ib: ib, sa: sa, sb: sb, lw: misura(svg, conSegno(a.csc, cscDi(a.csc)), 'filo-et')});
   }
   for (i = 0; i < e.passaggi.length; i++) {
     var ps = e.passaggi[i], ip = idxParte(ps.parte);
@@ -1589,7 +1644,8 @@ function tracciaDentro(svg, W, H, e) {
     if (selEnt(p.entita)) g.appendChild(sv('rect', {x: px - 5, y: py - 5, width: q.w + 10, height: q.h + 10, rx: 15, 'class': 'sel-anello'}));
     g.appendChild(sv('rect', {x: px, y: py, width: q.w, height: q.h, rx: 10, fill: 'var(--surface)', stroke: p.trovata ? 'var(--text)' : 'var(--bad)', 'stroke-width': 2, 'class': 'bordo'}));
     g.appendChild(svt({x: px + q.w / 2, y: py + 19, 'text-anchor': 'middle', 'class': 'parte-et'}, tronca(svg, T('parte_et', p.parte + (p.molteplicita ? ' [' + p.molteplicita + ']' : '')), 'parte-et', q.w - 16)));
-    g.appendChild(svt({x: px + q.w / 2, y: py + 38, 'text-anchor': 'middle', 'class': 'parte-n'}, tronca(svg, p.entita, 'parte-n', q.w - 16)));
+    var eP = p.trovata ? entita(p.entita) : null;
+    g.appendChild(svtSegno({x: px + q.w / 2, y: py + 38, 'text-anchor': 'middle', 'class': 'parte-n'}, conSegno(tronca(svg, p.entita, 'parte-n', q.w - 16 - (matLivello(eP) ? misura(svg, ' ' + GLIFI_MAT[matLivello(eP)], 'parte-n') : 0)), eP), eP, true));
     for (k = 0; k < p.usa.length; k++) g.appendChild(svt({x: px + SR + 8, y: py + TESTA + 14 + k * RIGA + 4, 'class': 'dentro-s'}, q.u[k]));
     for (k = 0; k < p.offre.length; k++) g.appendChild(svt({x: px + q.w - SR - 8, y: py + TESTA + 14 + k * RIGA + 4, 'text-anchor': 'end', 'class': 'dentro-s'}, q.o[k]));
     svg.appendChild(g);
@@ -1621,7 +1677,7 @@ function tracciaDentro(svg, W, H, e) {
       if (f.tipo === 'canale') { lx = (Math.min(xs, xe) + Math.max(xs, xe)) / 2; ly2 = laneY(f) - 6; }
       else if (f.tipo === 'diretto') { lx = (xs + E[0]) / 2 + 4; ly2 = Math.min(S[1], E[1]) - 7; }
       else { lx = xs + 7; ly2 = (S[1] + E[1]) / 2 + 4; anc = 'start'; }
-      var t = svt({x: lx, y: ly2, 'text-anchor': anc, 'class': 'cliccabile filo-et'}, f.csc);
+      var t = svtSegno({x: lx, y: ly2, 'text-anchor': anc, 'class': 'cliccabile filo-et'}, conSegno(f.csc, cscDi(f.csc)), cscDi(f.csc), false);
       t.setAttribute('data-id', 'l-' + f.csc);
       t.addEventListener('click', lp);
       svg.appendChild(t);
@@ -1738,6 +1794,12 @@ function ridisegnaScheda() {
   $('scheda-tipo').title = tipo;
   $('scheda-nome').textContent = nome;
   $('scheda-lati').textContent = lati;
+  var mr = $('scheda-mat');
+  svuota(mr);
+  var mrig = oggetto && !esBlocco(oggetto) ? matRiepilogo(oggetto, sel.tipo === 'entita') : [];
+  mr.hidden = mrig.length === 0;
+  mrig.forEach((t, i) => mr.appendChild(el('div', i === 0 ? 'mat-r1' : 'mat-r', t)));
+  if (!mr.hidden) mr.title = matTitolo(oggetto, sel.tipo === 'entita');
   var vn = $('scheda-vers');
   vn.hidden = !(oggetto && oggetto.scheda.versione_nuova);
   vn.textContent = vn.hidden ? '' : T('versione_nuova');
@@ -2265,8 +2327,25 @@ function ridisegnaStato(esito) {
 }
 
 var ultimoEsito = null;
+// W-25 (9): lo scorrimento sopravvive al ridisegno. Ogni ridisegno svuota e riempie i riquadri: se il motore (WebView2 su Windows) ricalcola il
+// layout a metà, un contenitore scorso oltre l'altezza di quel momento torna in cima e, finito il ridisegno, la lista che si stava
+// decidendo (Accetta, Scarta, Salta...) si trova all'inizio. Si ricorda la posizione dei contenitori che scorrono e la si rimette alla fine.
+function contenitoriChePassano() {
+  var l = [$('scheda'), $('banco'), $('albero')];
+  Array.prototype.forEach.call(document.querySelectorAll('.colonne'), (c) => l.push(c));
+  return l.filter((x) => x);
+}
+function ricordaScorrimento() { return contenitoriChePassano().map((c) => [c, c.scrollTop, c.scrollLeft]); }
+function rimettiScorrimento(memo) {
+  memo.forEach((m) => { if (m[1] > 0 && m[0].scrollTop !== m[1]) m[0].scrollTop = m[1]; if (m[2] > 0 && m[0].scrollLeft !== m[2]) m[0].scrollLeft = m[2]; });
+}
 function ridisegna() {
   if (!M) return;
+  var memo = ricordaScorrimento();
+  ridisegnaTutto();
+  rimettiScorrimento(memo);
+}
+function ridisegnaTutto() {
   rifNascondi();
   if (corrente && !entita(corrente)) corrente = null;
   if (sel && !oggettoDi(sel.tipo, sel.nome)) sel = null;

@@ -1,0 +1,5 @@
+CSC Servizio VERSION 0.1
+  STATUS HYPOTHESIS
+  PURPOSE "Il servizio"
+  EVENT IN chiedi
+END

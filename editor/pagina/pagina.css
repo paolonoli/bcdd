@@ -135,6 +135,11 @@ body:not(.remoto) .divisore:hover { background: var(--border2); }
 /* l'elenco dei connettori della cartella nel modulo «+ Connettore pubblico» */
 .modulo .lista-csc { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 9rem; overflow-y: auto; }
 .modulo .voce-csc { text-align: left; justify-content: flex-start; white-space: normal; }
+/* W-26: le voci di un elenco vanno a capo e crescono in altezza, non si schiacciano: in una colonna flex con altezza limitata una voce con
+   min-height esplicito (il bottone) si restringe sotto il suo testo e il testo esce sulle voci vicine. L'elenco scorre dentro di sé; il modulo
+   (con altezza massima) scorre invece di comprimere l'elenco e i campi. */
+.modulo > * { flex-shrink: 0; }
+.modulo .lista-csc > *, .ap-elenco > *, .cc-scelte > *, .cartelle-elenco > *, .car-gruppo > *, .rin-pannello > *, .rin-bloccanti > *, .rapporto > * { flex: 0 0 auto; }
 /* Il modulo del Banco sta sopra il disegno, non sposta niente: la tela non si schiaccia quando lo si apre */
 #modulo { position: absolute; top: var(--sp-3); left: var(--sp-3); z-index: 2; box-sizing: border-box; width: min(24rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem); overflow-y: auto;
   background: var(--surface); box-shadow: 0 .5rem 1.5rem var(--shadow); }
@@ -340,3 +345,13 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 .rin-bloccato { color: var(--muted); }
 .rin-bloccanti { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rin-giornale { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+
+/* L'indicatore di maturità: un carattere dopo il nome, nel colore del testo; il Vuoto nel grigio del testo spento. Niente verde, giallo, rosso. */
+.mat { flex: 0 0 auto; margin-left: 2px; font-size: var(--t-b); line-height: 1; cursor: default; }
+.mat-vuoto { color: var(--muted); fill: var(--muted); }
+.tela .mat { margin-left: 0; font-size: inherit; font-style: normal; }
+.scheda-mat { padding: var(--sp-1) 0; }
+.scheda-mat .mat-r1 { font-weight: 600; }
+.scheda-mat .mat-r { color: var(--muted); }
+.nodo .nome-nodo.con-mat { flex: 0 1 auto; }
+.nodo .mat { margin-right: auto; }
