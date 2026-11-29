@@ -48,6 +48,7 @@ header { display: flex; flex-wrap: nowrap; align-items: center; justify-content:
 .testa-sx { display: flex; align-items: baseline; gap: var(--sp-3); min-width: 0; flex: 1 1 auto; }
 .testa-dx { display: flex; gap: var(--sp-2); align-items: center; flex: 0 0 auto; white-space: nowrap; }
 .nome-app { flex: 0 0 auto; }
+.versione-app { flex: 0 0 auto; white-space: nowrap; }
 .nome-app { font-size: var(--t-xl); font-weight: 700; white-space: nowrap; }
 #percorso button.pc { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
 #b-ricarica { flex: 0 0 auto; white-space: nowrap; }
@@ -346,12 +347,27 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 .rin-bloccanti { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rin-giornale { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
 
-/* L'indicatore di maturità: un carattere dopo il nome, nel colore del testo; il Vuoto nel grigio del testo spento. Niente verde, giallo, rosso. */
+/* Il segno di maturità è disegnato (forme in pagina.js, `matForme`): ○ grigio del testo spento, ◔ giallo di «da approvare», ◑ verde di «approvata (contratto)» e giallo, ● verde. Il glifo resta nel testo ma non si vede. */
 .mat { flex: 0 0 auto; margin-left: 2px; font-size: var(--t-b); line-height: 1; cursor: default; }
-.mat-vuoto { color: var(--muted); fill: var(--muted); }
-.tela .mat { margin-left: 0; font-size: inherit; font-style: normal; }
+.mat.mat-h { display: inline-block; width: 11px; height: 11px; font-size: 0; vertical-align: -1px; overflow: hidden; }
+.mat.mat-h svg { display: block; }
+.tela .mat { margin-left: 0; font-size: inherit; font-style: normal; fill: transparent; stroke: none; }
 .scheda-mat { padding: var(--sp-1) 0; }
 .scheda-mat .mat-r1 { font-weight: 600; }
 .scheda-mat .mat-r { color: var(--muted); }
 .nodo .nome-nodo.con-mat { flex: 0 1 auto; }
 .nodo .mat { margin-right: auto; }
+
+/* : il menu delle decisioni del registro e la finestra «Nuova decisione» */
+.ap-menu-box { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ap-menu-box label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--t-b); }
+.ap-menu { max-height: 9rem; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--r); padding: 2px; }
+.ap-menu[hidden], .ap-voce-menu[hidden] { display: none; }
+.ap-voce-menu { text-align: left; justify-content: flex-start; white-space: normal; flex: 0 0 auto; height: auto; min-height: var(--h-btn); }
+.vela { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 40; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-start; justify-content: center; padding-top: 40px; box-sizing: border-box; }
+.vela[hidden] { display: none; }
+.dec-box { width: min(580px, calc(100vw - 2 * var(--sp-4))); max-height: calc(100vh - 80px); overflow-y: auto; box-sizing: border-box; background: var(--surface); }
+.nd-scelte { display: flex; flex-direction: column; gap: var(--sp-2); }
+.modulo .nd-modo { flex-direction: row; align-items: center; gap: var(--sp-2); }
+.modulo .nd-modo input { min-height: 0; width: auto; padding: 0; margin: 0; }
+.nd-scelto { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

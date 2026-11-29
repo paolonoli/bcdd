@@ -3399,10 +3399,15 @@ block:
   esito("AC-236", "[1.5 .. 4]: E19 con i limiti come scritti", "ControlloRemoto.csc", @[("ControlloRemoto.csc", tel, "    telefono : LevelMeter [1.5 .. 4]\n")], 1, 1, "0",
     @["non valido: [1.5 .. 4]."])
   esito("AC-237", "L2e ordine sbagliato: non riconosciuta, cascata E14/E17", "ControlloRemoto.csc", @[("ControlloRemoto.csc", tel, "    telefono : LevelMeter [1 .. 4] VERSION 0.1\n")], 1, 10, "1")
-  for forma in ["[1 .. ]", "[1, 4]", "[-1 .. 4]", "[1 .. 4"]:
+  # 066:15:5 `[1 .. ]`, `[1, 4]` e `[-1 .. 4]` non sono più righe non riconosciute ma E19 (la parte resta); `[1 .. 4` resta non riconosciuta
+  for forma in ["[1 .. ]", "[1, 4]", "[-1 .. 4]"]:
     let w = sonda(@[("ControlloRemoto.csc", tel, "    telefono : LevelMeter " & forma & "\n")])
     let r = chk(w, "ControlloRemoto.csc")
-    rec("AC-237", "non è G35: " & forma, unrecOf(r) == "1" and "[E19]" notin r.output, r.output)
+    rec("AC-237", "non è G35, è E19 (D-429): " & forma, unrecOf(r) == "0" and r.output.count("[E19]") == 1, r.output)
+  block:
+    let w = sonda(@[("ControlloRemoto.csc", tel, "    telefono : LevelMeter [1 .. 4\n")])
+    let r = chk(w, "ControlloRemoto.csc")
+    rec("AC-237", "non è G35: [1 .. 4", unrecOf(r) == "1" and "[E19]" notin r.output, r.output)
   # L3: scenari d'entità
   let l3a = @[("Pulsanti.csc", "\nEND\n", "\n  SCENARIO s1 GIVEN pronta = true EXPECT ADMITTED\n    @0 s   abbina(codice: \"AB12\")\n    @1 s   premi(pulsante: \"flat\", acceso: true)\nEND\n")]
   esito("AC-238", "L3a nomi semplici in Pulsanti: 2 × E03", "Pulsanti.csc", l3a, 1, 2, "0",
@@ -3605,7 +3610,7 @@ block:
     "  riga 6: [E14] la parte pulsante usa il connettore Buio: nessun'altra parte di LuceScaleMuta lo offre, né LuceScaleMuta lo usa da fuori\n",
     "10. ASSENZE DICHIARATE: 0\n"], @["(in:"])
   v6("AC-265", "luce_facoltativa", "ZeroZero.csc", noExtra, 1, 1, "0", @[
-    "[E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo"],
+    "[E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo"],
     @["9. COMPOSIZIONI"])
   # AC-266: il rapporto di prima, byte per byte (il .atteso è stato scritto con l'eseguibile della 1.20)
   v6("AC-266", "luce_facoltativa", "SenzaCrepuscolare.csc", noExtra, 1, 1, "0", @[], @["9. COMPOSIZIONI", "10. ASSENZE"])
@@ -3730,7 +3735,7 @@ block:
     for d in dirsAll:
       if not dirExists(d): continue
       for f in walkDirRec(d):
-        if not f.endsWith(".csc") or "/f6/" in f or "/d355/" in f: continue
+        if not f.endsWith(".csc") or "/f6/" in f or "/d355/" in f or "/d429/" in f: continue
         inc tot
         let r = run(@["check", "--strict", "--dir", f.parentDir, f.extractFilename], f.parentDir)
         if "9. COMPOSIZIONI" in r.output or "10. ASSENZE" in r.output or "(in: " in r.output: inc bad
@@ -4326,6 +4331,165 @@ block:
 
 # 067:0:1 le prove delle due lingue
 include "tbcdd_lingue.inc"
+
+# 062:1:1 W-25 (12) AC-490: `bcdd --version` e `-V` stampano `bcdd <versione>` (la riga di VERSION) ed escono 0; un argomento in più è un uso sbagliato
+block:
+  let want = "bcdd " & readFile(root / "VERSION").strip & "\n"
+  for flag in ["--version", "-V"]:
+    let r = run(@[flag], root)
+    rec("AC-490", flag, r.output == want and r.code == 0 and r.errout.len == 0, "ottenuto [" & r.output & "] codice " & $r.code)
+  let r2 = run(@["--version", "x"], root)
+  rec("AC-490", "argomento in più", r2.code == 2 and r2.output.len == 0, "codice " & $r2.code)
+
+# 066:15:1 `[n]` e la molteplicità scritta male. Le prove sono copie congelate in prove/d429/
+# 066:15:2 (base/ i connettori e le entità, casi/<nome>/LuceScale.csc la sola riga della parte, LuceScale.atteso il rapporto intero).
+# 066:15:4 La colonna di `[` non compare nel rapporto né nel JSON: è provata solo la riga. Ogni caso gira in una cartella temporanea con i connettori accanto: nessuna prova legge un caso vivo.
+block:
+  let d429 = root / "prove" / "d429"
+  proc cartella(caso: string): string =
+    result = newWd()
+    for f in walkFiles(d429 / "base" / "*.csc"): discard cpTo(f, result)
+    discard cpTo(d429 / "casi" / caso / "LuceScale.csc", result)
+  proc rapporto(caso: string, extra: seq[string] = @[]): Res =
+    run(@["check", "--strict"] & extra & @["LuceScale.csc"], cartella(caso))
+  proc atteso(caso: string): string = readFile(d429 / "casi" / caso / "LuceScale.atteso")
+  proc nErr429(r: Res): int =
+    for l in r.output.splitLines:
+      if l.startsWith("  riga ") and "[E" in l: inc result
+  proc unrec429(r: Res): string =
+    for l in r.output.splitLines:
+      if l.startsWith("5. RIGHE NON RICONOSCIUTE: "): return l[27 .. ^1]
+  proc righeE(r: Res, code: string): seq[string] =
+    for l in r.output.splitLines:
+      if l.startsWith("  riga ") and ("[" & code & "]") in l: result.add l
+  proc prune(n: JsonNode) =
+    ## toglie i campi che riportano la riga com'è scritta e l'impronta del file
+    if n.kind == JObject:
+      for k in ["testo", "impronta"]:
+        if n.hasKey(k): n.delete(k)
+      for k, v in n: prune(v)
+    elif n.kind == JArray:
+      for v in n: prune(v)
+  proc molt(caso: string): string =
+    ## il campo `molteplicita` della parte `pulsante` nel JSON di check
+    let r = run(@["check", "--strict", "--json", "LuceScale.csc"], cartella(caso))
+    let j = parseJson(r.output)
+    for c in j["blocchi"][0]["citazioni"]:
+      if c.hasKey("parte") and c["parte"].getStr == "pulsante": return $c["molteplicita"]
+    "assente"
+  proc caso429(ac, caso: string, code: int, want: seq[string] = @[]) =
+    ## rapporto intero uguale a LuceScale.atteso, codice d'uscita e un solo errore E19 per i casi scritti male
+    let r = rapporto(caso)
+    var why = ""
+    let prova = "d429/casi/" & caso & "/LuceScale.csc"
+    if r.errout.len > 0: why = "stderr non vuoto: " & r.errout
+    elif r.code != code: why = "codice " & $r.code & " invece di " & $code
+    elif r.output != atteso(caso): why = ".atteso: " & firstDiff(r.output, atteso(caso))
+    elif unrec429(r) != "0": why = "righe non riconosciute " & unrec429(r)
+    else:
+      for w in want:
+        if w notin r.output: why = "manca: " & w
+    rec(ac, caso, why.len == 0, why & "\n" & r.output, prova)
+  proc soloE19(ac, caso, riga, t: string) =
+    ## esattamente un errore, E19, alla riga della parte, con T come scritto e la parte presente in sezione 1 del rapporto
+    let r = rapporto(caso)
+    let e = righeE(r, "E19")
+    var why = ""
+    if r.code != 1: why = "codice " & $r.code
+    elif nErr429(r) != 1 or e.len != 1: why = "errori " & $nErr429(r) & ", E19 " & $e.len
+    elif not e[0].startsWith("  riga " & riga & ": [E19] la parte pulsante ha un numero di copie non valido: " & t & ". Scrivi [n] "):
+      why = "testo E19: " & e[0]
+    elif unrec429(r) != "0": why = "righe non riconosciute " & unrec429(r)
+    elif "pulsante : Pulsante in Pulsante.csc" notin r.output: why = "la parte non compare sotto l'entità"
+    elif r.output != atteso(caso): why = ".atteso: " & firstDiff(r.output, atteso(caso))
+    rec(ac, caso, why.len == 0, why & "\n" & r.output, "d429/casi/" & caso & "/LuceScale.csc")
+  # AC-560: [4] vale [4 .. 4]
+  caso429("AC-560", "q4", 0, @["1. ERRORI: 0\n", "    riga 6: pulsante : Pulsante in Pulsante.csc"])
+  rec("AC-560", "json", molt("q4") == """{"min":4,"max":4}""", molt("q4"))
+  # AC-561: stesso rapporto di [4 .. 4]; JSON uguale tranne i campi testo (e l'impronta del file)
+  block:
+    let a = rapporto("q4")
+    let b = rapporto("q44")
+    rec("AC-561", "rapporto", a.output == b.output and a.code == b.code, firstDiff(a.output, b.output))
+    let ja = parseJson(run(@["check", "--strict", "--json", "LuceScale.csc"], cartella("q4")).output)
+    let jb = parseJson(run(@["check", "--strict", "--json", "LuceScale.csc"], cartella("q44")).output)
+    prune(ja); prune(jb)
+    rec("AC-561", "json", ja == jb, "i due JSON differiscono oltre ai campi testo")
+    rec("AC-561", "json [4 .. 4]", molt("q44") == """{"min":4,"max":4}""", molt("q44"))
+  # AC-562: [1]
+  caso429("AC-562", "q1", 0, @["1. ERRORI: 0\n"])
+  rec("AC-562", "json", molt("q1") == """{"min":1,"max":1}""", molt("q1"))
+  rec("AC-562", "nessun fattore", "con pulsante" notin rapporto("q1").output and "senza pulsante" notin rapporto("q1").output, "")
+  # AC-563: [0] è E19, la parte resta, nessun fattore
+  soloE19("AC-563", "q0", "6", "[0]")
+  rec("AC-563", "json", molt("q0") == """{"min":0,"max":0}""", molt("q0"))
+  rec("AC-563", "nessun fattore", "con pulsante" notin rapporto("q0").output and "senza pulsante" notin rapporto("q0").output, "")
+  # AC-564: [1.5]
+  soloE19("AC-564", "q15", "6", "[1.5]")
+  rec("AC-564", "json", molt("q15") == "null", molt("q15"))
+  # AC-565: [4 ..], testo italiano intero; AC-569: inglese
+  soloE19("AC-565", "aperto", "6", "[4 ..]")
+  block:
+    let r = rapporto("aperto")
+    rec("AC-565", "testo it", "[E19] la parte pulsante ha un numero di copie non valido: [4 ..]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo\n" in r.output, r.output)
+    rec("AC-565", "nessun E14 E16 E17", righeE(r, "E14").len + righeE(r, "E16").len + righeE(r, "E17").len == 0, "")
+    rec("AC-565", "json", molt("aperto") == "null", molt("aperto"))
+    let en = run(@["--lang", "en", "check", "--strict", "LuceScale.csc"], cartella("aperto"))
+    rec("AC-569", "testo en", "[E19] the part pulsante has an invalid number of copies: [4 ..]. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum\n" in en.output, en.output)
+  # AC-566: un caso per file, T come scritto
+  for (c, t) in [("senzaprimo", "[.. 4]"), ("lettera", "[a]"), ("vuoto", "[]"), ("spazio", "[ ]"), ("virgola", "[1, 4]"),
+      ("negativo", "[-1 .. 4]"), ("stella", "[*]"), ("stella2", "[1 .. *]"), ("due", "[4] [5]"), ("doppia", "[[4]]"), ("chiusa2", "[4]]")]:
+    soloE19("AC-566", c, "6", t)
+  # AC-567: gli estremi invertiti, testo come scritto
+  soloE19("AC-567", "invertito", "6", "[4 .. 2]")
+  soloE19("AC-567", "invertito2", "6", "[4..2]")
+  # AC-568: la molteplicità su due righe con un commento: E19 alla riga del nome, T con gli spazi ridotti a uno
+  soloE19("AC-568", "acapo", "6", "[4 .. ]")
+  rec("AC-568", "righe riconosciute", "righe: 9 (riconosciute 9, commenti 0, vuote 0, non riconosciute 0)" in rapporto("acapo").output, "")
+  # AC-570: regressione delle righe non riconosciute: nessun E19, il rapporto è quello di prima della modifica (.atteso preso con bcdd 1.0-beta.5)
+  for (c, riga) in [("dopo", "pulsante : Pulsante [4] VERSION 0.1"), ("versione", "pulsante : Pulsante VERSION v1 [4]"),
+      ("estraneo", "pulsante : Pulsante [4 \xe2\x80\xa6 4]"), ("nonchiusa", "pulsante : Pulsante [1 .. 4")]:
+    let r = rapporto(c)
+    var why = ""
+    if righeE(r, "E19").len != 0: why = "E19 inatteso"
+    elif r.code != 1: why = "codice " & $r.code
+    elif r.output != atteso(c): why = ".atteso: " & firstDiff(r.output, atteso(c))
+    elif ("5. RIGHE NON RICONOSCIUTE: 1\n  riga " & (if c == "nonchiusa": "7" else: "6") & ": " & riga & "\n") notin r.output: why = "la dichiarazione non è in sezione 5"
+    elif "[E14]" notin r.output or "[E16]" notin r.output: why = "gli errori di chiusura di prima non ci sono"
+    elif righeE(r, "E07").len != 0: why = "E07 inatteso"
+    rec("AC-570", c, why.len == 0, why & "\n" & r.output, "d429/casi/" & c & "/LuceScale.csc")
+  # AC-571: [0 .. 2] resta una parte facoltativa con due composizioni
+  caso429("AC-571", "facoltativa", 0, @["con pulsante", "senza pulsante"])
+  rec("AC-571", "json", molt("facoltativa") == """{"min":0,"max":2}""", molt("facoltativa"))
+  # AC-572: [0 ..] è E19, la parte vale fissa: nessun fattore
+  soloE19("AC-572", "zeroaperto", "6", "[0 ..]")
+  rec("AC-572", "nessun fattore", "con pulsante" notin rapporto("zeroaperto").output and "senza pulsante" notin rapporto("zeroaperto").output, "")
+  # AC-573: ratify rifiuta [4 ..] come ogni file con errori; con [4] il controllo preliminare passa
+  block:
+    proc conGaranzia(caso: string): string =
+      result = cartella(caso)
+      let p = result / "LuceScale.csc"
+      writeFile(p, readFile(p).replace("END\n", "  GUARANTEE g1: VERBAL \"una frase\"\n    VERIFY BY JUDGEMENT \"operatore\"\nEND\n"))
+    let w1 = conGaranzia("aperto")
+    let before = readFile(w1 / "LuceScale.csc")
+    let r1 = run(@["ratify", "LuceScale.csc", "--all", "D-1"], w1)
+    rec("AC-573", "[4 ..] rifiutato", r1.code != 0 and "non passa bcdd check" in r1.errout and readFile(w1 / "LuceScale.csc") == before,
+      "codice " & $r1.code & " stderr " & r1.errout)
+    let w2 = conGaranzia("q4")
+    let r2 = run(@["ratify", "LuceScale.csc", "--all", "D-1"], w2)
+    rec("AC-573", "[4] approvato", r2.code == 0 and "GUARANTEE g1 STATUS RATIFIED BY D-1" in readFile(w2 / "LuceScale.csc") and "[4]" in readFile(w2 / "LuceScale.csc"),
+      "codice " & $r2.code & " stdout " & r2.output & " stderr " & r2.errout)
+  # AC-574: rename dell'entità Pulsante in Tasto: [4] resta com'è scritto
+  block:
+    let w = cartella("q4")
+    let dry = run(@["rename", "Pulsante.csc", "--dir", ".", "--dry-run", "entity", "Pulsante", "Tasto"], w)
+    var fp = ""
+    for l in dry.output.splitLines:
+      if l.startsWith("impronta: "): fp = l[10 .. ^1]
+    let r = run(@["rename", "Pulsante.csc", "--dir", ".", "--expect", fp, "entity", "Pulsante", "Tasto"], w)
+    let nuovo = readFile(w / "LuceScale.csc")
+    rec("AC-574", "anteprima", "-> pulsante : Tasto [4]" in dry.output, dry.output)
+    rec("AC-574", "scrittura", r.code == 0 and "    pulsante : Tasto [4]\n" in nuovo, "codice " & $r.code & " " & r.errout & " file: " & nuovo)
 
 # 061:1:1 Pulizia e verdetto compatto
 removeDir(tmpBase)

@@ -3273,7 +3273,9 @@ ciascuna copia.
 Nella riga di una parte, dopo il nome dell'entità che la descrive (qui `Pulsante`), si può indicare fra
 parentesi quadre il numero di copie della parte contenute nell'entità: `pulsante : Pulsante [1 .. 5]` indica da una a cinque copie. Questa
 indicazione si chiama **molteplicità**. I due numeri, il minimo e il massimo, sono interi, e il minimo non
-supera il massimo. Senza molteplicità una parte ha esattamente una copia.
+supera il massimo. Quando il minimo e il massimo coincidono si può scrivere un solo numero: `pulsante : Pulsante [5]`
+equivale a `pulsante : Pulsante [5 .. 5]` e indica esattamente cinque copie. Senza molteplicità una parte ha
+esattamente una copia.
 
 ```
 -- La luce delle scale, con un pulsante per piano.
@@ -3363,6 +3365,7 @@ Pulsante.csc`. Ai fini della chiusura la riga conta come una sola parte, qualunq
 
 - La **molteplicità** `[m .. n]` indica che l'entità contiene da `m` a `n` copie di una parte; senza
   molteplicità la parte ha una copia.
+- La forma `[n]` equivale a `[n .. n]`: esattamente `n` copie.
 - Ogni copia mantiene per intero le promesse della parte; nessuna ha precedenza e nessuna usa ciò che offre un'altra
   copia.
 - La molteplicità non indica quando una copia è presente, come si distinguono le copie, né dove si trovano.
@@ -3373,24 +3376,26 @@ Pulsante.csc`. Ai fini della chiusura la riga conta come una sola parte, qualunq
 
 ```
 1. ERRORI: 1
-  riga 12: [E19] la parte pulsante ha un numero di copie non valido: [5 .. 1]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo
+  riga 12: [E19] la parte pulsante ha un numero di copie non valido: [5 .. 1]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo
 ```
 
 La riga conta comunque come una parte: la chiusura si controlla come se la molteplicità fosse corretta. Lo stesso errore
 compare per un limite con la parte decimale, come `[1.5 .. 5]`. Il minimo 0 indica una parte che può
 mancare (capitolo 19).
 
-**Molteplicità incompleta.** La riga `pulsante : Pulsante [1 .. ]` non viene riconosciuta e non è una parte:
-l'entità risulta priva del pulsante, con gli errori del capitolo 13.
+**Molteplicità scritta male.** Nella riga `pulsante : Pulsante [1 .. ]` manca il massimo:
 
 ```
-1. ERRORI: 2
-  riga 7: [E16] il connettore pubblico Pressione di LuceScale (offre) non è affidato a nessuna parte
-  riga 13: [E14] la parte lampada usa il connettore Comando: nessun'altra parte di LuceScale lo offre, né LuceScale lo usa da fuori
-…
-5. RIGHE NON RICONOSCIUTE: 1
-  riga 12: pulsante : Pulsante [1 .. ]
+1. ERRORI: 1
+  riga 12: [E19] la parte pulsante ha un numero di copie non valido: [1 .. ]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo
 ```
+
+La riga resta una parte, presente in ogni composizione, e la chiusura si controlla: non compaiono altri errori.
+Lo stesso errore compare per ogni testo fra parentesi quadre diverso da `[n]` e da `[minimo .. massimo]`, per
+esempio `[.. 5]`, `[cinque]`, `[]` e `[1, 5]`. Non esiste un massimo illimitato: anche `[1 .. *]` è un errore.
+Restano invece non riconosciute le righe in cui dopo `]` segue altro testo e quelle in cui la parentesi quadra
+non è chiusa. In entrambi i casi la parte manca dall'entità, con gli errori del capitolo 13. Nel secondo caso la
+dichiarazione prosegue sulle righe successive e ne include il contenuto.
 
 **Copie che devono usare ciascuna il comando delle altre.** Un pulsante ha una spia che lampeggia a ogni
 comando, anche a quelli degli altri pulsanti. Per questo offre e usa `Comando`:
@@ -3836,7 +3841,7 @@ spiega con la mancanza della parte.
 
 ```
 1. ERRORI: 1
-  riga 14: [E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo
+  riga 14: [E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo
 ```
 
 ---
@@ -7079,7 +7084,7 @@ parole riservate segue la tabella.
 | `ENTITY` | 12 | entità: ciò che sta dietro uno o più confini |
 | `OFFERS`, `USES` | 12 | confine che l'entità offre, oppure usa |
 | `COMPOSED OF` | 13 | elenco delle parti di un'entità |
-| `[m .. n]` | 16 | molteplicità: numero minimo e massimo di copie di una parte |
+| `[m .. n]`, `[n]` | 16 | molteplicità: numero minimo e massimo di copie di una parte; `[n]` equivale a `[n .. n]` |
 | `VARIANT` | 20 | variante: una delle alternative di un aspetto dell'entità, dichiarata con `VARIANT gruppo = scelta` |
 | `ALWAYS` | 21 | sempre |
 | `EVENTUALLY` | 21 | prima o poi |
@@ -7223,7 +7228,7 @@ trattino indica un errore che il manuale non mostra. Gli errori sono quaranta, d
 | E16 | un confine che l'entità offre e che nessuna parte offre, oppure che l'entità usa e che nessuna parte usa | `il connettore pubblico C di E16 (offre) non è affidato a nessuna parte` | 13 |
 | E17 | una parte offre un confine che nessun'altra parte usa e che l'entità non offre dall'esterno | `la parte pa offre il connettore A: nessun'altra parte di E17 lo usa, né E17 lo offre da fuori` | 13 |
 | E18 | in un'entità compare una riga `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE` o `TYPE` | `ASSUME non può stare in un'entità: scrivilo nella CSC di uno dei suoi connettori` | 12 |
-| E19 | il numero di copie di una parte non è valido | `la parte pa ha un numero di copie non valido: [2 .. 1]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo` | 16, 19 |
+| E19 | il numero di copie di una parte non è valido o è scritto male | `la parte pa ha un numero di copie non valido: [2 .. 1]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo` | 16, 19 |
 | E20 | in una storia o in una formula d'entità, un nome preceduto da un confine che l'entità non offre né usa; in una CSC, un nome preceduto da un confine | `B.x: E20 non offre né usa il connettore B; uno scenario può citare solo i connettori di E20`; `B.x: in una CSC i nomi non si scrivono con il connettore davanti. L'ordine fra due connettori va in uno SCENARIO dell'entità` | 11, 18, 21 |
 | E21 | `VARIANT` in una CSC, oppure scritto senza `=` o senza scelta; `PURPOSE` dentro un segmento di variante | `VARIANT non può stare in una CSC: le varianti si scrivono in un'entità`; `VARIANT scritto male: serve VARIANT gruppo = scelta`; `PURPOSE non può stare in un segmento VARIANT: scrivilo prima del primo VARIANT` | 20 |
 | E22 | un gruppo con una sola scelta, una scelta scritta due volte, un segmento di variante senza righe | `il gruppo di scelte a ha una sola scelta (b): ne servono almeno due; una parte che può mancare si scrive con [0 .. 1]`; `la scelta a = b è già scritta alla riga 3`; `il segmento VARIANT a = b è vuoto: una scelta senza righe si scrive con una parte [0 .. 1]` | 20 |
@@ -7426,7 +7431,7 @@ i termini della specifica del linguaggio che il manuale non usa, o usa in un sen
 | versione indicata | 15 | versione scritta dopo il nome della CSC in una riga `OFFERS` o `USES`. Una riga `USES` senza versione corrisponde a qualunque riga `OFFERS`. Una riga `OFFERS` senza versione non corrisponde a una riga `USES` che ne indica una |
 | corrispondenza, corrispondere | 15 | relazione fra una riga `USES` di una parte e una riga `OFFERS` di un'altra parte, o `USES` dell'entità, con lo stesso nome, quando le versioni rispettano le regole del capitolo 15 |
 | copia | 16 | esemplare di una parte contenuto in un'entità; ogni copia mantiene tutte le promesse della parte |
-| molteplicità (`[m .. n]`) | 16 | indicazione del numero minimo e massimo di copie di una parte; senza molteplicità la parte ha una copia |
+| molteplicità (`[m .. n]`, `[n]`) | 16 | indicazione del numero minimo e massimo di copie di una parte; `[n]` indica esattamente `n` copie; senza molteplicità la parte ha una copia |
 | parte vicina | 17 | altra parte della stessa entità che cita una delle stesse CSC |
 | divisione eccessiva | 17 | divisione in parti oltre il necessario; ne è segnale un'entità con una sola parte che offre e usa gli stessi confini |
 | storia d'entità | 18 | storia scritta su un'entità, in cui ogni nome è preceduto dal nome della CSC da cui proviene |

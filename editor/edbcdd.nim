@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Noli Paolo
 # 001:1:1 edbcdd: gli argomenti dell'editor e la lettura di `bcdd check --json`. Puro: nessun GTK.
-import std/[json, strutils, tables, os]
+import std/[json, strutils, tables, os, unicode]
 import edtesti
 
 const
@@ -171,6 +171,28 @@ proc ricordaCartelle*(dirs: seq[string]): bool =
     false
 
 proc ricordaCartella*(dir: string): bool = ricordaCartelle(@[dir])
+
+proc fileChi*(): string = cartellaConfigurazione() / "bcdd-editor" / "chi"
+
+proc leggiChi*(): string =
+  ## : l'ultimo «Chi decide» registrato da questa installazione; una riga. Assente o illeggibile: "".
+  try:
+    let r = readFile(fileChi()).split('\n')[0].strip(chars = {'\r', ' ', '\t'})
+    if r.len <= 60 and r.validateUtf8 == -1: r else: ""
+  except CatchableError:
+    ""
+
+proc ricordaChi*(chi: string): bool =
+  ## Riscrive il file `chi` (una riga, LF) con un file temporaneo e la sostituzione; false se non ci riesce.
+  try:
+    let f = fileChi()
+    createDir(parentDir(f))
+    let tmp = f & ".tmp"
+    writeFile(tmp, chi & "\n")
+    moveFile(tmp, f)
+    true
+  except CatchableError:
+    false
 
 proc leggiUscita*(bcdd, file, output: string, codice: int): Lettura =
   ## 001:2:3 Controlla forma, versione e i valori di `stato_di`. Con codice 0 o 1 l'uscita è un oggetto JSON.

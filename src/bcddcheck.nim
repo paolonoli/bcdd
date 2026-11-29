@@ -1801,15 +1801,32 @@ proc handleEntity(rep: var Report, ctx: var Ctx, d: Decl, wasFirst: bool): bool 
         ver = t[i + 1].text
         i += 2
       var hasMult = false
+      var bad = false                 # 024:1:10 molteplicità scritta male: E19, la dichiarazione resta una parte
       var lo, hi, bracket: Tok
+      var badText = ""
       if i < t.len:
-        # G35: "[" Numero ".." Numero "]", e nient'altro
-        if not (i + 5 == t.len and isS(t[i], "[") and isNum1(t[i + 1]) and isS(t[i + 2], "..") and
-            isNum1(t[i + 3]) and isS(t[i + 4], "]")): return false
-        hasMult = true
-        bracket = t[i]
-        lo = t[i + 1]
-        hi = t[i + 3]
+        # 024:1:11 E19 se: segue "[", l'ultimo elemento è "]", nessun carattere estraneo (L6)
+        if not (isS(t[i], "[") and i + 1 < t.len and isS(t[^1], "]")): return false
+        for k in i ..< t.len:
+          if t[k].kind == tkForeign: return false
+        # G35: "[" Numero [".." Numero] "]" e nient'altro; [n] equivale a [n .. n]
+        if i + 3 == t.len and isNum1(t[i + 1]):
+          hasMult = true
+          bracket = t[i]
+          lo = t[i + 1]
+          hi = t[i + 1]
+        elif i + 5 == t.len and isNum1(t[i + 1]) and isS(t[i + 2], "..") and isNum1(t[i + 3]):
+          hasMult = true
+          bracket = t[i]
+          lo = t[i + 1]
+          hi = t[i + 3]
+        else:
+          bad = true
+          bracket = t[i]
+        # 024:1:12 testo T: da "[" all'ultimo "]", spazi e a capo ridotti a uno, nessun altro cambiamento
+        for k in i ..< t.len:
+          if k > i and not (t[k].line == t[k - 1].line and t[k].col == t[k - 1].col + t[k - 1].text.len): badText.add ' '
+          badText.add t[k].text
       # 024:1:9 (1.21) una parte con lo stesso nome di un'altra è E01 solo se le due possono stare insieme; con un id sempre
       var dupLine = 0
       if t0.text in ctx.names:
@@ -1829,7 +1846,10 @@ proc handleEntity(rep: var Report, ctx: var Ctx, d: Decl, wasFirst: bool): bool 
         else: ctx.nameList.add NameRec(name: t0.text, line: t0.line, kind: NameKindText[ord(nkPart)], piece: ctx.curPiece)
       var cite = Cite(kind: ckPart, part: t0.text, name: t[2].text, version: ver,
         line: d.first, col: t0.col, dup: dup, piece: ctx.curPiece)
-      if hasMult:
+      if bad:
+        # 024:1:13 molteplicità scritta male: E19 con T, la parte resta fissa e senza limiti (JSON null)
+        addErr(rep, bracket.line, bracket.col, "E19", testo(kLaParteHaUnNumero, t0.text, badText))
+      elif hasMult:
         # E19 (1.21): due interi con 0 <= m <= n e n >= 1; la parte resta una parte, fissa se i limiti sono sbagliati
         let intOk = isInt(lo) and isInt(hi)
         var good = intOk
@@ -1839,7 +1859,7 @@ proc handleEntity(rep: var Report, ctx: var Ctx, d: Decl, wasFirst: bool): bool 
           if b.len == 0 or cmp(a.len, b.len) > 0 or (a.len == b.len and a > b): good = false
           if good and a.len == 0: cite.optional = true
         if not good:
-          addErr(rep, bracket.line, bracket.col, "E19", testo(kLaParteHaUnNumero, t0.text, lo.text, hi.text))
+          addErr(rep, bracket.line, bracket.col, "E19", testo(kLaParteHaUnNumero, t0.text, badText))
         if intOk:
           cite.hasMult = true
           cite.multMin = lo.text.strip(leading = true, trailing = false, chars = {'0'})

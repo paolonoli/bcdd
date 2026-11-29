@@ -3264,7 +3264,9 @@ copy guarantees.
 In the line of a part, after the name of the entity that describes it (here `Pulsante`), the number of copies
 of the part contained in the entity can be indicated between square brackets: `pulsante : Pulsante [1 .. 5]` indicates from one to five copies. This
 indication is called **multiplicity**. The two numbers, the minimum and the maximum, are integers, and the minimum does not
-exceed the maximum. Without multiplicity a part has exactly one copy.
+exceed the maximum. When the minimum and the maximum coincide, a single number can be written: `pulsante : Pulsante [5]`
+is equivalent to `pulsante : Pulsante [5 .. 5]` and indicates exactly five copies. Without multiplicity a part has
+exactly one copy.
 
 ```
 -- The staircase light, with one button per floor.
@@ -3354,6 +3356,7 @@ Pulsante.csc`. For the purposes of closure the line counts as a single part, wha
 
 - The **multiplicity** `[m .. n]` indicates that the entity contains from `m` to `n` copies of a part; without
   multiplicity the part has one copy.
+- The form `[n]` is equivalent to `[n .. n]`: exactly `n` copies.
 - Each copy keeps in full the guarantees of the part; none has precedence and none uses what another copy provides.
 - Multiplicity does not indicate when a copy is present, how the copies are distinguished, or where they are located.
 
@@ -3363,24 +3366,26 @@ Pulsante.csc`. For the purposes of closure the line counts as a single part, wha
 
 ```
 1. ERRORS: 1
-  line 12: [E19] the part pulsante has an invalid number of copies: [5 .. 1]. Write [minimum .. maximum] with two integers: the minimum 0 or more, the maximum at least 1 and not smaller than the minimum
+  line 12: [E19] the part pulsante has an invalid number of copies: [5 .. 1]. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum
 ```
 
 The line still counts as a part: closure is checked as if the multiplicity were correct. The same error
 appears for a limit with a decimal part, such as `[1.5 .. 5]`. The minimum 0 indicates a part that may be
 absent (chapter 19).
 
-**Incomplete multiplicity.** The line `pulsante : Pulsante [1 .. ]` is not recognised and is not a part:
-the entity turns out to lack the button, with the errors of chapter 13.
+**Malformed multiplicity.** In the line `pulsante : Pulsante [1 .. ]` the maximum is missing:
 
 ```
-1. ERRORS: 2
-  line 7: [E16] the public connector Pressione of LuceScale (provided) is not assigned to any part
-  line 13: [E14] the part lampada uses connector Comando: no other part of LuceScale provides it, nor does LuceScale use it from outside
-…
-5. UNRECOGNISED LINES: 1
-  line 12: pulsante : Pulsante [1 .. ]
+1. ERRORS: 1
+  line 12: [E19] the part pulsante has an invalid number of copies: [1 .. ]. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum
 ```
+
+The line remains a part, present in every composition, and closure is checked: no other errors appear. The same
+error appears for any text between square brackets other than `[n]` and `[minimum .. maximum]`, for example
+`[.. 5]`, `[five]`, `[]` and `[1, 5]`. There is no unbounded maximum: `[1 .. *]` is also an error. By contrast, lines
+in which other text follows `]`, and lines in which the square bracket is not closed, remain unrecognised. In both
+cases the part is missing from the entity, with the errors of chapter 13. In the second case the declaration
+continues on the following lines and includes their content.
 
 **Copies that must each use the command of the others.** A button has an indicator light that flashes at every
 command, including those of the other buttons. For this reason it provides and uses `Comando`:
@@ -3825,7 +3830,7 @@ of the part.
 
 ```
 1. ERRORS: 1
-  line 14: [E19] the part crepuscolare has an invalid number of copies: [0 .. 0]. Write [minimum .. maximum] with two integers: the minimum 0 or more, the maximum at least 1 and not smaller than the minimum
+  line 14: [E19] the part crepuscolare has an invalid number of copies: [0 .. 0]. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum
 ```
 
 ---
@@ -7059,7 +7064,7 @@ reserved words follows the table.
 | `ENTITY` | 12 | entity: what stands behind one or more boundaries |
 | `OFFERS`, `USES` | 12 | boundary that the entity provides, or uses |
 | `COMPOSED OF` | 13 | parts list of an entity |
-| `[m .. n]` | 16 | multiplicity: minimum and maximum number of copies of a part |
+| `[m .. n]`, `[n]` | 16 | multiplicity: minimum and maximum number of copies of a part; `[n]` is equivalent to `[n .. n]` |
 | `VARIANT` | 20 | variant: one of the alternatives of an aspect of the entity, declared with `VARIANT group = choice` |
 | `ALWAYS` | 21 | always |
 | `EVENTUALLY` | 21 | sooner or later |
@@ -7201,7 +7206,7 @@ dash indicates an error that the manual does not show. There are forty errors, f
 | E16 | a boundary that the entity provides and that no part provides, or that the entity uses and that no part uses | `the public connector C of E16 (provided) is not assigned to any part` | 13 |
 | E17 | a part provides a boundary that no other part uses and that the entity does not provide to the outside | `the part pa provides connector A: no other part of E17 uses it, nor does E17 provide it from outside` | 13 |
 | E18 | an `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE` or `TYPE` line appears in an entity | `ASSUME cannot appear in an entity: write it in the CSC of one of its connectors` | 12 |
-| E19 | the number of copies of a part is not valid | `the part pa has an invalid number of copies: [2 .. 1]. Write [minimum .. maximum] with two integers: the minimum 0 or more, the maximum at least 1 and not smaller than the minimum` | 16, 19 |
+| E19 | the number of copies of a part is not valid or is malformed | `the part pa has an invalid number of copies: [2 .. 1]. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum` | 16, 19 |
 | E20 | in a scenario or in an entity formula, a name preceded by a boundary that the entity neither provides nor uses; in a CSC, a name preceded by a boundary | `B.x: E20 neither provides nor uses connector B; a scenario can cite only the connectors of E20`; `B.x: in a CSC, names are not written with the connector in front. The order of two connectors is written in a SCENARIO of the entity` | 11, 18, 21 |
 | E21 | `VARIANT` in a CSC, or written without `=` or without a choice; `PURPOSE` inside a variant segment | `VARIANT cannot appear in a CSC: variants are written in an entity`; `VARIANT badly written: VARIANT group = choice is needed`; `PURPOSE cannot appear in a VARIANT segment: write it before the first VARIANT` | 20 |
 | E22 | a group with a single choice, a choice written twice, a variant segment without lines | `choice group a has a single choice (b): at least two are needed; a part that may be missing is written with [0 .. 1]`; `the choice a = b is already written at line 3`; `the VARIANT segment a = b is empty: a choice without lines is written with a part [0 .. 1]` | 20 |
@@ -7403,7 +7408,7 @@ the terms of the language specification that the manual does not use, or uses in
 | indicated version (versione indicata) | 15 | version written after the name of the CSC in an `OFFERS` or `USES` line. A `USES` line without a version matches any `OFFERS` line. An `OFFERS` line without a version does not match a `USES` line that indicates one |
 | match (corrispondenza, corrispondere) | 15 | relation between a `USES` line of a part and an `OFFERS` line of another part, or a `USES` line of the entity, with the same name, when the versions respect the rules of chapter 15 |
 | copy (copia) | 16 | instance of a part contained in an entity; every copy keeps all the guarantees of the part |
-| multiplicity (`[m .. n]`) (molteplicità) | 16 | indication of the minimum and maximum number of copies of a part; without a multiplicity the part has one copy |
+| multiplicity (`[m .. n]`, `[n]`) (molteplicità) | 16 | indication of the minimum and maximum number of copies of a part; `[n]` indicates exactly `n` copies; without a multiplicity the part has one copy |
 | neighbouring part (parte vicina) | 17 | another part of the same entity that cites one of the same CSCs |
 | excessive division (divisione eccessiva) | 17 | division into parts beyond what is necessary; a sign of it is an entity with a single part that provides and uses the same boundaries |
 | entity scenario (storia d'entità) | 18 | scenario written on an entity, in which every name is preceded by the name of the CSC it comes from |

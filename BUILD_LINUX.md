@@ -3,7 +3,11 @@
 This file describes how to build and test the `bcdd` command-line tool on Linux.
 The `bcdd-editor` window has its own section, added separately below.
 
-Tested on Debian 13 (x86-64) with Nim 2.2.10 and 2.4.x. The same steps apply to Ubuntu.
+Tested on Debian 13 (x86-64) with Nim 2.4.x. The same steps apply to Ubuntu.
+
+Use Nim 2.4.x. A `bcdd` built with Nim 2.2.10 crashes (SIGSEGV) in `bcdd rename`; the cause has not yet been isolated.
+
+On 64-bit ARM (aarch64, for example a Raspberry Pi 4 or 5 with a 64-bit OS) no prebuilt package is available yet: build `bcdd` from source as described below. Debian 12 ships Nim 1.6, which is too old: install Nim 2.4.x from <https://nim-lang.org/install_unix.html> (the `linux_arm64` archive), not with `apt`.
 
 ## `bcdd` (command line)
 
@@ -11,7 +15,7 @@ Tested on Debian 13 (x86-64) with Nim 2.2.10 and 2.4.x. The same steps apply to 
 
 - A C compiler and the C library headers.
 - Git (nimble uses it to fetch the dependency).
-- Nim 2.0 or later. Versions 2.2.10 and 2.4.x have been used.
+- Nim 2.4.x (see the note above on Nim 2.2.10).
 - The nimble package manager (installed together with Nim).
 - A POSIX shell (`sh`, `bash`) and the usual coreutils: the test suite uses small shell scripts as a fake language model.
 

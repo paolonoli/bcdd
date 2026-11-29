@@ -172,6 +172,22 @@ proc scegliCartelle*(titolo, annulla, scegli, iniziale: string, aggiungi = false
   let (ok, c) = sceltaCartelleWin(titolo, scegli, iniziale, padre)
   Scelta(ok: ok, cartelle: c)
 
+proc scegliFile*(titolo, annulla, scegli, iniziale, filtroNome: string): Scelta =
+  ## : la finestra di scelta di un file `.md` di Esplora file (`IFileOpenDialog`, un file, filtro `*.md`), anche su una
+  ## condivisione di rete. Il percorso scelto è in `cartelle[0]`. Nella versione di prova BCDD_EDITOR_PROVA_RINVIO (`-` annulla).
+  ## Non provato su Windows in questa sessione: compila con `nim check --os:windows`.
+  when defined(bcddEditorProva):
+    let finta = getEnv("BCDD_EDITOR_PROVA_RINVIO")   # nome solo nella versione di prova
+    if finta.len > 0:
+      traccia("scelta finta file " & finta)
+      result.ok = true
+      if finta != "-": result.cartelle.add finta
+      return
+  traccia("scelta file iniziale=" & iniziale)
+  let padre = if vista != nil: cast[Handle](webview_get_window(vista)) else: Handle(0)
+  let (ok, c) = sceltaCartelleWin(titolo, scegli, iniziale, padre, file = true, filtroNome = filtroNome)
+  Scelta(ok: ok, cartelle: c)
+
 proc shellExecuteW(h: pointer, op, file, par, dir: ptr Utf16Char, mostra: int32): pointer {.stdcall, dynlib: "shell32", importc: "ShellExecuteW".}
 
 proc apriEsterno*(bersaglio: string): bool =

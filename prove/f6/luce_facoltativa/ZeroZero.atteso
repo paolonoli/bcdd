@@ -9,7 +9,7 @@ blocchi: 1
     riga 8: crepuscolare : Crepuscolare in Crepuscolare.csc alla riga 1: VERSION 0.1, senza STATUS, nessun errore
 
 1. ERRORI: 1
-  riga 8: [E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo
+  riga 8: [E19] la parte crepuscolare ha un numero di copie non valido: [0 .. 0]. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo
 
 2. GRADO DELLE RIGHE CONTRATTUALI
   verbale: 1

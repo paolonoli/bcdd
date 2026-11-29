@@ -18,7 +18,7 @@ type
     riga: int
     offre, usa: seq[string]
     trovata: bool
-    molt: string          # la molteplicità della parte, `m .. n` (GRAMMATICA_F1 1.20, G35), "" se non c'è
+    molt: string          # la molteplicità della parte, `m .. n`, o `n` se minimo e massimo coincidono (GRAMMATICA_F1 1.20), "" se non c'è
 
 proc str(n: JsonNode, k: string): string =
   if n.hasKey(k) and n[k].kind == JString: n[k].getStr else: ""
@@ -872,7 +872,7 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
         var p = Parte(parte: str(c, "parte"), entita: str(c, "nome"), riga: num(c, "riga"))
         # `molteplicita` è {"min","max"} o null (null anche per un limite con il punto, E19): in quel caso si legge dalla riga
         if c.hasKey("molteplicita") and c["molteplicita"].kind == JObject:
-          p.molt = $num(c["molteplicita"], "min") & " .. " & $num(c["molteplicita"], "max")
+          p.molt = moltCanonica($num(c["molteplicita"], "min"), $num(c["molteplicita"], "max"))
         else:
           for rg in j["righe"]:
             if num(rg, "n") == p.riga:

@@ -796,8 +796,8 @@ in cui i nomi sono qualificati (sezione 4.6).
 | G31 | `IntestazioneEntita = "ENTITY" Nome "VERSION" Versione ;` | `ENTITY LuceScale VERSION 0.2` |
 | G32 | `Offerta = "OFFERS" Nome [ "VERSION" Versione ] ;` il nome è una CSC | `OFFERS Pressione VERSION 0.1` |
 | G33 | `Uso = "USES" Nome [ "VERSION" Versione ] ;` il nome è una CSC | `USES Comando` |
-| G34 | `ParteEntita = Nome ":" Nome [ "VERSION" Versione ] [ Molteplicita ] ;` il primo è il nome della parte, il secondo un'entità | `pulsante : Pulsante VERSION 0.1`, `telefono : Misuratore [1 .. 4]` |
-| G35 | `Molteplicita = "[" Numero ".." Numero "]" ;` | `[1 .. 4]`, `[2 .. 2]` |
+| G34 | `ParteEntita = Nome ":" Nome [ "VERSION" Versione ] [ Molteplicita ] ;` il primo è il nome della parte, il secondo un'entità. Rispetta G34 anche una dichiarazione con la molteplicità scritta male (E19, sezione 4.9) | `pulsante : Pulsante VERSION 0.1`, `telefono : Misuratore [1 .. 4]`, `pulsante : Pulsante [5]` |
+| G35 | `Molteplicita = "[" Numero [ ".." Numero ] "]" ;` la forma `[n]` equivale a `[n .. n]` | `[1 .. 4]`, `[2 .. 2]`, `[4]` |
 
 - `VERSION` senza versione, o con una versione che non rispetta L10 (`v1`), rende la dichiarazione non
   riconosciuta: `OFFERS Comando VERSION v1` non è riconosciuta e non viene cercata.
@@ -831,16 +831,22 @@ in cui i nomi sono qualificati (sezione 4.6).
 La molteplicità non specifica quando una copia è presente o viene rimossa, né come le copie si distinguano, né
 quale venga prima, né dove si trovino. Senza molteplicità una parte equivale a `[1 .. 1]`.
 
+**La forma abbreviata.** `[n]` indica esattamente `n` copie ed equivale a `[n .. n]` in ogni effetto: chiusura,
+composizioni, rapporto e JSON. `misuratore : Misuratore [4]` e `misuratore : Misuratore [4 .. 4]` producono lo
+stesso rapporto e lo stesso JSON, salvo i campi `testo`, che riportano la riga come scritta.
+Con `n` >= 1 la parte è **fissa**. `[0]` equivale a `[0 .. 0]` ed è E19.
+
 | Che cosa | Regola |
 |---|---|
 | Ordine | uno solo: prima la versione (dell'entità nominata), poi la molteplicità (della parte). `telefono : Misuratore [1 .. 4] VERSION 0.1` non rispetta G34: non è riconosciuta e non è una parte |
-| Limiti validi | due interi (L13) con 0 <= `m` <= `n` e `n` >= 1: `m` = 0 rende la parte **facoltativa** (sezione 4.10) |
-| **E19** | la forma G35 è presente, ma un limite contiene un punto (`[1.5 .. 4]`), o `m` > `n` (`[4 .. 1]`), o `n` = 0 (`[0 .. 0]`). Riga della parte, colonna di `[` |
+| Limiti validi | interi (L13). Nella forma `[m .. n]`: 0 <= `m` <= `n` e `n` >= 1; `m` = 0 rende la parte **facoltativa** (sezione 4.10). Nella forma `[n]`: `n` >= 1. Non esiste un massimo illimitato: `*` non è un limite |
+| La molteplicità scritta male | la dichiarazione comincia come G34 (`Nome : Nome`, eventualmente `VERSION` con una versione valida), prosegue con `[` e il suo ultimo elemento è `]`, ma il tratto da `[` a quell'ultimo `]` non rispetta G35. Esempi: `[4 ..]`, `[.. 4]`, `[a]`, `[]`, `[1, 4]`, `[-1 .. 4]` (`-1` non è un Numero, L11), `[*]`, `[1 .. *]`, `[4] [5]` |
+| **E19** | la molteplicità ha la forma G35 ma limiti non validi: un limite contiene un punto (`[1.5 .. 4]`, `[1.5]`), o `m` > `n` (`[4 .. 1]`), o il massimo è 0 (`[0 .. 0]`, `[0]`); oppure la molteplicità è scritta male (riga precedente). Riga della parte, colonna di `[` |
 | La parte con E19 | **resta una parte**: viene cercata, compare sotto l'entità, conta nella chiusura (E14, E16, E17) e nella sezione 8 come se la molteplicità fosse valida. Un limite errato comporta un solo errore, non una cascata di errori. Vale come parte **fissa** (presente in ogni composizione), anche con `m` = 0 |
-| Non sono G35 | `[1 .. ]`, `[1, 4]`, `[-1 .. 4]` (`-1` non è un Numero, L11), `[1 .. 4` : la dichiarazione non rispetta G34, non è riconosciuta e non è una parte (come ogni dichiarazione che non rispetta G34, sezione 5) |
+| Restano non riconosciute | le dichiarazioni in cui dopo `]` segue altro (`telefono : Misuratore [4] VERSION 0.1`, riga «Ordine»); quelle con una `[` senza la `]` finale (`[1 .. 4`): la parentesi aperta continua la dichiarazione sulle righe seguenti (U5), fino alla prima riga che apre sempre una dichiarazione; quelle con `VERSION` senza una versione valida (`p : X VERSION v1 [4]`); quelle con un carattere estraneo (L6, per esempio `[4 … 4]`). Non sono parti (sezione 5) |
 | Chiusura e sezione 8 | la riga resta **una** parte; la corrispondenza non cambia (9.4). La riga `OFFERS X` di una parte non soddisfa la sua stessa `USES X`, **anche con `m` >= 2**: le copie di una stessa parte non si servono fra loro. Due nodi che si servono a vicenda sono due parti (`a : Nodo`, `b : Nodo`) |
 | Nel rapporto | la riga della citazione si scrive senza molteplicità, come si scrive senza versione (9.4) |
-| Nel JSON | la citazione `PART` ha il campo `molteplicita`: `{"min": m, "max": n}` con i due limiti come numeri, oppure `null` se la riga non indica una molteplicità. Con E19 il campo è comunque presente, con i limiti come scritti se sono interi; se un limite contiene un punto, il campo è `null` |
+| Nel JSON | la citazione `PART` ha il campo `molteplicita`: `{"min": m, "max": n}` con i due limiti come numeri, oppure `null` se la riga non indica una molteplicità. La forma `[n]` dà `{"min": n, "max": n}`: il campo non distingue `[4]` da `[4 .. 4]`. Con E19 il campo è comunque presente: con i limiti come scritti se sono interi (`[0]` dà `{"min": 0, "max": 0}`); `null` se un limite contiene un punto o se la molteplicità è scritta male |
 
 Un'entità con parti deve essere **chiusa**. Ogni confine pubblico è mantenuto da una parte che sta dallo stesso
 lato (E16); ogni confine offerto da una parte è usato da un'altra parte oppure offerto dall'entità (E17). La
@@ -1572,7 +1578,7 @@ e una fine: si scrivono in qualunque punto, come `OFFERS` e `USES`.
 
 **Nessuna eccezione nascosta.** Una dichiarazione G34 in un'entità diventa sempre una parte controllata, e una riga
 non riconosciuta non sottrae mai una parte al controllo. Motivazione: una dichiarazione è una parte se e solo se
-(1) è una dichiarazione (sezione 3), (2) sta in un blocco `ENTITY` (sezione 5), (3) rispetta G34 e (4) il suo nome
+(1) è una dichiarazione (sezione 3), (2) sta in un blocco `ENTITY` (sezione 5), (3) rispetta G34, anche con E19, e (4) il suo nome
 non ha E01. Nessuna di queste quattro condizioni dipende dal riconoscimento di un'altra dichiarazione, salvo nei casi
 seguenti. Ciascuno ha un segnale esterno alla sezione 5 oppure è escluso dalle entità per definizione:
 
@@ -1920,7 +1926,7 @@ sono quaranta (E01-E40). In questa sezione «Quando» descrive il caso in cui `b
 | E16 | un'entità E con almeno una parte (G34), con o senza `COMPOSED OF`, e con **tutte** le parti trovate. Con le composizioni (sezione 4.10), il controllo vale in ciascuna composizione con almeno una parte presente. Una CSC pubblica di E (`OFFERS X` o `USES X`) non è esposta da alcuna parte dallo stesso lato, secondo la corrispondenza della sezione 9.4 | quella della riga `OFFERS` o `USES` di E; colonna del nome | `il connettore pubblico X di E (offre) non è affidato a nessuna parte` (oppure `(usato)` per `USES`), con `X` scritto come nella riga, seguito da ` VERSION w` se presente |
 | E17 | nelle stesse condizioni di E16, una parte P offre X, nessun'altra parte di E la usa ed E non la offre, secondo la corrispondenza della sezione 9.4 | quella della parte P; colonna del nome P | `la parte P offre il connettore X: nessun'altra parte di E lo usa, né E lo offre da fuori`, con `X` seguito da ` VERSION w` se la parte lo indica |
 | E18 | dentro un blocco `ENTITY`, una dichiarazione che comincia con `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE` o `TYPE` (sezione 5) | quella della parola chiave; colonna della parola chiave | `K non può stare in un'entità: scrivilo nella CSC di uno dei suoi connettori`, con `K` la parola chiave |
-| E19 | una parte con la forma G35 ma limiti non validi: un limite con un punto, oppure `m` > `n`, oppure `n` = 0 (sezione 4.9) | quella della parte; colonna di `[` | `la parte P ha un numero di copie non valido: [m .. n]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo`, con `P` il nome della parte e `m` e `n` scritti come nel file |
+| E19 | una parte con la forma G35 ma limiti non validi: un limite con un punto, oppure `m` > `n`, oppure il massimo è 0; oppure una parte con la molteplicità scritta male (sezione 4.9) | quella della parte; colonna di `[` | `la parte P ha un numero di copie non valido: T. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo`, con `P` il nome della parte e `T` il testo del file da `[` all'ultimo `]` della dichiarazione, senza i commenti e con ogni sequenza di spazi, tabulazioni e fini riga ridotta a uno spazio |
 | E20 | un nome qualificato `X.y` in una storia o in una formula d'entità con `X` che non è fra le `OFFERS` e `USES` dell'entità; oppure un nome qualificato in una storia di una CSC o in una fase di una formula di una CSC (sezioni 4.6, 4.12) | quella di `X`; colonna di `X` | nell'entità `X.y: E non offre né usa il connettore X; uno scenario può citare solo i connettori di E`; nella CSC `X.y: in una CSC i nomi non si scrivono con il connettore davanti. L'ordine fra due connettori va in uno SCENARIO dell'entità`. In un'entità con più composizioni, `X` si controlla per composizione e il messaggio ha il suffisso `(in: …)` (sezioni 4.10 e 9.5) |
 | E21 | una dichiarazione che comincia con `VARIANT` in un blocco `CSC`; in un'entità, una che comincia con `VARIANT` e non rispetta G38; una che comincia con `PURPOSE` dentro un segmento (sezione 4.10) | quella della parola chiave; colonna della parola chiave | `VARIANT non può stare in una CSC: le varianti si scrivono in un'entità`; `VARIANT scritto male: serve VARIANT gruppo = scelta`; `PURPOSE non può stare in un segmento VARIANT: scrivilo prima del primo VARIANT` |
 | E22 | un gruppo con una sola scelta; la stessa scelta scritta due volte; un segmento senza dichiarazioni riconosciute (sezione 4.10) | quella del `VARIANT` (per la scelta ripetuta, la seconda); colonna di `VARIANT` | `il gruppo di scelte D ha una sola scelta (S): ne servono almeno due; una parte che può mancare si scrive con [0 .. 1]`; `la scelta D = S è già scritta alla riga N`; `il segmento VARIANT D = S è vuoto: una scelta senza righe si scrive con una parte [0 .. 1]` |

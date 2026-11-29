@@ -189,8 +189,8 @@ catalogo:
     "VARIANT badly written: VARIANT group = choice is needed"
   voce kNonPuoStareInUn, "$1 non può stare in un'entità: scrivilo nella CSC di uno dei suoi connettori",
     "$1 cannot appear in an entity: write it in the CSC of one of its connectors"
-  voce kLaParteHaUnNumero, "la parte $1 ha un numero di copie non valido: [$2 .. $3]. Scrivi [minimo .. massimo] con due numeri interi: il minimo 0 o più, il massimo almeno 1 e non più piccolo del minimo",
-    "the part $1 has an invalid number of copies: [$2 .. $3]. Write [minimum .. maximum] with two integers: the minimum 0 or more, the maximum at least 1 and not smaller than the minimum"
+  voce kLaParteHaUnNumero, "la parte $1 ha un numero di copie non valido: $2. Scrivi [n] per esattamente n copie, oppure [minimo .. massimo]. I numeri sono interi: n e il massimo valgono almeno 1, il minimo vale 0 o più e non supera il massimo",
+    "the part $1 has an invalid number of copies: $2. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum"
   voce kMancaIlCampoNellEXTENSION, "manca il campo $1 nell'EXTENSION $2", "field $1 is missing in EXTENSION $2"
   voce kLEXTENSIONHaKINDFUNCTION, "l'EXTENSION $1 ha KIND FUNCTION: dopo PARAMS serve il tipo del risultato, PARAMS (…) : Tipo",
     "EXTENSION $1 has KIND FUNCTION: after PARAMS the result type is needed, PARAMS (…) : Type"

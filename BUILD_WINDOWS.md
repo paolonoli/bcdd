@@ -158,7 +158,7 @@ The script does four things and nothing else:
    (the header is not in the repository);
 2. compiles the `webview` library (MIT, `editor/windows/webview/`) and `editor/windows/edwv2.cc` with `g++ -std=c++17` into `editor/windows/build/libedwv.a`;
 3. compiles the icon and version resource `editor/windows/edicona.rc` with `windres`;
-4. runs `nim c -d:release --app:gui --dynlibOverrideAll --path:<checksums> --passL:editor/windows/edicona.res --out:bcdd-editor.exe editor/bcddeditor.nim`
+4. runs `nim c -d:release --app:gui --dynlibOverride:ole32 --dynlibOverride:shell32 --dynlibOverride:user32 --path:<checksums> --passL:editor/windows/edicona.res --out:bcdd-editor.exe editor/bcddeditor.nim`
    and, for the tests, the same with `-d:bcddEditorProva` into `tests/bcdd-editor_prova.exe`.
    Use `--solo-rilascio` to skip the test version.
 

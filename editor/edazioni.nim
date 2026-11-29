@@ -86,6 +86,20 @@ proc paroleDiRiga(raw: string, n: int): seq[string] =
   if n < 1 or n > r.len: return
   r[n - 1].replace(":", " : ").splitWhitespace()
 
+proc moltCanonica*(da, a: string): string =
+  ## La molteplicità come l'editor la mostra e la scrive: `n` (cioè `[n]`) se minimo e massimo coincidono,
+  ## altrimenti `m .. n`. Due interi senza segno; con altro (che E19 rifiuterà) i due pezzi restano com'erano.
+  let m = da.strip
+  let n = a.strip
+  if m.len in 1 .. 9 and n.len in 1 .. 9 and m.allCharsInSet({'0' .. '9'}) and n.allCharsInSet({'0' .. '9'}) and parseInt(m) == parseInt(n): return $parseInt(m)
+  m & " .. " & n
+
+proc moltScritta*(molt: string): string =
+  ## La molteplicità da scrivere fra parentesi quadre: `4` e `4 .. 4` diventano `4`; `m .. n` resta com'è; "" resta "".
+  let k = molt.find(" .. ")
+  if k < 0: return molt
+  moltCanonica(molt[0 ..< k], molt[k + 4 .. ^1])
+
 proc postoDiRiga*(riga: string): tuple[ok: bool, parte, entita, molt: string] =
   ## una riga `parte : Entità` con in fondo, se c'è, la molteplicità `[m .. n]`. `molt` è
   ## com'è scritta, `m .. n` con gli spazi uguali per tutti ("" se non c'è). Una riga con `VERSION` o con altro non è letta (ok falso).
@@ -98,11 +112,16 @@ proc postoDiRiga*(riga: string): tuple[ok: bool, parte, entita, molt: string] =
     base = riga[0 ..< k]
     let dentro = t[t.find('[') + 1 ..< t.len - 1]
     let z = dentro.find("..")
-    if z < 0: return
-    let m = dentro[0 ..< z].strip
-    let n = dentro[z + 2 .. ^1].strip
-    if m.len == 0 or n.len == 0 or ' ' in m or ' ' in n: return
-    molt = m & " .. " & n
+    if z < 0:
+      # : `[n]` è la forma breve di `[n .. n]`
+      let u = dentro.strip
+      if u.len == 0 or not u.allCharsInSet({'0' .. '9'}): return
+      molt = moltCanonica(u, u)
+    else:
+      let m = dentro[0 ..< z].strip
+      let n = dentro[z + 2 .. ^1].strip
+      if m.len == 0 or n.len == 0 or ' ' in m or ' ' in n: return
+      molt = moltCanonica(m, n)
   let w = base.replace(":", " : ").splitWhitespace()
   if w.len != 3 or w[1] != ":": return
   (true, w[0], w[2], molt)
@@ -143,7 +162,7 @@ proc aggiungiParte*(raw: string, j: JsonNode, entita, parte, tipo: string, error
     of "OFFERS", "USES": dopo = max(dopo, num(c, "riga"))
     else: discard
   for r in righePartiMancanti(raw, j, b): ultimaParte = max(ultimaParte, r)
-  let riga = "    " & parte & " : " & tipo & (if molt.len > 0: " [" & molt & "]" else: "")
+  let riga = "    " & parte & " : " & tipo & (if molt.len > 0: " [" & moltScritta(molt) & "]" else: "")
   if composed > 0:
     result = inserisciDopo(raw, max(composed, ultimaParte), riga)
   else:
@@ -267,7 +286,7 @@ proc cambiaMolteplicita*(raw: string, j: JsonNode, entita, parte, molt: string, 
     let corpo = r.strip(leading = false)
     let fine = r[corpo.len .. ^1]
     let indent = r[0 ..< r.len - r.strip(trailing = false).len]
-    let nuova = indent & q.parte & " : " & q.entita & (if molt.len > 0: " [" & molt & "]" else: "")
+    let nuova = indent & q.parte & " : " & q.entita & (if molt.len > 0: " [" & moltScritta(molt) & "]" else: "")
     if nuova == corpo:
       errore = tx(if molt.len == 0: kMoltNienteDaTogliere else: kMoltInvariata, entita, parte)
       return ""

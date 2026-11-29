@@ -716,6 +716,16 @@ catalogo:
   voce kRinomRisposta,
     "bcdd non ha risposto come previsto: $1",
     "bcdd did not answer as expected: $1"
+  # 008:5:2 Le parti con il nome dell'entità: il messaggio di stato e il riquadro di una fila interrotta
+  voce kRinomParti,
+    "Parti rinominate: $1.",
+    "Parts renamed: $1."
+  voce kRinomFilaInterrotta,
+    "Rinominata l'entità $1 in $2; parti rinominate: $3 di $4. La parte $5 di $6 non è stata rinominata: $7. Le altre parti si rinominano dal Banco con «Rinomina la parte…».",
+    "Entity $1 renamed to $2; parts renamed: $3 of $4. The part $5 of $6 was not renamed: $7. The other parts can be renamed from the Workbench with “Rename the part…”."
+  voce kRinomAnteprimaCambiata,
+    "l'anteprima è cambiata",
+    "the preview has changed"
   voce kGiornalePresente,
     "c'è una rinomina interrotta in $1: non scrivo finché non la ripristini",
     "there is an interrupted rename in $1: I am not writing until you recover it"
@@ -740,6 +750,131 @@ catalogo:
   voce kNonHaUsa,
     "$1 non usa $2",
     "$1 does not use $2"
+
+  # .. : «Nuova decisione», il registro e il file di rinvio
+  voce kRegIdNonValido,
+    "l'ID non è valido: scrivi D- e da 1 a 6 cifre (per esempio D-12)",
+    "the ID is not valid: write D- and 1 to 6 digits (for example D-12)"
+  voce kRegIdUsato,
+    "$1 è già usato (nel registro, o come «RATIFIED BY» in un file delle cartelle aperte): il primo numero libero ora è $2",
+    "$1 is already used (in the register, or as “RATIFIED BY” in a file in the open folders): the first free number is now $2"
+  voce kRegDataNonValida,
+    "la data non è valida: scrivila come AAAA-MM-GG",
+    "the date is not valid: write it as YYYY-MM-DD"
+  voce kRegCampoVuoto,
+    "il campo «$1» è obbligatorio",
+    "the field “$1” is required"
+  voce kRegCampoLungo,
+    "il campo «$1» è troppo lungo: al massimo $2 caratteri",
+    "the field “$1” is too long: at most $2 characters"
+  voce kRegCarattereControllo,
+    "il campo «$1» contiene un carattere non scrivibile nel registro: toglilo",
+    "the field “$1” contains a character that cannot be written in the register: remove it"
+  voce kRegStatoNonValido,
+    "lo stato non è valido: scegli Chiuso, Aperto o In corso",
+    "the status is not valid: choose Closed, Open or In progress"
+  voce kRegCampoChi,
+    "Chi decide",
+    "Who decides"
+  voce kRegCampoCosa,
+    "Cosa approva",
+    "What it approves"
+  voce kRegCampoPerche,
+    "Perché",
+    "Why"
+  voce kRegDirNonEsiste,
+    "la cartella del registro non esiste: $1",
+    "the register folder does not exist: $1"
+  voce kRegU4,
+    "c'è già un WORK_REGISTER.md senza decisioni in $1: aggiungi a mano la prima decisione, scrivi un rinvio al registro, o indica il registro con [Registro delle decisioni]",
+    "there is already a WORK_REGISTER.md without decisions in $1: add the first decision by hand, write a pointer to the register, or name the register with [Decision register]"
+  voce kRegG1Vuoto,
+    "il registro $1 non ha decisioni: aggiungi a mano la prima",
+    "the register $1 has no decisions: add the first one by hand"
+  voce kRegNonValido,
+    "il registro delle decisioni non è valido ($1): correggilo a mano",
+    "the decision register is not valid ($1): correct it by hand"
+  voce kRegCambiato,
+    "il registro è cambiato mentre lo scrivevo: riprova",
+    "the register changed while I was writing it: try again"
+  voce kRegNonScrivo,
+    "non riesco a scrivere il registro $1: $2",
+    "I cannot write the register $1: $2"
+  voce kRegCopiaNo,
+    "non riesco a fare la copia di sicurezza $1: non scrivo il registro",
+    "I cannot make the backup copy $1: I am not writing the register"
+  voce kRegNonLeggo,
+    "non riesco a leggere il registro $1: supera i 4 MB o non è in UTF-8",
+    "I cannot read the register $1: exceeds 4 MB or is not UTF-8"
+  voce kRegRegistrataNonApprovata,
+    "Registrata $1 nel registro $2; l'approvazione non è riuscita: $3. Per riprovare scegli $1 dal menu",
+    "Recorded $1 in the register $2; the approval failed: $3. To try again choose $1 from the menu"
+  voce kRegTornaIndietro,
+    "la decisione $1 resta nel registro",
+    "the decision $1 stays in the register"
+  voce kRegNotaRegistrata,
+    "decisione $1 registrata in $2",
+    "decision $1 recorded in $2"
+  voce kRegRinvioScritto,
+    "Ho scritto il rinvio a $1; la decisione non è stata registrata: $2",
+    "I wrote the pointer to $1; the decision was not recorded: $2"
+  voce kRegAltreCartelle,
+    "altre cartelle aperte non trovano questo registro e continuano a dire «nessun registro», finché non approvi da lì o non indichi il registro con [Registro delle decisioni]",
+    "other open folders do not find this register and keep saying “no register”, until you approve from there or name the register with [Decision register]"
+  voce kRegNotaRinvio,
+    "rinvio a $1 scritto in $2",
+    "pointer to $1 written in $2"
+  voce kRegRinvioNonOfferto,
+    "per questo file non si può indicare un registro in un'altra cartella: il registro c'è già, o c'è un rinvio sbagliato da correggere a mano",
+    "for this file a register in another folder cannot be named: the register is already there, or there is a wrong pointer to correct by hand"
+  voce kRegRinvioNonScelto,
+    "scegli il file del registro: «Il registro è in un'altra cartella…»",
+    "choose the register file: “The register is in another folder…”"
+  voce kRegRinvioNonRisulta,
+    "dopo il rinvio il registro risulta un altro file ($1): non scrivo la decisione",
+    "after the pointer the register is another file ($1): I am not writing the decision"
+  voce kRinvioNonMd,
+    "il file scelto non è un file .md",
+    "the chosen file is not a .md file"
+  voce kRinvioAssente,
+    "il file scelto non c'è",
+    "the chosen file does not exist"
+  voce kRinvioGrande,
+    "il file scelto supera i 4 MB",
+    "the chosen file is over 4 MB"
+  voce kRinvioUtf8,
+    "il file scelto non è in UTF-8",
+    "the chosen file is not UTF-8"
+  voce kRinvioNoDecisioni,
+    "il file scelto non ha decisioni",
+    "the chosen file has no decisions"
+  voce kRinvioARinvio,
+    "il file scelto è a sua volta un rinvio",
+    "the chosen file is itself a pointer"
+  voce kRinvioStesso,
+    "il file scelto è il WORK_REGISTER.md di questa cartella",
+    "the chosen file is the WORK_REGISTER.md of this folder"
+  voce kRinvioPercorso,
+    "il percorso del file scelto non si può scrivere in un rinvio",
+    "the path of the chosen file cannot be written in a pointer"
+  voce kRinvioScegliTitolo,
+    "Scegli il file del registro delle decisioni",
+    "Choose the file of the decision register"
+  voce kRinvioFiltro,
+    "File Markdown (*.md)",
+    "Markdown files (*.md)"
+  voce kRinvioIntestazione,
+    "# WORK_REGISTER — rinvio",
+    "# WORK_REGISTER — pointer"
+  voce kRinvioFrase,
+    "Il registro delle decisioni di questa cartella è $1 (BcddTool/DESIGN_RIFERIMENTI.md §6.7).",
+    "The decision register of this folder is $1 (BcddTool/DESIGN_RIFERIMENTI.md §6.7)."
+  voce kRinvioEtichetta,
+    "[Registro delle decisioni]: $1",
+    "[Decision register]: $1"
+  voce kDRegistraApprova,
+    "una decisione registrata e approvata ($1)",
+    "a decision recorded and approved ($1)"
 
 proc componi(modello: string, a: openArray[string]): string =
   ## 008:4:1 Sostituzione dei segnaposto in un solo passaggio: il testo inserito non si rilegge.

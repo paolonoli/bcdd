@@ -733,8 +733,8 @@ qualified names (section 4.6).
 | G31 | `IntestazioneEntita = "ENTITY" Nome "VERSION" Versione ;` | `ENTITY LuceScale VERSION 0.2` |
 | G32 | `Offerta = "OFFERS" Nome [ "VERSION" Versione ] ;` the name is a CSC | `OFFERS Pressione VERSION 0.1` |
 | G33 | `Uso = "USES" Nome [ "VERSION" Versione ] ;` the name is a CSC | `USES Comando` |
-| G34 | `ParteEntita = Nome ":" Nome [ "VERSION" Versione ] [ Molteplicita ] ;` the first is the name of the part, the second an entity | `pulsante : Pulsante VERSION 0.1`, `telefono : Misuratore [1 .. 4]` |
-| G35 | `Molteplicita = "[" Numero ".." Numero "]" ;` | `[1 .. 4]`, `[2 .. 2]` |
+| G34 | `ParteEntita = Nome ":" Nome [ "VERSION" Versione ] [ Molteplicita ] ;` the first is the name of the part, the second an entity. A declaration with a malformed multiplicity also respects G34 (E19, section 4.9) | `pulsante : Pulsante VERSION 0.1`, `telefono : Misuratore [1 .. 4]`, `pulsante : Pulsante [5]` |
+| G35 | `Molteplicita = "[" Numero [ ".." Numero ] "]" ;` the form `[n]` is equivalent to `[n .. n]` | `[1 .. 4]`, `[2 .. 2]`, `[4]` |
 
 - `VERSION` without a version, or with a version that does not respect L10 (`v1`), makes the declaration
   unrecognised: `OFFERS Comando VERSION v1` is not recognised and is not looked for.
@@ -764,16 +764,21 @@ and at most `n` = 4 copies of the part. Every copy is bound in full by the CSCs 
 multiplicity does not state when a copy is present or leaves, how the copies are distinguished or which comes first, nor where
 they are located. Without a multiplicity a part counts as `[1 .. 1]`.
 
+**The short form.** `[n]` states exactly `n` copies and is equivalent to `[n .. n]` in every respect: closure,
+compositions, report and JSON. `misuratore : Misuratore [4]` and `misuratore : Misuratore [4 .. 4]` produce the same
+report and the same JSON, except for the `testo` fields that copy the line as written. With `n` >= 1 the part is **fixed**; `[0]` is equivalent to `[0 .. 0]` and is E19.
+
 | What | Rule |
 |---|---|
 | Order | only one: first the version (of the named entity), then the multiplicity (of the part). `telefono : Misuratore [1 .. 4] VERSION 0.1` does not respect G34: it is not recognised and is not a part |
-| Correct limits | two integers (L13) with 0 <= `m` <= `n` and `n` >= 1: `m` = 0 makes the part **optional** (section 4.10) |
-| **E19** | the form G35 is present, but a limit has a dot (`[1.5 .. 4]`), or `m` > `n` (`[4 .. 1]`), or `n` = 0 (`[0 .. 0]`). Line of the part, column of `[` |
+| Correct limits | integers (L13). In the form `[m .. n]`: 0 <= `m` <= `n` and `n` >= 1; `m` = 0 makes the part **optional** (section 4.10). In the form `[n]`: `n` >= 1. There is no unbounded limit: `*` is not a limit |
+| The malformed multiplicity | the declaration begins like G34 (`Nome : Nome`, possibly `VERSION` with a valid version), continues with `[` and its last token is `]`, but the stretch from `[` to that last `]` does not respect G35. Examples: `[4 ..]`, `[.. 4]`, `[a]`, `[]`, `[1, 4]`, `[-1 .. 4]` (`-1` is not a Numero, L11), `[*]`, `[1 .. *]`, `[4] [5]` |
+| **E19** | the multiplicity has the form G35 but invalid limits: a limit has a dot (`[1.5 .. 4]`, `[1.5]`), or `m` > `n` (`[4 .. 1]`), or the maximum is 0 (`[0 .. 0]`, `[0]`); or the multiplicity is malformed (previous row). Line of the part, column of `[` |
 | The part with E19 | **remains a part**: it is looked for, it appears under the entity, it counts in the closure (E14, E16, E17) and in section 8 as if the multiplicity were correct. A wrong limit gives a single error, not a cascade of errors. It counts as a **fixed** part (present in every composition), even with `m` = 0 |
-| Not G35 | `[1 .. ]`, `[1, 4]`, `[-1 .. 4]` (`-1` is not a Numero, L11), `[1 .. 4` : the declaration does not respect G34, is not recognised and is not a part (like every declaration that does not respect G34, section 5) |
+| Still not recognised | declarations in which something follows `]` (`telefono : Misuratore [4] VERSION 0.1`, row “Order”); those with a `[` without the final `]` (`[1 .. 4`): the open bracket continues the declaration on the following lines (U5), up to the first line that always opens a declaration; those with `VERSION` without a valid version (`p : X VERSION v1 [4]`); those with a foreign character (L6, for example `[4 … 4]`). They are not parts (section 5) |
 | Closure and section 8 | the line remains **one** part; the match does not change (9.4). The `OFFERS X` of a part does not satisfy its own `USES X` **even with `m` >= 2**: the copies of the same part do not serve one another. Two nodes that serve each other are two parts (`a : Nodo`, `b : Nodo`) |
 | In the report | the citation line is written without the multiplicity, as without the version (9.4) |
-| In the JSON | the `PART` citation has the field `molteplicita`: `{"min": m, "max": n}` with the two limits as numbers, or `null` if the line does not write one. With E19 the field is present all the same, with the limits as written if they are integers; if a limit has a dot the field is `null` |
+| In the JSON | the `PART` citation has the field `molteplicita`: `{"min": m, "max": n}` with the two limits as numbers, or `null` if the line does not write one. The form `[n]` gives `{"min": n, "max": n}`: the field does not distinguish `[4]` from `[4 .. 4]`. With E19 the field is present all the same: with the limits as written if they are integers (`[0]` gives `{"min": 0, "max": 0}`); `null` if a limit has a dot or the multiplicity is malformed |
 
 An entity with parts must be **closed**: every public boundary is kept by a part on the same side (E16), and
 every boundary provided by a part is used by another part or provided by the entity (E17). Closure is checked in every
@@ -1442,7 +1447,7 @@ stand wherever one wishes, like `OFFERS` and `USES`.
 
 **Why no case remains** in which a G34 declaration inside an entity does not become a checked part,
 or an unrecognised line removes the check from a part. A declaration is a part if and only if (1) it is a
-declaration (section 3), (2) it stands in an `ENTITY` block (section 5), (3) it respects G34 and (4) its name does not have E01.
+declaration (section 3), (2) it stands in an `ENTITY` block (section 5), (3) it respects G34, also with E19, and (4) its name does not have E01.
 None of these four conditions depends on whether another declaration is recognised or not, except in the cases
 below, each with a signal outside section 5 or excluded from entities by construction:
 
@@ -1776,7 +1781,7 @@ errors (E01-E40).
 | E16 | in an entity E with at least one part (G34), with or without `COMPOSED OF`, and **all** parts found; with compositions (4.10), in each one that has at least one part present: a public CSC of E (`OFFERS X` or `USES X`) that no part exposes on the same side, with the match rule of section 9.4 | that of the `OFFERS` or `USES` line of E; column of the name | `the public connector X of E (provided) is not assigned to any part` (or `(used)` for `USES`), with `X` written as in the line, followed by ` VERSION w` if present |
 | E17 | under the same condition, a part P provides X, no other part of E uses it and E does not provide it, with the match rule of section 9.4 | that of part P; column of the name P | `the part P provides connector X: no other part of E uses it, nor does E provide it from outside`, with `X` followed by ` VERSION w` if the part states it |
 | E18 | inside an `ENTITY` block, a declaration that begins with `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE` or `TYPE` (section 5) | that of the keyword; column of the keyword | `K cannot appear in an entity: write it in the CSC of one of its connectors`, with `K` the keyword |
-| E19 | a part with the form G35 but wrong bounds: a bound with a decimal point, or `m` > `n`, or `n` = 0 (section 4.9) | that of the part; column of `[` | `the part P has an invalid number of copies: [m .. n]. Write [minimum .. maximum] with two integers: the minimum 0 or more, the maximum at least 1 and not smaller than the minimum`, with `P` the name of the part and `m` and `n` written as in the file |
+| E19 | a part with the form G35 but invalid limits: a bound with a decimal point, or `m` > `n`, or the maximum 0; or a part with a malformed multiplicity (section 4.9) | that of the part; column of `[` | `the part P has an invalid number of copies: T. Write [n] for exactly n copies, or [minimum .. maximum]. The numbers are integers: n and the maximum are at least 1, the minimum is 0 or more and does not exceed the maximum`, with `P` the name of the part and `T` the text of the file from `[` to the last `]` of the declaration, without comments and with every run of spaces, tabs and line ends reduced to one space |
 | E20 | a qualified name `X.y` in a scenario or in an entity formula with `X` that is not among the `OFFERS` and `USES` of the entity; or a qualified name in a scenario of a CSC or in a phase of a formula of a CSC (sections 4.6, 4.12) | that of `X`; column of `X` | in the entity `X.y: E neither provides nor uses connector X; a scenario can cite only the connectors of E`; in the CSC `X.y: in a CSC, names are not written with the connector in front. The order of two connectors is written in a SCENARIO of the entity`. In an entity with several compositions, `X` is checked per composition and the message has the suffix `(in: …)` (sections 4.10 and 9.5) |
 | E21 | a declaration that begins with `VARIANT` in a `CSC` block; in an entity, one that begins with `VARIANT` and does not respect G38; one that begins with `PURPOSE` inside a segment (section 4.10) | that of the keyword; column of the keyword | `VARIANT cannot appear in a CSC: variants are written in an entity`; `VARIANT badly written: VARIANT group = choice is needed`; `PURPOSE cannot appear in a VARIANT segment: write it before the first VARIANT` |
 | E22 | a choice group with a single choice; the same choice written twice; a segment without recognised declarations (section 4.10) | that of the `VARIANT` (for the repeated choice, the second); column of `VARIANT` | `choice group D has a single choice (S): at least two are needed; a part that may be missing is written with [0 .. 1]`; `the choice D = S is already written at line N`; `the VARIANT segment D = S is empty: a choice without lines is written with a part [0 .. 1]` |

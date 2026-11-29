@@ -65,18 +65,39 @@ function matTitolo(o, entitaGenere) {
   var m = o.maturita;
   return T(entitaGenere ? 'mat_tip_ent' : 'mat_tip_csc', matNome(m.livello, entitaGenere), m.A, m.D);
 }
-// il segno in HTML (albero): dopo il nome, nel colore del testo (○ spento); `genere` è true per un'entità
+// le forme del segno: disegnate, non glifi, perché ◔ e ◑ hanno due colori; stesse forme su WebKitGTK e WebView2.
+// ○ vuoto: contorno nel grigio del testo spento; ◔ bozza: contorno e quarto in alto a destra nel giallo di «da approvare»;
+// ◑ in parte: metà destra nel verde di «approvata (contratto)», metà sinistra nel giallo; ● approvato: disco nel verde.
+// I colori sono i token della Scheda (--okb, --ipob, --muted): cambiano col tema.
+function matForme(lv, cx, cy, R) {
+  var G = 'var(--ipob)', V = 'var(--okb)', r = R - 0.7, f = [];
+  var su = cx + ',' + (cy - R), giu = cx + ',' + (cy + R);
+  if (lv === 'vuoto') f.push(sv('circle', {cx: cx, cy: cy, r: r, fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4}));
+  else if (lv === 'bozza') {
+    f.push(sv('path', {d: 'M ' + cx + ',' + cy + ' L ' + su + ' A ' + R + ',' + R + ' 0 0 1 ' + (cx + R) + ',' + cy + ' Z', fill: G, stroke: 'none'}));
+    f.push(sv('circle', {cx: cx, cy: cy, r: r, fill: 'none', stroke: G, 'stroke-width': 1.4}));
+  } else if (lv === 'parte') {
+    f.push(sv('path', {d: 'M ' + su + ' A ' + R + ',' + R + ' 0 0 1 ' + giu + ' Z', fill: V, stroke: 'none'}));
+    f.push(sv('path', {d: 'M ' + su + ' A ' + R + ',' + R + ' 0 0 0 ' + giu + ' Z', fill: G, stroke: 'none'}));
+  } else f.push(sv('circle', {cx: cx, cy: cy, r: R, fill: V, stroke: 'none'}));
+  return f;
+}
+// il segno in HTML (albero, Scheda): dopo il nome; il glifo resta nel testo (per chi copia e per le prove) ma invisibile, il disegno è un <svg>; `genere` è true per un'entità
 function matSegno(o, entitaGenere) {
   var lv = matLivello(o);
   if (!lv) return null;
-  var e = el('span', 'mat mat-' + lv, GLIFI_MAT[lv]);
+  var e = el('span', 'mat mat-h mat-' + lv, GLIFI_MAT[lv]);
+  var g = sv('svg', {width: 11, height: 11, viewBox: '0 0 11 11', 'aria-hidden': 'true'});
+  matForme(lv, 5.5, 5.5, 5).forEach((x) => g.appendChild(x));
+  e.appendChild(g);
   e.setAttribute('data-liv', lv);
   e.title = matTitolo(o, entitaGenere);
   return e;
 }
 // il testo di una etichetta del Banco con il segno in coda (serve a misurarla e accorciarla insieme: il segno è sempre «spazio + un carattere»)
 function conSegno(testo, o) { var lv = matLivello(o); return lv ? testo + ' ' + GLIFI_MAT[lv] : testo; }
-// l'elemento <text> di un'etichetta del Banco; se `o` ha il segno, `testo` finisce con «spazio + glifo» e il glifo va in un tspan (colore e passaggio del mouse suoi)
+// l'elemento <text> di un'etichetta del Banco; se `o` ha il segno, `testo` finisce con «spazio + glifo»: il glifo va in un tspan trasparente
+// (tiene il posto e il passaggio del mouse) e il disegno lo mette `disegnaSegniSvg` quando il riquadro è disposto
 function svtSegno(attrs, testo, o, entitaGenere) {
   var lv = matLivello(o);
   var t = svt(attrs, lv ? testo.slice(0, -1) : testo);
@@ -89,6 +110,20 @@ function svtSegno(attrs, testo, o, entitaGenere) {
     t.appendChild(ts);
   }
   return t;
+}
+// sul Banco: per ogni segno (tspan trasparente) il disegno sopra il suo glifo; va chiamata con l'<svg> già nel documento
+function disegnaSegniSvg(svg) {
+  Array.prototype.forEach.call(svg.querySelectorAll('tspan.mat'), (ts) => {
+    var ex;
+    try { ex = ts.getExtentOfChar(0); } catch (err) { return; }
+    var fs = parseFloat(getComputedStyle(ts).fontSize) || 11;
+    var R = Math.max(3.5, Math.round(fs * 0.4 * 2) / 2);
+    var g = sv('g', {'class': 'mat-f', 'data-liv': ts.getAttribute('data-liv'), 'pointer-events': 'none'});
+    matForme(ts.getAttribute('data-liv'), ex.x + ex.width / 2, ex.y + ex.height * 0.56, R).forEach((x) => g.appendChild(x));
+    var t = ts.parentNode;
+    t.parentNode.insertBefore(g, t.nextSibling);
+    ts.__forme = g;
+  });
 }
 // il riepilogo in cima alla Scheda: righe di testo, o [] se il blocco non ha l'indicatore
 function matRiepilogo(o, entitaGenere) {
@@ -1078,9 +1113,9 @@ function moltDaCampi(da, a) {
   var m = parseInt(da, 10), n = parseInt(a, 10);
   if (n < 1) return {molt: '', errore: T('copie_massimo_zero')};
   if (n < m) return {molt: '', errore: T('copie_massimo_minore')};
-  return {molt: m + ' .. ' + n, errore: ''};
+  return {molt: m === n ? String(m) : m + ' .. ' + n, errore: ''};   // minimo e massimo uguali = forma breve, `[n]`
 }
-// i due campi «copie: da … a …», con i valori di partenza di `molt` (`m .. n` o '')
+// i due campi «copie: da … a …», con i valori di partenza di `molt` (`m .. n`, `n` o '')
 function campiCopie(m, molt) {
   var q = molt.split(' .. ');
   var l = el('label', null, T('f_copie'));
@@ -1090,6 +1125,7 @@ function campiCopie(m, molt) {
   da.type = a.type = 'text';
   da.size = a.size = 4;
   if (q.length === 2) { da.value = q[0]; a.value = q[1]; }
+  else if (/^[0-9]+$/.test(molt)) { da.value = molt; a.value = molt; }   // `4` vuol dire `4 .. 4`
   l.appendChild(da);
   l.appendChild(document.createTextNode(' ' + T('f_copie_a') + ' '));
   l.appendChild(a);
@@ -1756,6 +1792,7 @@ function ridisegnaTela() {
     var m = !e ? tracciaCartella(svg, w, H) : (vista === 'dentro' ? tracciaDentro(svg, w, H, e) : tracciaFuori(svg, w, H, e));
     svg.setAttribute('width', Math.max(w, m.w));
     svg.setAttribute('height', Math.max(H, m.h));
+    disegnaSegniSvg(svg);
     return m;
   }
   var m = una(W);
@@ -1798,7 +1835,17 @@ function ridisegnaScheda() {
   svuota(mr);
   var mrig = oggetto && !esBlocco(oggetto) ? matRiepilogo(oggetto, sel.tipo === 'entita') : [];
   mr.hidden = mrig.length === 0;
-  mrig.forEach((t, i) => mr.appendChild(el('div', i === 0 ? 'mat-r1' : 'mat-r', t)));
+  mrig.forEach((t, i) => {
+    var d = el('div', i === 0 ? 'mat-r1' : 'mat-r');
+    var k = i === 0 ? t.indexOf(GLIFI_MAT[matLivello(oggetto)]) : -1;
+    if (k < 0) d.textContent = t;
+    else {                                            // la prima riga: il glifo diventa il segno disegnato
+      d.appendChild(document.createTextNode(t.slice(0, k)));
+      d.appendChild(matSegno(oggetto, sel.tipo === 'entita'));
+      d.appendChild(document.createTextNode(t.slice(k + 1)));
+    }
+    mr.appendChild(d);
+  });
   if (!mr.hidden) mr.title = matTitolo(oggetto, sel.tipo === 'entita');
   var vn = $('scheda-vers');
   vn.hidden = !(oggetto && oggetto.scheda.versione_nuova);
@@ -2369,6 +2416,7 @@ function ridisegnaTutto() {
   if (moduloAperto && !e && moduloAperto !== 'nuova') chiudiModulo();
   ridisegnaTela();
   ridisegnaScheda();
+  ridisegnaDecisione();
   ridisegnaStato(ultimoEsito);
   aggiornaLingua();
   spegniScritture();
@@ -2396,6 +2444,7 @@ function bcddDisegna(testo, ora, esito, seleziona) {
     ripunta = null;
   }
   ultimoEsito = esito ? JSON.parse(esito) : null;
+  esitoDecisione(ultimoEsito);
   if (ultimoEsito && ultimoEsito.completa) esitoCompleta(ultimoEsito.completa);
   scegliRigheNuove();
   if (ultimoEsito && ultimoEsito.rinomina) applicaRinomina(ultimoEsito.rinomina);
@@ -2854,9 +2903,92 @@ function voceTesto(x) {
   return T('ap_voce_' + x.genere, x.nome);
 }
 function numeroValido() { return appr !== null && DECISIONE.test(appr.numero.trim()); }
-function campoNumero(box, aggiorna) {
-  var l = el('label', null, T('ap_numero'));
+// : il registro del file, il menu delle decisioni, «Nuova decisione» e il campo del numero.
+// `ctx` = {cosa: () => il testo iniziale di «Cosa approva», pronto: () => ci sono le scelte per approvare, base: () => l'azione di approvazione senza `decisione` e `nuova`}.
+// Ritorna la funzione che riaccende o spegne «Nuova decisione» (la chiama `aggiorna` del modulo).
+function regInfo(fx) {
+  // il registro come lo vede il modulo: {reg: il suo oggetto nel modello o null, motivo: perché il menu è spento, riga: la riga «registro: …»}
+  var sc = fx ? fx.scrive : null;
+  var r = {reg: null, motivo: '', riga: ''};
+  if (!fx) return r;
+  if (fx.chiaveReg && M.registri && M.registri[fx.chiaveReg]) {
+    r.reg = M.registri[fx.chiaveReg];
+    r.riga = fx.rinvio ? T('ap_registro_rinvio', fx.reg, fx.rinvio) : T('ap_registro', fx.reg);
+    return r;
+  }
+  if (fx.regErrore) r.motivo = T('ap_menu_spento') + ' (' + rifMotivo(fx.regErrore) + ')';
+  else if (sc && sc.stato === 'rifiuto') r.motivo = T('ap_menu_spento') + ' (' + motivoScrive(sc) + ')';
+  else r.motivo = T('ap_menu_spento');
+  return r;
+}
+function motivoScrive(sc) {
+  var m = sc.motivo;
+  if (!m) return '';
+  if (m.cod === 'rf') return rifMotivo(m.err);
+  return T('ap_motivo_' + m.cod, m.a);
+}
+function campoNumero(box, aggiorna, ctx) {
+  var o = oggettoSel();
+  var fx = o && M && M.ext ? M.ext[o.file] : null;
+  var ri = regInfo(fx);
+  var sc = fx ? fx.scrive : null;
+  // il registro (G4, V7) e il menu (M1-M9)
+  var riga = el('div', 'muto piccolo', ri.reg ? ri.riga : '');
+  riga.id = 'a-reg';
+  box.appendChild(riga);
+  var menu = el('div', 'ap-menu-box');
+  var ml = el('label', null, T('ap_menu'));
+  var cerca = el('input');
+  cerca.id = 'a-menu-cerca';
+  cerca.type = 'text';
+  cerca.maxLength = 64;
+  cerca.placeholder = T('ap_menu_cerca');
+  cerca.setAttribute('autocomplete', 'off');
+  cerca.setAttribute('spellcheck', 'false');
+  var lista = el('div', 'ap-menu');
+  lista.id = 'a-menu';
+  var nota = el('div', 'muto piccolo');
+  nota.id = 'a-menu-nota';
+  ml.appendChild(cerca);
+  menu.appendChild(ml);
+  menu.appendChild(lista);
+  menu.appendChild(nota);
+  var voci = ri.reg ? ri.reg.menu : [];
+  var bottoni = [];
   var i = el('input');
+  var mostra = () => {};
+  voci.forEach((v) => {
+    var testo = v.num + ' — ' + v.titolo + (v.stato ? ' (' + v.stato + ')' : '') + (v.volte > 1 ? ' ' + T('ap_menu_volte', v.volte) : '');
+    var b = el('button', 'btn neutro ap-voce-menu', testo);
+    b.type = 'button';
+    b.id = 'a-voce-' + v.n;
+    b.setAttribute('data-id', 'a-voce-' + v.n);
+    b.title = v.riga;
+    b.addEventListener('click', () => { appr.numero = v.num; i.value = v.num; mostra(); aggiorna(); });
+    lista.appendChild(b);
+    bottoni.push([b, (v.num + ' ' + v.titolo).toLowerCase()]);
+  });
+  var filtra = () => {
+    var q = cerca.value.trim().toLowerCase();
+    var n = 0;
+    bottoni.forEach((x) => { var si = q === '' || x[1].indexOf(q) >= 0; x[0].hidden = !si; if (si) n++; });
+    nota.textContent = !ri.reg ? ri.motivo : (voci.length === 0 ? T('ap_menu_vuoto') : (n === 0 ? T('ap_menu_nessuna') : ''));
+  };
+  cerca.addEventListener('input', filtra);
+  cerca.disabled = !ri.reg || voci.length === 0;
+  lista.hidden = !ri.reg || voci.length === 0;
+  filtra();
+  box.appendChild(menu);
+  // «Nuova decisione»
+  var nuova = pulsante('a-nuova', T('ap_nuova'), 'neutro', () => apriDecisione(o, fx, ctx));
+  var rinfrescaNuova = () => {
+    var puo = sc && (sc.stato !== 'rifiuto' || sc.offriRinvio) && (!ctx.pronto || ctx.pronto());
+    nuova.disabled = !puo;
+    nuova.title = puo ? T('ap_nuova_aiuto') : (sc && sc.stato === 'rifiuto' && !sc.offriRinvio ? motivoScrive(sc) : T('ap_nuova_scelte'));
+  };
+  box.appendChild(nuova);
+  // il campo del numero
+  var l = el('label', null, T('ap_numero'));
   i.id = 'a-num';
   i.type = 'text';
   i.maxLength = 8;
@@ -2864,31 +2996,241 @@ function campoNumero(box, aggiorna) {
   var err = el('div', 'campo-err');
   err.id = 'a-num-err';
   // il primo D-nnn libero del registro di questo file, accanto al campo, senza scriverlo nel campo;
-  // se il numero scritto è già nel registro se ne mostra la riga, come informazione
-  var o = oggettoSel();
-  var fx = o && M && M.ext ? M.ext[o.file] : null;
+  // se il numero scritto è già nel registro se ne mostra la riga, come informazione; se non c'è lo si dice (P4), senza bloccare
   var libero = el('div', 'muto piccolo');
   libero.id = 'a-num-libero';
   libero.textContent = fx ? T('ap_libero', 'D-' + fx.libero) : '';
-  var nota = el('div', 'muto piccolo');
-  nota.id = 'a-num-reg';
-  var mostra = () => {
+  var notaReg = el('div', 'muto piccolo');
+  notaReg.id = 'a-num-reg';
+  mostra = () => {
     err.textContent = appr.numero.trim() !== '' && !numeroValido() ? T('ap_numero_err') : '';
-    var riga = '';
-    if (fx && fx.chiaveReg && numeroValido() && M.registri && M.registri[fx.chiaveReg]) {
-      var rr = M.registri[fx.chiaveReg].righe[String(parseInt(appr.numero.trim().substring(2), 10))];
-      if (rr !== undefined) riga = T('ap_gia_nel_registro', appr.numero.trim(), rr);
+    var r = '';
+    if (fx && ri.reg && numeroValido()) {
+      var n = String(parseInt(appr.numero.trim().substring(2), 10));
+      var rr = ri.reg.righe[n];
+      if (rr !== undefined) r = T('ap_gia_nel_registro', appr.numero.trim(), rr);
+      else r = T('ap_non_nel_registro', appr.numero.trim());
     }
-    nota.textContent = riga;
+    notaReg.textContent = r;
   };
   i.addEventListener('input', () => { appr.numero = i.value; mostra(); aggiorna(); });
   l.appendChild(i);
   l.appendChild(libero);
-  l.appendChild(nota);
+  l.appendChild(notaReg);
   l.appendChild(err);
   box.appendChild(l);
   mostra();
+  rinfrescaNuova();
+  return rinfrescaNuova;
 }
+
+// ---- la finestra «Nuova decisione» (§6.6.3): modale, sei campi; «Registra e approva» scrive la riga nel registro e poi approva con quel numero
+var nd = null;     // {chiave, file, nome, ctx, campi: {id, data, chi, cosa, perche, stato}, modo: 'crea' | 'rinvio'}
+function oggiLocale() {
+  var d = new Date();
+  var z = (n) => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+function dataValida(s) {
+  var m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(s);
+  if (!m) return false;
+  var a = parseInt(m[1], 10), me = parseInt(m[2], 10), g = parseInt(m[3], 10);
+  if (a < 1 || me < 1 || me > 12 || g < 1) return false;
+  var bis = (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
+  return g <= [31, bis ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][me - 1];
+}
+// W2: a capo e tabulatori diventano spazi, altri caratteri di controllo rifiutati (null), spazi ai bordi tolti
+function senzaFineRiga(s) {
+  var t = s.replace(/\r\n|\r|\n|\t/g, ' ');
+  if (/[\u0000-\u001f\u007f]/.test(t)) return null;
+  return t.replace(/^ +| +$/g, '');
+}
+function apriDecisione(o, fx, ctx) {
+  window.webkit.messageHandlers.nimBridge.postMessage({azione: 'rinvio_azzera'});     // nessun ridisegno in risposta: non si passa da invia()
+  nd = {chiave: chiaveSel(), 'file': o.file, ctx: ctx, modo: 'crea', attesa: false, errore: '', idToccato: false, base: ctx.base(),
+    campi: {id: 'D-' + fx.libero, data: oggiLocale(), chi: M.chi || '', cosa: ctx.cosa(), perche: '', stato: 'chiuso'}};
+  ridisegnaDecisione();
+  var f = $('nd-chi');
+  if (f && nd.campi.chi === '') f.focus();
+}
+function chiudiDecisione() { nd = null; ridisegnaDecisione(); }
+// l'esito dell'azione lanciata da «Registra e approva» (W5, W11): riuscita o con la riga già nel registro, la finestra si chiude; altrimenti resta aperta
+function esitoDecisione(esito) {
+  if (!nd || !nd.attesa) return;
+  nd.attesa = false;
+  if (esito && (esito.ok || esito.registrata)) { nd = null; appr = null; return; }
+  nd.errore = esito ? esito.testo : '';
+  var o = oggettoSel();
+  var fx = o && M && M.ext ? M.ext[o.file] : null;
+  // un ID preso nel frattempo (da un'altra sessione): il campo riceve il nuovo primo libero, gli altri restano intatti
+  var rsx = M.rinvioScelto || {};
+  var inRinv = nd.modo === 'rinvio' && rsx.percorso && rsx.file === nd.file && !rsx.errore;
+  var usatiX = inRinv ? (rsx.usati || []) : (fx ? (fx.usati || []) : []);
+  var liberoX = inRinv ? rsx.libero : (fx ? fx.libero : 0);
+  if (liberoX && DECISIONE.test(nd.campi.id.trim()) && usatiX.indexOf(parseInt(nd.campi.id.trim().substring(2), 10)) >= 0) nd.campi.id = 'D-' + liberoX;
+}
+function ndErrore(fx, c) {
+  // i controlli della finestra (un aiuto: quelli che contano si rifanno sul registro riletto, W5): per campo il motivo, o ''
+  var e = {};
+  var sc = fx.scrive;
+  var rs = M.rinvioScelto || {};
+  var inRinvio = nd.modo === 'rinvio' && rs.percorso && rs.file === nd.file && !rs.errore;
+  var usati = inRinvio ? (rs.usati || []) : (fx.usati || []);       // col registro scelto (V13) i numeri sono quelli di quel registro
+  if (!DECISIONE.test(c.id.trim())) e.id = T('nd_err_id');
+  else {
+    var n = parseInt(c.id.trim().substring(2), 10);
+    if (usati.indexOf(n) >= 0) {
+      var ri = regInfo(fx);
+      var rr = !inRinvio && ri.reg ? ri.reg.righe[String(n)] : undefined;
+      e.id = rr !== undefined ? T('nd_err_id_riga', c.id.trim(), rr) : T('nd_err_id_usato', c.id.trim());
+    }
+  }
+  if (!dataValida(c.data.trim())) e.data = T('nd_err_data');
+  var campo = (k, max, nome) => {
+    var t = senzaFineRiga(c[k]);
+    if (t === null) e[k] = T('nd_err_controllo', nome);
+    else if (t.length === 0) e[k] = T('nd_err_vuoto', nome);
+    else if (Array.from(t).length > max) e[k] = T('nd_err_lungo', nome, max);
+  };
+  campo('chi', 60, T('nd_chi'));
+  campo('cosa', 2000, T('nd_cosa'));
+  campo('perche', 1000, T('nd_perche'));
+  return e;
+}
+function ridisegnaDecisione() {
+  var vela = $('decisione-vela');
+  svuota(vela);
+  if (!nd || chiaveSel() !== nd.chiave) { nd = null; vela.hidden = true; return; }
+  var o = oggettoSel();
+  var fx = o && M && M.ext ? M.ext[o.file] : null;
+  if (!fx) { nd = null; vela.hidden = true; return; }
+  vela.hidden = false;
+  var sc = fx.scrive;
+  // scelto il file del registro (V13) l'ID, se la persona non l'ha toccato, passa al primo libero di quel registro
+  var rs1 = M.rinvioScelto || {};
+  if (nd.modo === 'rinvio' && rs1.percorso && rs1.file === nd.file && !rs1.errore && rs1.libero && !nd.idToccato) nd.campi.id = 'D-' + rs1.libero;
+  var box = el('div', 'dec-box modulo');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.appendChild(el('div', 'titolo', T('nd_titolo')));
+  var ok = null;
+  var ver = () => {
+    var e = ndErrore(fx, nd.campi);
+    ['id', 'data', 'chi', 'cosa', 'perche'].forEach((k) => { var x = $('nd-err-' + k); if (x) x.textContent = e[k] || ''; });
+    var motivo = '';
+    var rs = M.rinvioScelto || {};
+    if (nd.modo === 'crea') {
+      if (sc.stato === 'rifiuto') motivo = motivoScrive(sc);
+    } else {
+      if (!rs.percorso || rs.file !== nd.file) motivo = T('nd_rin_nessuno');
+      else if (rs.errore) motivo = T('nd_rin_' + rs.errore);
+    }
+    var m = $('nd-motivo');
+    if (m) m.textContent = motivo;
+    var buono = motivo === '' && Object.keys(e).length === 0;
+    if (ok) ok.disabled = !buono || nd.attesa;
+  };
+  var campoTesto = (k, etic, multi) => {
+    var l = el('label', null, etic);
+    var f = el(multi ? 'textarea' : 'input');
+    f.id = 'nd-' + k;
+    if (!multi) f.type = 'text';
+    else f.rows = 2;
+    f.value = nd.campi[k];
+    f.setAttribute('spellcheck', 'false');
+    f.setAttribute('autocomplete', 'off');
+    f.addEventListener('input', () => { nd.campi[k] = f.value; if (k === 'id') nd.idToccato = true; ver(); });
+    var er = el('div', 'campo-err');
+    er.id = 'nd-err-' + k;
+    l.appendChild(f);
+    l.appendChild(er);
+    box.appendChild(l);
+  };
+  campoTesto('id', T('nd_id'), false);
+  campoTesto('data', T('nd_data'), false);
+  campoTesto('chi', T('nd_chi'), false);
+  campoTesto('cosa', T('nd_cosa'), true);
+  campoTesto('perche', T('nd_perche'), true);
+  var ls = el('label', null, T('nd_stato'));
+  var st = el('select');
+  st.id = 'nd-stato';
+  [['chiuso', 'nd_s_chiuso'], ['aperto', 'nd_s_aperto'], ['incorso', 'nd_s_incorso']].forEach((x) => {
+    var op = el('option', null, T(x[1]));
+    op.value = x[0];
+    st.appendChild(op);
+  });
+  st.value = nd.campi.stato;
+  st.addEventListener('change', () => { nd.campi.stato = st.value; ver(); });
+  ls.appendChild(st);
+  box.appendChild(ls);
+  // dove va la decisione (V7, U5) e, senza registro, la scelta del rinvio (V12-V18)
+  var dove = el('div', 'muto piccolo');
+  dove.id = 'nd-dove';
+  if (nd.modo === 'rinvio') {
+    var rs0 = M.rinvioScelto || {};
+    dove.textContent = rs0.percorso && rs0.file === nd.file && !rs0.errore ? T('nd_dove_nuovo_rinvio', rs0.mostra) : '';
+  } else if (sc.stato === 'ok') {
+    dove.textContent = fx.rinvio ? T('nd_dove_rinvio', fx.reg, fx.rinvio) : T('nd_dove', fx.reg);
+  } else if (sc.stato === 'crea') {
+    dove.textContent = T('nd_crea_registro', sc.mostra);
+  }
+  box.appendChild(dove);
+  if (sc.offriRinvio) {
+    var sce = el('div', 'nd-scelte');
+    [['crea', sc.esiste ? 'nd_aggiungi_testo' : 'nd_modo_crea'], ['rinvio', 'nd_altra']].forEach((x) => {
+      var lb = el('label', 'nd-modo');
+      var r = el('input');
+      r.type = 'radio';
+      r.name = 'nd-modo';
+      r.id = 'nd-modo-' + x[0];
+      r.checked = nd.modo === x[0];
+      r.addEventListener('change', () => { if (r.checked) { nd.modo = x[0]; ridisegnaDecisione(); } });
+      lb.appendChild(r);
+      lb.appendChild(el('span', null, x[0] === 'crea' ? (sc.stato === 'crea' ? T('nd_crea_registro', sc.mostra) : T('nd_u4_scelta')) : T('nd_altra')));
+      sce.appendChild(lb);
+    });
+    box.appendChild(sce);
+    if (nd.modo === 'rinvio') {
+      var rs = M.rinvioScelto || {};
+      var scelto = rs.percorso && rs.file === nd.file;
+      var sceltoRiga = el('div', 'nd-scelto');
+      var testoSc = el('div', 'mono piccolo', scelto ? T('nd_scelto', rs.percorso) : T('nd_nessun_file'));
+      testoSc.id = 'nd-scelto';
+      sceltoRiga.appendChild(testoSc);
+      var sceltoBtn = pulsante('nd-scegli', scelto ? T('nd_cambia') : T('nd_scegli'), 'neutro', () => invia({azione: 'rinvio_scegli', 'file': nd.file}));
+      sceltoRiga.appendChild(sceltoBtn);
+      box.appendChild(sceltoRiga);
+      if (scelto && !rs.errore && sc.esiste) box.appendChild(el('div', 'muto piccolo', T('nd_aggiungo')));
+    }
+  }
+  var motivoEl = el('div', 'campo-err');
+  motivoEl.id = 'nd-motivo';
+  box.appendChild(motivoEl);
+  var esitoEl = el('div', 'campo-err', nd.errore);
+  esitoEl.id = 'nd-esito';
+  box.appendChild(esitoEl);
+  var rg = el('div', 'riga-btn');
+  ok = pulsante('nd-ok', T('nd_ok'), 'primario', () => {
+    var c = nd.campi;
+    var nuova = {id: c.id.trim(), data: c.data.trim(), chi: c.chi, cosa: c.cosa, perche: c.perche, stato: c.stato,
+      rinvio: nd.modo === 'rinvio' ? '1' : '', atteso: sc.dove || ''};
+    // la finestra resta aperta finché non arriva l'esito: con un rifiuto (un registro cambiato, un ID preso) i campi restano com'erano (W5)
+    nd.attesa = true;
+    nd.errore = '';
+    ok.disabled = true;
+    var azione = {};
+    for (var kk in nd.base) azione[kk] = nd.base[kk];
+    azione.decisione = nuova.id;
+    azione.nuova = nuova;
+    invia(azione);
+  });
+  rg.appendChild(ok);
+  rg.appendChild(pulsante('nd-annulla', T('annulla'), '', () => chiudiDecisione()));
+  box.appendChild(rg);
+  vela.appendChild(box);
+  ver();
+}
+$('decisione-vela').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') chiudiDecisione(); });
 function elencoVoci(box, voci, cls) {
   var l = el('div', 'ap-elenco' + (cls ? ' ' + cls : ''));
   voci.forEach((x) => l.appendChild(el('div', null, '● ' + voceTesto(x))));
@@ -2946,7 +3288,9 @@ function ridisegnaApprova() {
     return;
   }
   var ok;
+  var rn = null;
   var aggiorna = () => {
+    if (rn) rn();
     if (!ok) return;
     var n = 0;
     for (var kk in appr.scelte) if (appr.scelte[kk]) n++;
@@ -2968,7 +3312,17 @@ function ridisegnaApprova() {
     });
     box.appendChild(lista);
   }
-  campoNumero(box, aggiorna);
+  var scelteIds = () => {
+    var ids = [];
+    if (modo === 'elenco') da.forEach((x) => { if (appr.scelte[x.id]) ids.push(x.id); });
+    else ids = appr.ids;
+    return ids;
+  };
+  rn = campoNumero(box, aggiorna, {
+    cosa: () => o.file + ', ' + o.nome + ': ' + (modo === 'intero' ? T('nd_cosa_intero') : scelteIds().join(', ')),
+    pronto: () => modo === 'intero' || scelteIds().length > 0,
+    base: () => (modo === 'intero' ? {azione: 'approva_intero', tipo: sel.tipo, nome: sel.nome} :
+      {azione: 'approva_righe', tipo: sel.tipo, nome: sel.nome, righe: scelteIds()})});
   var testoOk = modo === 'elenco' ? T('ap_approva_scelte') : T('b_approva');
   ok = pulsante('a-ok', testoOk, 'primario', () => {
     var ids = [];
@@ -3247,6 +3601,8 @@ function rifMotivo(v) {
     case 'RF-8': return T('rf8', 'D-' + v.num);
     case 'RF-9': return T('rf9', a);
     case 'RF-10': return T('rf10', a, b);
+    case 'RF-11': return T('rf11', T('rf11_' + a), b);
+    case 'RF-12': return T('rf12', a, b);
   }
   return v.cod;
 }
@@ -3257,7 +3613,7 @@ function rifVoceEsterna(tip, v, fissa, oggetto, chiave) {
     box.appendChild(el('div', 'rif-testa rif-rotto', T('rife_rotto', v.cod)));
     box.appendChild(el('div', 'rif-testo', rifMotivo(v)));
   } else if (v.t === 'dec') {
-    box.appendChild(el('div', 'rif-testa', T('rife_dec_testa', 'D-' + v.num, v.reg)));
+    box.appendChild(el('div', 'rif-testa', T('rife_dec_testa', 'D-' + v.num, v.reg) + (v.rinvio ? ' ' + T('rife_dec_rinvio', v.rinvio) : '')));
     var cd = el('div', 'rif-testo');
     rifResa(cd, v.testo);
     box.appendChild(cd);
@@ -3699,8 +4055,12 @@ function ridisegnaApprovaBlocco(o, box, chiave) {
   voci.forEach((t) => l.appendChild(el('div', null, '● ' + t)));
   box.appendChild(l);
   var ok;
-  var aggiorna = () => { if (ok) ok.disabled = !numeroValido(); };
-  campoNumero(box, aggiorna);
+  var rn = null;
+  var aggiorna = () => { if (rn) rn(); if (ok) ok.disabled = !numeroValido(); };
+  rn = campoNumero(box, aggiorna, {
+    cosa: () => o.file + ', ' + (profilo ? o.nome : (o.nome_proprio || o.nome)) + ': ' + T(profilo ? 'nd_cosa_profilo' : 'nd_cosa_forme'),
+    pronto: null,
+    base: () => ({azione: 'approva_blocco', 'file': o.file, csc: o.csc_arg, modo: profilo ? 'profilo' : 'forme'})});
   ok = pulsante('a-ok', T(profilo ? 'b_approva_profilo' : 'b_approva_forme'), 'primario', () => {
     var numero = appr.numero.trim();
     ok.disabled = true;
@@ -3781,7 +4141,7 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && cartel
 
 // ---- : «Rinomina…». La pagina chiede a `bcdd rename` l'anteprima (--dry-run) e poi la scrittura (--expect con
 // l'impronta dell'anteprima e i testi scelti); nessuna regola di rinomina è calcolata qui, salvo i controlli d'aiuto N1-N3 sul campo. Testo solo con textContent.
-var rinom = null;           // la rinomina aperta: {sp, m, campo, pann, fase, p, scelte}
+var rinom = null;           // la rinomina aperta: {sp, m, campo, pann, fase, p, scelte, parti}
 var rinominaDopo = null;    // la rinomina da aprire quando la Ricarica (fatta perdendo la modifica, E1) ha ridisegnato
 var NOME_WINDOWS = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 var ID_RIN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -3974,13 +4334,48 @@ function mostraRinomina(q, p) {
     });
     pn.appendChild(lt);
   }
+  // (P8-P11): le parti che hanno il nome dell'entità; tutte scelte all'apertura, una senza casella se bcdd ha rifiutato la sua anteprima
+  q.parti = {};
+  var candidate = p.parti || [];
+  var aggSintesi = () => {
+    var n = Object.keys(q.parti).filter((k) => q.parti[k]).length;
+    sx.textContent = sint + (n === 0 ? '' : ' ' + (n === 1 ? T('rinom_parti_una') : T('rinom_parti_n', n)));
+  };
+  if (candidate.length > 0) {
+    pn.appendChild(el('div', 'rin-nei-testi', T('rinom_parti_titolo'))).id = 'rin-parti-titolo';
+    var lp = el('div', 'ap-elenco');
+    lp.id = 'rin-parti';
+    candidate.forEach((x) => {
+      var desc = x.parte + ' → ' + x.nuova + ' (' + x.entita + '), ' + T('rinom_parti_dove', rinFile(x.cartella, x.file), x.riga);
+      if (!x.ok) {
+        var bp = rinTitolo(el('div', 'ap-voce rin-bloccato', '[=] ' + desc + ': ' + senzaPrefisso(x.errore)), x.cartella);
+        bp.id = 'rin-pb-' + x.entita;
+        lp.appendChild(bp);
+        return;
+      }
+      var lab2 = rinTitolo(el('label', 'ap-voce'), x.cartella);
+      var cp = el('input');
+      cp.type = 'checkbox';
+      cp.id = 'rin-p-' + x.entita;
+      cp.checked = true;
+      q.parti[x.entita] = true;
+      cp.addEventListener('change', () => { q.parti[x.entita] = cp.checked; aggSintesi(); });
+      lab2.appendChild(cp);
+      lab2.appendChild(el('span', null, desc));
+      lp.appendChild(lab2);
+    });
+    pn.appendChild(lp);
+    aggSintesi();
+  }
   pn.appendChild(el('div', 'muto piccolo', T('rinom_cartelle', r.vecchio))).id = 'rin-cartelle';
   if (r.controllo && r.controllo.invariato) pn.appendChild(el('div', 'muto piccolo', T('rinom_controllo', r.controllo.file))).id = 'rin-controllo';
   var ok = pulsante('rin-ok', T('rinom_b_rinomina'), 'primario rin-ok', () => {
     var testi = [];
     r.testi.forEach((t) => { if (!t.bloccato && q.scelte[t.n]) testi.push(t.n); });
     ok.disabled = true;
-    invia({azione: 'rinomina_scrivi', kind: sp.kind, vecchio: sp.vecchio, nuovo: p.nuovo, blocco: sp.blocco || '', dove: sp.dove || '', impronta: r.impronta, testi: testi});
+    var msg = {azione: 'rinomina_scrivi', kind: sp.kind, vecchio: sp.vecchio, nuovo: p.nuovo, blocco: sp.blocco || '', dove: sp.dove || '', impronta: r.impronta, testi: testi};
+    if (sp.kind === 'entity') msg.parti = candidate.filter((x) => x.ok && q.parti[x.entita]).map((x) => x.entita);
+    invia(msg);
   });
   q.riga.insertBefore(ok, q.riga.firstChild);
   q.fase = 'anteprima';
@@ -4018,10 +4413,10 @@ function mostraGiornale() {
   rg.appendChild(b);
   a.appendChild(rg);
 }
-var LETTURA = ['f-annulla', 'b-apri', 'b-altro', 'rin-ricarica', 'f-ripristina'];
+var LETTURA = ['nd-annulla', 'nd-scegli', 'f-annulla', 'b-apri', 'b-altro', 'rin-ricarica', 'f-ripristina'];
 function spegniScritture() {
   if (!giornalePresente()) return;
-  ['azioni', 'scheda-azioni', 'modulo', 'scheda-modulo', 'scheda-approva', 'scheda-completa'].forEach((id) => {
+  ['azioni', 'scheda-azioni', 'modulo', 'scheda-modulo', 'scheda-approva', 'scheda-completa', 'decisione-vela'].forEach((id) => {
     var c = $(id);
     if (!c) return;
     c.querySelectorAll('button, input, select, textarea').forEach((b) => {
@@ -4034,7 +4429,7 @@ function spegniScritture() {
 // rete di sicurezza: un clic su un bottone che scrive, con il giornale presente, non parte (il programma rifiuterebbe comunque)
 document.addEventListener('click', (ev) => {
   var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
-  if (!b || !giornalePresente() || LETTURA.indexOf(b.id) >= 0 || !b.closest('#azioni, #scheda-azioni, #modulo, #scheda-modulo, #scheda-approva, #scheda-completa')) return;
+  if (!b || !giornalePresente() || LETTURA.indexOf(b.id) >= 0 || !b.closest('#azioni, #scheda-azioni, #modulo, #scheda-modulo, #scheda-approva, #scheda-completa, #decisione-vela')) return;
   ev.preventDefault();
   ev.stopImmediatePropagation();
 }, true);

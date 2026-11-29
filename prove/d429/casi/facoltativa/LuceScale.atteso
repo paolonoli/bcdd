@@ -1,0 +1,41 @@
+bcdd check --strict LuceScale.csc
+righe: 8 (riconosciute 8, commenti 0, vuote 0, non riconosciute 0)
+blocchi: 1
+  riga 1: ENTITY LuceScale VERSION 0.3, senza STATUS
+    riga 3: OFFERS Pressione in Pressione.csc alla riga 1: VERSION 0.1, senza STATUS, nessun errore
+    riga 4: OFFERS Luce in Luce.csc alla riga 1: VERSION 0.1, senza STATUS, nessun errore
+    riga 6: pulsante : Pulsante in Pulsante.csc alla riga 1: VERSION 0.2, senza STATUS, nessun errore
+    riga 7: lampada : Lampada in Lampada.csc alla riga 1: VERSION 0.1, senza STATUS, nessun errore
+
+1. ERRORI: 0
+
+2. GRADO DELLE RIGHE CONTRATTUALI
+  verbale: 0
+  formale: 0
+  estensione dichiarata: 0
+  non riconosciuta: 0
+
+3. UNDECIDED: 0
+
+4. DA APPROVARE, NON CONTRATTO: 0
+
+5. RIGHE NON RICONOSCIUTE: 0
+
+6. TIPI NON DICHIARATI: 0
+
+7. CSC NOMINATE E NON CONTROLLATE: 0
+
+8. USI DENTRO LE ENTITÀ: 2
+  riga 7: lampada usa Comando: la offre pulsante (riga 6) (in: con pulsante)
+  riga 7: lampada usa Comando: nessuno la offre (in: senza pulsante)
+
+9. COMPOSIZIONI: 2
+  riga 1: ENTITY LuceScale: 2
+    con pulsante
+    senza pulsante
+
+10. ASSENZE DICHIARATE: 2
+  riga 7: senza pulsante: la parte lampada usa il connettore Comando: nessun'altra parte di LuceScale lo offre, né LuceScale lo usa da fuori
+  riga 3: senza pulsante: il connettore pubblico Pressione di LuceScale (offre) non è affidato a nessuna parte
+
+esito: nessun errore

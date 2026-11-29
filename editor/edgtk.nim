@@ -74,6 +74,7 @@ type GSListNodo* = object
   data*: pointer
   next*: ptr GSListNodo
 const
+  GTK_FILE_CHOOSER_ACTION_OPEN* = 0.cint
   GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER* = 2.cint
   GTK_RESPONSE_CANCEL* = -6.cint
   GTK_RESPONSE_ACCEPT* = -3.cint
@@ -83,6 +84,10 @@ proc gtk_dialog_run*(d: pointer): cint {.importc, cdecl.}
 proc gtk_file_chooser_set_current_folder*(c: pointer, path: cstring): cint {.importc, cdecl.}
 proc gtk_file_chooser_get_filename*(c: pointer): cstring {.importc, cdecl.}
 proc gtk_window_set_transient_for*(w, padre: pointer) {.importc, cdecl.}
+proc gtk_file_filter_new*(): pointer {.importc, cdecl.}
+proc gtk_file_filter_set_name*(f: pointer, name: cstring) {.importc, cdecl.}
+proc gtk_file_filter_add_pattern*(f: pointer, pattern: cstring) {.importc, cdecl.}
+proc gtk_file_chooser_add_filter*(c: pointer, f: pointer) {.importc, cdecl.}
 proc gtk_file_chooser_set_select_multiple*(c: pointer, v: cint) {.importc, cdecl.}
 proc gtk_file_chooser_set_local_only*(c: pointer, v: cint) {.importc, cdecl.}
 proc gtk_file_chooser_get_files*(c: pointer): ptr GSListNodo {.importc, cdecl.}      # una GSList di GFile (da liberare)

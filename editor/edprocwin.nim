@@ -192,6 +192,9 @@ type
   FnGetCount = proc(self: Com, n: ptr uint32): int32 {.stdcall.}
   FnGetItemAt = proc(self: Com, i: uint32, ris: ptr Com): int32 {.stdcall.}
   FnGetDisplayName = proc(self: Com, sigdn: uint32, ris: ptr ptr Utf16Char): int32 {.stdcall.}
+  FiltroSpec = object                  # COMDLG_FILTERSPEC: nome e modello di un filtro
+    nome, spec: ptr Utf16Char
+  FnSetFileTypes = proc(self: Com, n: uint32, spec: ptr FiltroSpec): int32 {.stdcall.}
 
 proc coCreateInstance(clsid: ptr Guid, esterno: pointer, ctx: uint32, iid: ptr Guid, ris: ptr pointer): int32 {.stdcall, dynlib: "ole32", importc: "CoCreateInstance".}
 proc shCreateItemFromParsingName(percorso: ptr Utf16Char, pbc: pointer, iid: ptr Guid, ris: ptr pointer): int32 {.stdcall, dynlib: "shell32", importc: "SHCreateItemFromParsingName".}
@@ -203,10 +206,11 @@ proc fn[T](c: Com, i: int): T = cast[T](c[][i])
 proc rilascia(c: Com) =
   if c != nil: discard fn[FnRelease](c, 2)(c)
 
-proc sceltaCartelleWin*(titolo, scegli, iniziale: string, padre: Handle): tuple[ok: bool, cartelle: seq[string]] =
+proc sceltaCartelleWin*(titolo, scegli, iniziale: string, padre: Handle, file = false, filtroNome = ""): tuple[ok: bool, cartelle: seq[string]] =
   ## La finestra di scelta delle cartelle di Esplora file: solo cartelle del file system (anche `\\server\share\...`, scritte nella barra
   ## dell'indirizzo), scelta multipla, parte da `iniziale` se non è vuota. `ok` falso: la finestra non si crea. Annullata: ok e nessuna cartella.
   ## Nomi dei percorsi con `SIGDN_FILESYSPATH`: un elemento che non è del file system non entra (FOS_FORCEFILESYSTEM lo esclude già).
+  ## (V13): con `file` la stessa finestra sceglie un solo file `.md` (filtro `*.md` con `filtroNome`), anche su una condivisione di rete.
   discard oleInitialize(nil)
   var clsid = clsidFileOpenDialog
   var iid = iidFileOpenDialog
@@ -217,7 +221,13 @@ proc sceltaCartelleWin*(titolo, scegli, iniziale: string, padre: Handle): tuple[
   try:
     var opz: uint32
     if fn[FnGetOptions](d, 10)(d, addr opz) >= 0:
-      discard fn[FnSetOptions](d, 9)(d, opz or fosPickFolders or fosForceFileSystem or fosAllowMultiSelect or fosPathMustExist)
+      if file: discard fn[FnSetOptions](d, 9)(d, opz or fosForceFileSystem or fosPathMustExist)
+      else: discard fn[FnSetOptions](d, 9)(d, opz or fosPickFolders or fosForceFileSystem or fosAllowMultiSelect or fosPathMustExist)
+    if file:
+      let fn1 = newWideCString(filtroNome)
+      let fn2 = newWideCString("*.md")
+      var spec = FiltroSpec(nome: addr fn1[0], spec: addr fn2[0])
+      discard fn[FnSetFileTypes](d, 4)(d, 1'u32, addr spec)           # SetFileTypes
     let t = newWideCString(titolo)
     discard fn[FnSetStringa](d, 17)(d, addr t[0])             # SetTitle
     let b = newWideCString(scegli)

@@ -4,7 +4,7 @@
 # 040:1:2 Codici d'uscita: 0 bene, 1 errori (o file esistente per `new`), 2 uso o file non leggibile,
 # 040:1:3 3 solo righe non riconosciute con --strict (GRAMMATICA_F1 sezioni 10 e 11).
 import std/os
-import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys
+import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys, bcddversione
 
 proc fail(msg: string, code: int) = die(msg, code)
 
@@ -99,6 +99,12 @@ proc main() =
   let args = setupLang(commandLineParams())
   if args.len == 0: fail(testo(kUsoGenerale), 2)
   case args[0]
+  of "--version", "-V":
+    # 040:6:1 W-25 (12): `bcdd --version` (dopo --lang, se c'è) stampa nome e versione ed esce 0; altri argomenti: uso sbagliato
+    if args.len != 1: fail(testo(kUsoGenerale), 2)
+    stdout.write "bcdd " & BcddVersione & "\n"
+    stdout.flushFile()
+    quit(0)
   of "new": runNew(args[1 .. ^1])
   of "check": runCheck(args[1 .. ^1])
   of "ratify": runRatify(args[1 .. ^1])

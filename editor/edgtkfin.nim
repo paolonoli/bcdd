@@ -256,6 +256,37 @@ proc scegliCartelle*(titolo, annulla, scegli, iniziale: string, aggiungi = false
   gtk_widget_destroy(d)
   while gtk_events_pending() != 0: discard gtk_main_iteration()    # la finestra sparisce prima che l'editor ne apra un'altra
 
+proc scegliFile*(titolo, annulla, scegli, iniziale, filtroNome: string): Scelta =
+  ## : la finestra di scelta di un file `.md` del sistema (GTK, OPEN, un file, filtro `*.md`), che parte
+  ## da `iniziale`. `ok` falso: GTK non apre il display. Annullata: nessun percorso. Il percorso scelto è in `cartelle[0]`.
+  when defined(bcddEditorProva):
+    # solo la versione di prova: BCDD_EDITOR_PROVA_RINVIO (un percorso, `-` annulla) sceglie senza finestra
+    let finta = getEnv("BCDD_EDITOR_PROVA_RINVIO")   # nome solo nella versione di prova
+    if finta.len > 0:
+      traccia("scelta finta file " & finta)
+      result.ok = true
+      if finta != "-": result.cartelle.add finta
+      return
+  if not iniziaGtk(): return Scelta()
+  traccia("scelta file iniziale=" & iniziale)
+  result.ok = true
+  let d = gtk_file_chooser_dialog_new(cstring(titolo), nil, GTK_FILE_CHOOSER_ACTION_OPEN,
+    cstring(annulla), GTK_RESPONSE_CANCEL, cstring(scegli), GTK_RESPONSE_ACCEPT, nil)
+  if finestra != nil: gtk_window_set_transient_for(d, finestra)
+  gtk_file_chooser_set_local_only(d, 0)
+  let f = gtk_file_filter_new()
+  gtk_file_filter_set_name(f, cstring(filtroNome))
+  gtk_file_filter_add_pattern(f, "*.md")
+  gtk_file_chooser_add_filter(d, f)
+  discard gtk_file_chooser_set_current_folder(d, cstring(if iniziale.len > 0: iniziale else: getHomeDir()))
+  if gtk_dialog_run(d) == GTK_RESPONSE_ACCEPT:
+    let p = gtk_file_chooser_get_filename(d)
+    if p != nil:
+      result.cartelle.add $p
+      g_free(p)
+  gtk_widget_destroy(d)
+  while gtk_events_pending() != 0: discard gtk_main_iteration()
+
 proc apriEsterno*(bersaglio: string): bool =
   ## : apre un file (percorso locale) o un indirizzo http(s) con l'applicazione predefinita del sistema.
   ## Nessun accesso alla rete da parte dell'editor: lo fa l'applicazione scelta dal sistema. Falso se il sistema non sa aprirlo.
