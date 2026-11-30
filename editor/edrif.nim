@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Noli Paolo
 # 010:1:1 edrif: i riferimenti a documenti esterni e le decisioni nei testi delle CSC.
+# 010:1:2: la cartella del progetto (U3a), gli usi di una decisione (K5, K6, M10), il registro candidato (V19-V22).
 # Funzioni senza GTK: dai JSON di `check --json` (le righe del file) e dai file `.md` citati al modello `ext`, che la pagina disegna.
 # Niente rete: un URL si riporta com'è. I file `.md` e il registro si leggono una volta per caricamento (`azzeraRif` li dimentica: apertura,
 # Ricarica, cambio di cartelle) e solo in lettura. Nessun riconoscimento dal testo dei documenti: si risolve soltanto ciò che il testo della CSC dichiara.
@@ -462,6 +463,31 @@ type
 proc sistemaCorrente*(): SistemaRif =
   when defined(windows): srWindows else: srLinux
 
+proc cartellaProgetto*(principale, dirCsc: string, sis = sistemaCorrente()): string =
+  ## 010:2:1 U3a: la cartella del progetto per un file `.csc` in `dirCsc`. Se la cartella principale (la prima dell'elenco con cui si è aperta la
+  ## finestra, anche se poi tolta) esiste e `dirCsc` è lei o sta sotto di lei, è la principale; altrimenti `dirCsc`. «Sta sotto» sui percorsi assoluti
+  ## dopo i collegamenti simbolici, componente per componente, senza maiuscole su Windows. Mai un antenato comune. Si ricalcola a ogni uso.
+  if principale.len == 0 or not dirExists(principale): return dirCsc
+  proc vera(p: string): string =
+    try: expandFilename(p)
+    except OSError: p
+  proc comps(p: string): seq[string] =
+    var cur = ""
+    for c in p:
+      if c in {'/', '\\'}:
+        if cur.len > 0: result.add (if sis == srWindows: cur.toLowerAscii else: cur)
+        cur = ""
+      else: cur.add c
+    if cur.len > 0: result.add (if sis == srWindows: cur.toLowerAscii else: cur)
+  let vp = vera(principale)
+  let ca = comps(vp)
+  let cb = comps(vera(dirCsc))
+  if cb.len < ca.len or cb[0 ..< ca.len] != ca: return dirCsc
+  result = dirCsc
+  for _ in 0 ..< cb.len - ca.len: result = parentDir(result)
+  # il risalire sul nome dato può non arrivare alla principale (l'ultimo componente di `dirCsc` era un collegamento): allora è la principale stessa
+  if cb.len > ca.len and comps(vera(result)) != ca: result = principale
+
 proc classificaPercorsoRinvio*(d0: string, sis: SistemaRif): PercRinvio =
   ## V2: la destinazione di una riga di rinvio, riconosciuta nella forma del sistema `sis` (S36, S41). Funzione pura: nessun accesso al disco.
   ## Il motivo è il codice del testo `rf11_MOTIVO` della pagina.
@@ -634,7 +660,9 @@ proc leggiRegistro*(percorso: string): Registro =
       reg.motivoNo = "grande"
       return reg
     testo = readFile(percorso)
-  except CatchableError: return reg
+  except CatchableError:
+    reg.motivoNo = "lettura"                  # il file c'è ma non si legge
+    return reg
   if testo.validateUtf8 != -1:
     reg.motivoNo = "utf8"
     return reg
@@ -819,6 +847,7 @@ type
     g1Vuoto*: bool                     # G1 punta a un file che esiste ma non ha decisioni
     u4*: bool                          # G3 e nella cartella del `.csc` c'è un WORK_REGISTER.md senza decisioni né rinvio (U4)
     dirCsc*: string
+    dirProgetto*: string               # U3a (0.8): dove si crea il registro nuovo e si scrive il rinvio; senza principale, `dirCsc`
 
   PianoScr* = object
     ## U1-U4, V12: dove e come si può registrare una decisione per un file `.csc`.
@@ -834,12 +863,12 @@ proc tipoFileReg(r: Registro): string =
   elif r.rinvii.len > 0: "rinvio"
   else: "nulla"
 
-proc segueRinvio(pf: Registro, dirCsc: string, sis: SistemaRif): RegRis =
+proc segueRinvio(pf: Registro, dirCsc: string, sis: SistemaRif, dirProgetto = ""): RegRis =
   ## §6.7, V3, V4: il file di rinvio `pf` e la destinazione, con un solo salto. Ogni errore è visibile: RF-11 o RF-12, mai un ricadere (V6).
   result.dirCsc = dirCsc
   let relPf = relativo(pf.percorso, dirCsc)
   proc errore(cod, a, b: string): RegRis =
-    RegRis(dirCsc: dirCsc, errore: voceErrore(cod, etichettaRegistro, "", a, b))
+    RegRis(dirCsc: dirCsc, dirProgetto: dirProgetto, errore: voceErrore(cod, etichettaRegistro, "", a, b))
   if pf.voci.len > 0: return errore("RF-11", "misto", relPf)                  # V3a
   var dd: seq[string]
   for d in pf.rinvii:
@@ -860,11 +889,14 @@ proc segueRinvio(pf: Registro, dirCsc: string, sis: SistemaRif): RegRis =
   if not dr.leggibile: return errore("RF-11", (if dr.motivoNo.len > 0: dr.motivoNo else: "assente"), relPf)
   if dr.rinvii.len > 0: return errore("RF-12", relPf, relativo(dr.percorso, dirCsc))      # V4 (prima di V3d: un rinvio a sé stesso)
   if dr.voci.len == 0: return errore("RF-11", "senza_decisioni", relPf)       # V3d
-  RegRis(dirCsc: dirCsc, reg: dr, rinvioFile: pf.percorso, rinvioDest: dest, rinvioAssoluto: pc.tipo != tpRelativo)
+  RegRis(dirCsc: dirCsc, dirProgetto: dirProgetto, reg: dr, rinvioFile: pf.percorso, rinvioDest: dest, rinvioAssoluto: pc.tipo != tpRelativo)
 
-proc risolviRegistro*(dirCsc: string, defs: Table[string, seq[Def]], sis = sistemaCorrente()): RegRis =
+proc risolviRegistro*(dirCsc: string, defs: Table[string, seq[Def]], sis = sistemaCorrente(), dirProgetto = ""): RegRis =
   ## G1 poi G2 (V5): la definizione esplicita nel file, altrimenti il primo `WORK_REGISTER.md` salendo che ha decisioni o un rinvio.
+  ## `dirProgetto` (U3a, 0.8): la cartella dove il registro nuovo si crea (vuota: la cartella del `.csc`, come nella 0.7).
   result.dirCsc = dirCsc
+  let dirProg = if dirProgetto.len > 0: dirProgetto else: dirCsc
+  result.dirProgetto = dirProg
   let k = normaEtichetta(etichettaRegistro)
   let k2 = normaEtichetta("Decision register")
   var l: seq[Def]
@@ -897,27 +929,38 @@ proc risolviRegistro*(dirCsc: string, defs: Table[string, seq[Def]], sis = siste
     let r = leggiRegistro(pa)
     case tipoFileReg(r)
     of "misto":
-      result = segueRinvio(r, dirCsc, sis)       # V3a: errore
+      result = segueRinvio(r, dirCsc, sis, dirProg)       # V3a: errore
     of "rinvio":
-      result = segueRinvio(r, dirCsc, sis)       # V5: G1 -> rinvio -> registro, l'unico salto
+      result = segueRinvio(r, dirCsc, sis, dirProg)       # V5: G1 -> rinvio -> registro, l'unico salto
     of "registro": result.reg = r
     else:
       result.reg = r
       result.g1Vuoto = true
     return
   var d = dirCsc
+  # : la ricerca sale fino alla cartella del progetto di U3a COMPRESA, mai oltre: è lo spazio dove U3 creerebbe il registro
+  let limite = if dirProgetto.len > 0: dirProgetto else: dirCsc
+  proc stessa(a, b: string): bool =
+    if a == b: return true
+    try: expandFilename(a) == expandFilename(b)
+    except OSError: false
   while true:
     let c = d / "WORK_REGISTER.md"
     if fileExists(c):
       let r = leggiRegistro(c)
+      if not r.leggibile:
+        # G6: un `WORK_REGISTER.md` che G2 incontra e non riesce a leggere (oltre 4 MB, non UTF-8, errore di lettura) ferma la ricerca: RF-13, mai un salto in silenzio verso l'alto
+        result.errore = voceErrore("RF-13", "", "", relativo(c, dirCsc), if r.motivoNo.len > 0: r.motivoNo else: "lettura")
+        return
       case tipoFileReg(r)
       of "registro":
         result.reg = r
         return
       of "rinvio", "misto":
-        return segueRinvio(r, dirCsc, sis)
+        return segueRinvio(r, dirCsc, sis, dirProg)
       else:
-        if d == dirCsc: result.u4 = true
+        if d == dirProg: result.u4 = true                                  # U4: il file di altro tipo è nella cartella del progetto
+    if stessa(d, limite): break                                            # G5
     let p = parentDir(d)
     if p.len == 0 or p == d: break
     d = p
@@ -938,9 +981,9 @@ proc pianoScrittura*(r: RegRis): PianoScr =
   if r.reg != nil:
     if r.g1Vuoto: return PianoScr(stato: "rifiuto", motivo: %*{"cod": "g1_vuoto", "a": relativo(r.reg.percorso, r.dirCsc)})
     return PianoScr(stato: "ok", dove: r.reg.percorso, mostra: mostraRegistro(r))
-  let nuovo = r.dirCsc / "WORK_REGISTER.md"
+  let nuovo = (if r.dirProgetto.len > 0: r.dirProgetto else: r.dirCsc) / "WORK_REGISTER.md"
   if r.u4: return PianoScr(stato: "rifiuto", motivo: %*{"cod": "u4", "a": nuovo}, offriRinvio: true)             # U4, V12
-  PianoScr(stato: "crea", dove: nuovo, mostra: "WORK_REGISTER.md", offriRinvio: true)                          # U3, V12
+  PianoScr(stato: "crea", dove: nuovo, mostra: relativo(nuovo, r.dirCsc), offriRinvio: true)                    # U3, U5 (0.8: relativo alla cartella del `.csc`), V12
 
 # ---- il menu delle decisioni (§6.6.2)
 
@@ -1042,10 +1085,32 @@ type
     defs*: Table[string, seq[Def]]
     trovati*: seq[Trovato]
     ratificati*: seq[int]
+    usi*: seq[tuple[num, riga: int, blocco, voce: string]]    ## K5: ogni `RATIFIED BY D-n` scritto, col blocco e la riga (`voce` "" = intestazione)
+    dirProgetto*: string               ## U3a
     ris*: RegRis
 
-proc passoFile*(f: FileIn, parole: openArray[string], sis = sistemaCorrente()): Passo =
+proc voceDiRiga(j: JsonNode, riga: int): (string, string) =
+  ## K5: il blocco (nome proprio per una forma concreta, altrimenti il nome; il tipo senza nome) e la riga contrattuale o il dettaglio che contiene la riga
+  ## `riga` (1-based) del file; l'ID è "" per l'intestazione del blocco. Senza blocco: ("", "").
+  if j == nil or j.kind != JObject or not j.hasKey("blocchi") or j["blocchi"].kind != JArray: return ("", "")
+  for b in j["blocchi"]:
+    if b.kind != JObject: continue
+    let da = b{"da"}.getInt(0)
+    let a = b{"a"}.getInt(0)
+    if riga < da or riga > a: continue
+    var nome = b{"nome_proprio"}.getStr("")
+    if nome.len == 0: nome = b{"nome"}.getStr("")
+    if nome.len == 0: nome = b{"tipo"}.getStr("")
+    if b.hasKey("garanzie") and b["garanzie"].kind == JArray:
+      for g in b["garanzie"]:
+        if g.kind == JObject and riga >= g{"da"}.getInt(0) and riga <= g{"a"}.getInt(0): return (nome, g{"id"}.getStr(""))
+    return (nome, "")
+  ("", "")
+
+proc passoFile*(f: FileIn, parole: openArray[string], sis = sistemaCorrente(), principale = ""): Passo =
+  ## `principale`: la cartella principale (U3a) assoluta, o "" (la cartella del progetto è quella del `.csc`, come nella 0.7).
   result = Passo(nome: f.nome, dir: f.dir, defs: initTable[string, seq[Def]]())
+  result.dirProgetto = cartellaProgetto(principale, f.dir, sis)
   let testi = righeDi(f.j)
   let segs = coloraRigheSu(testi)
   for i, riga in testi:
@@ -1072,7 +1137,9 @@ proc passoFile*(f: FileIn, parole: openArray[string], sis = sistemaCorrente()): 
     if a >= 0:
       result.ratificati.add num
       result.trovati.add (u16(riga, a), u16(riga[a ..< b], b - a), 's', "", "", num, n)
-  result.ris = risolviRegistro(f.dir, result.defs, sis)
+      let (blocco, voce) = voceDiRiga(f.j, n)
+      result.usi.add (num, n, blocco, voce)
+  result.ris = risolviRegistro(f.dir, result.defs, sis, result.dirProgetto)
 
 proc chiaveScrittura*(p: Passo): string =
   ## Il file in cui finirebbe una decisione nuova: identifica «lo stesso registro» (V11, P2). Con un errore, una chiave che è solo di questo file.
@@ -1096,16 +1163,102 @@ proc primoLibero*(usati: HashSet[int]): int =
     if x > m: m = x
   m + 1
 
-proc analisiRiferimenti*(files: seq[FileIn], parole: openArray[string], sis = sistemaCorrente()): (JsonNode, JsonNode) =
+type
+  UsoBlocco = tuple[file, blocco: string, voci: seq[string]]   ## K5: un blocco di un file che cita la decisione; `voci` nell'ordine del file ("" = intestazione)
+
+proc usiPerRegistro(passi: seq[Passo]): Table[string, Table[int, seq[UsoBlocco]]] =
+  ## 010:3:1 K5: per ogni registro finale (V11: stesso file) e per numero (K3), i blocchi dei file che lo citano con `STATUS RATIFIED BY D-n`, nell'ordine
+  ## dei file (cartelle dell'elenco, poi nomi) e, nel file, dei blocchi come compaiono. Solo i file letti: quelli fuori dalle cartelle aperte non si conoscono.
+  for p in passi:
+    if p.ris.reg == nil or p.ris.errore != nil: continue
+    let k = p.ris.reg.chiave
+    if k notin result: result[k] = initTable[int, seq[UsoBlocco]]()
+    for u in p.usi:
+      var lista = result[k].getOrDefault(u.num)
+      var trovato = false
+      for e in lista.mitems:
+        if e.file == p.nome and e.blocco == u.blocco:
+          e.voci.add u.voce
+          trovato = true
+          break
+      if not trovato: lista.add (p.nome, u.blocco, @[u.voce])
+      result[k][u.num] = lista
+
+proc contaUsi(l: seq[UsoBlocco]): (int, int) =
+  ## K5: (righe, file): ogni occorrenza è una riga; i file sono contati una volta.
+  var fs = initHashSet[string]()
+  var n = 0
+  for e in l:
+    n += e.voci.len
+    fs.incl e.file
+  (n, fs.len)
+
+proc registroValidoPerRinvio(r: Registro): bool =
+  ## V14 (senza le prove sul disco di `controllaRinvioScelto`): esiste, entro 4 MB e UTF-8, almeno una riga di decisione, nessuna riga di rinvio.
+  r != nil and r.leggibile and r.voci.len > 0 and r.rinvii.len == 0
+
+proc candidatoRinvio*(passi: seq[Passo], mio: int): int =
+  ## 010:3:2 V19, V20: l'indice del passo il cui registro è il candidato per la creazione del file `mio` (la creazione di U3, non U2 né U4): il primo, nell'ordine
+  ## dei file (cartelle dell'elenco e nomi), con un registro valido per V14. -1 se nessuno. Il registro è il finale (V4), mai il file di rinvio che vi porta.
+  let pi = pianoScrittura(passi[mio].ris)
+  if pi.stato != "crea" or not pi.offriRinvio: return -1
+  let nuovo = pi.dove
+  for i, q in passi:
+    if i == mio: continue
+    if q.ris.errore != nil or q.ris.g1Crea.len > 0 or q.ris.g1Dir.len > 0 or q.ris.g1Vuoto: continue
+    if not registroValidoPerRinvio(q.ris.reg): continue
+    if q.ris.reg.percorso == nuovo: continue                      # V14: non il `WORK_REGISTER.md` della cartella del progetto
+    return i
+  -1
+
+proc usatiConRinvio*(passi: seq[Passo], mio: int, reg: Registro): HashSet[int] =
+  ## 010:3:3 P2 sull'insieme del registro `reg` scelto per un rinvio: le sue righe, i `RATIFIED BY` dei file che già lo usano e quelli dei file con la stessa
+  ## cartella del progetto del file `mio` (lo userebbero col rinvio nuovo, U6).
+  result = initHashSet[int]()
+  for v in reg.voci: result.incl v.numero
+  let kmio = chiaveScrittura(passi[mio])
+  for q in passi:
+    if (q.ris.reg != nil and q.ris.errore == nil and q.ris.reg.chiave == reg.chiave) or chiaveScrittura(q) == kmio:
+      for x in q.ratificati: result.incl x
+
+proc usatiPerRinvio*(files: seq[FileIn], nome, scelto: string, parole: openArray[string], sis = sistemaCorrente(), principale = ""): (bool, HashSet[int]) =
+  ## Per `scegliRinvio` della finestra: (trovato, i numeri usati dal registro `scelto` e dai file che lo userebbero col rinvio nuovo).
+  var passi: seq[Passo]
+  var mio = -1
+  for f in files:
+    passi.add passoFile(f, parole, sis, principale)
+    if f.nome == nome: mio = passi.len - 1
+  if mio < 0: return (false, initHashSet[int]())
+  (true, usatiConRinvio(passi, mio, leggiRegistro(scelto)))
+
+proc candidatoPerFile*(files: seq[FileIn], nome: string, parole: openArray[string], sis = sistemaCorrente(), principale = ""): string =
+  ## Per la finestra: il percorso assoluto del registro candidato (V19) per `nome`, o "".
+  var passi: seq[Passo]
+  var mio = -1
+  for f in files:
+    passi.add passoFile(f, parole, sis, principale)
+    if f.nome == nome: mio = passi.len - 1
+  if mio < 0: return ""
+  let c = candidatoRinvio(passi, mio)
+  if c < 0: "" else: passi[c].ris.reg.percorso
+
+proc analisiRiferimenti*(files: seq[FileIn], parole: openArray[string], sis = sistemaCorrente(), principale = ""): (JsonNode, JsonNode) =
   ## (ext, registri). `ext[file]` = {voci, linee, rotti, libero, usati, reg, rinvio, chiaveReg, scrive}; `registri[chiaveReg]` = {nome, righe, menu, lingua}.
   ## Le righe del file vengono da `check --json` (`righe[].testo`): la colorazione di edmodello dice dov'è il testo libero.
   var ext = newJObject()
   var registri = newJObject()
   apribili.clear()
   var passi: seq[Passo]
-  for f in files: passi.add passoFile(f, parole, sis)
+  for f in files: passi.add passoFile(f, parole, sis, principale)
   let usati = usatiPerChiave(passi)
-  for p in passi:
+  let usiReg = usiPerRegistro(passi)
+  var citatiPer = initTable[string, JsonNode]()                  # per insieme di P2, i numeri `RATIFIED BY` e il primo file che li cita
+  for q in passi:
+    let kq = chiaveScrittura(q)
+    if kq notin citatiPer: citatiPer[kq] = newJObject()
+    for x in q.ratificati:
+      if $x notin citatiPer[kq].fields: citatiPer[kq][$x] = %q.nome
+  for ip, p in passi:
     var voci = newJObject()
     var linee = newJObject()
     var rotti: seq[int]
@@ -1151,7 +1304,10 @@ proc analisiRiferimenti*(files: seq[FileIn], parole: openArray[string], sis = si
             e["num"] = %t.num
             voci[chiave] = e
           elif reg == nil:
-            voci[chiave] = voceErrore("RF-8", "", "", "", "", t.num)
+            # il file e fino a dove si è cercato (relativo alla cartella del file, `.` se coincide)
+            var fino = relativo(p.ris.dirProgetto, p.dir)
+            if fino.len == 0: fino = "."
+            voci[chiave] = voceErrore("RF-8", "", "", p.nome, fino, t.num)
           else:
             let rr = reg.righe.getOrDefault(t.num)
             let rel = mostraRegistro(p.ris)
@@ -1183,7 +1339,18 @@ proc analisiRiferimenti*(files: seq[FileIn], parole: openArray[string], sis = si
     us.sort()
     var scrive = %*{"stato": pi.stato, "mostra": pi.mostra, "dove": pi.dove, "offriRinvio": pi.offriRinvio, "esiste": p.ris.u4}
     if pi.motivo != nil: scrive["motivo"] = pi.motivo
-    var fx = %*{"voci": voci, "linee": linee, "rotti": rotti, "libero": primoLibero(usati.getOrDefault(kw)), "usati": us,
+    # V19-V22: il registro candidato di un'altra cartella aperta, se la creazione di U3 sta per cominciare un secondo registro
+    let ci = candidatoRinvio(passi, ip)
+    if ci >= 0:
+      let cr = passi[ci].ris.reg
+      let (okP, mostra, _) = percorsoRinvioScritto(p.dir, cr.chiave, sis)       # V21: relativo alla cartella del `.csc`, per intero se V15 lo scrive assoluto
+      var uc: seq[int]
+      for x in usatiConRinvio(passi, ip, cr): uc.add x
+      uc.sort()
+      scrive["candidato"] = %*{"percorso": cr.percorso, "mostra": (if okP: mostra else: cr.percorso), "usati": uc, "libero": primoLibero(usatiConRinvio(passi, ip, cr))}
+    # i numeri scritti come `RATIFIED BY D-n` nei file dell'insieme di P2, col primo file (nell'ordine dei file) che li cita
+    let citati = citatiPer.getOrDefault(kw, newJObject())
+    var fx = %*{"voci": voci, "linee": linee, "rotti": rotti, "libero": primoLibero(usati.getOrDefault(kw)), "usati": us, "citati": citati,
       "reg": mostraRegistro(p.ris), "rinvio": rinvioRel, "chiaveReg": (if reg != nil: reg.chiave else: ""), "scrive": scrive}
     if errReg != nil: fx["regErrore"] = errReg
     ext[p.nome] = fx
@@ -1193,5 +1360,18 @@ proc analisiRiferimenti*(files: seq[FileIn], parole: openArray[string], sis = si
         var s = l[0]
         if s.runeLen > maxCartaReg: s = s.runes.toSeq[0 ..< maxCartaReg].mapIt($it).join & "…"
         rr[$n] = %s
-      registri[reg.chiave] = %*{"nome": reg.nome, "righe": rr, "menu": menuDi(reg), "lingua": reg.lingua}
+      var menu = menuDi(reg)
+      var usi = newJObject()
+      let uReg = usiReg.getOrDefault(reg.chiave)
+      for n, l in uReg:
+        let (nr, nf) = contaUsi(l)
+        var el = newJArray()
+        for e in l: el.add %*[e.file, e.blocco, e.voci]
+        usi[$n] = %*{"righe": nr, "file": nf, "elenco": el}
+      for m in menu:                                                 # M10: il conteggio nella voce
+        let u = uReg.getOrDefault(m["n"].getInt)
+        let (nr, nf) = contaUsi(u)
+        m["righe"] = %nr
+        m["file"] = %nf
+      registri[reg.chiave] = %*{"nome": reg.nome, "righe": rr, "menu": menu, "lingua": reg.lingua, "usi": usi}
   (ext, registri)

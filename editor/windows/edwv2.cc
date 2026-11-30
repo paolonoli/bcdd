@@ -104,6 +104,23 @@ int bcdd_wv2_configura(webview_t w) {
   return 0;
 }
 
+// 010:1:3b (TE3): il colore di fondo della vista prima che la pagina sia disegnata: #F1F2EE (giorno) o #0D1117 (notte), i --bg di pagina.css.
+// Ritorna 0 se riuscito. Non provato su Windows in questa sessione: compila solo con MinGW.
+int bcdd_wv2_sfondo(webview_t w, int giorno) {
+  auto *ctl = static_cast<ICoreWebView2Controller *>(
+      webview_get_native_handle(w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+  if (!ctl) return 1;
+  ICoreWebView2Controller2 *c2 = nullptr;
+  if (FAILED(ctl->QueryInterface(IID_ICoreWebView2Controller2, reinterpret_cast<void **>(&c2))) || !c2) return 2;
+  COREWEBVIEW2_COLOR col;
+  col.A = 255;
+  if (giorno) { col.R = 0xF1; col.G = 0xF2; col.B = 0xEE; }
+  else { col.R = 0x0D; col.G = 0x11; col.B = 0x17; }
+  HRESULT r = c2->put_DefaultBackgroundColor(col);
+  c2->Release();
+  return FAILED(r) ? 3 : 0;
+}
+
 // 010:1:4 La finestra principale: icona (la risorsa 1 dell'eseguibile, se c'è), avviso di attivazione, e massimizzata se `massimizza`.
 void bcdd_wv2_finestra(webview_t w, attiva_cb cb, int massimizza) {
   g_attiva = cb;

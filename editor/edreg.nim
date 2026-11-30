@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Noli Paolo
+# 011:1:2: il registro e il rinvio nuovi vanno nella cartella del progetto (U3a), non sempre nella cartella del `.csc`.
 # 011:1:1 edreg: scrivere una decisione nel registro (§6.6.3-§6.6.5, §6.7.3-§6.7.4..).
 # Funzioni senza GTK, così le regole F, W, V si provano senza finestra. Tutto sta nella riga che l'editor aggiunge al registro
 # (F1-F4) e, se serve, nel file di rinvio (V16, V17): niente altro si scrive. La scrittura è `safeReplace` di bcdd (tutto o niente).
@@ -200,8 +201,8 @@ proc conRinvioAggiunto*(testo, percorso, lingua: string): string =
 
 # ---- i controlli sul file scelto (V14)
 
-proc controllaRinvioScelto*(scelto, dirCsc: string): string =
-  ## V14: "" se il file scelto è un registro valido per un rinvio, altrimenti il codice del motivo
+proc controllaRinvioScelto*(scelto, dirProgetto: string): string =
+  ## V14 (0.8: `dirProgetto` è la cartella del progetto, U3a; senza principale è quella del `.csc`): "" se il file scelto è un registro valido per un rinvio, altrimenti il codice del motivo
   ## (`non_md`, `assente`, `grande`, `utf8`, `senza_decisioni`, `a_rinvio`, `stesso`). Rilegge dal disco (azzera la memoria di edrif).
   if not scelto.toLowerAscii.endsWith(".md") or scelto.len <= 3: return "non_md"
   if not fileExists(scelto): return "assente"
@@ -209,7 +210,7 @@ proc controllaRinvioScelto*(scelto, dirCsc: string): string =
   let r = leggiRegistro(scelto)
   if not r.leggibile: return (if r.motivoNo.len > 0: r.motivoNo else: "assente")
   var stesso = false
-  try: stesso = expandFilename(scelto) == (if fileExists(dirCsc / "WORK_REGISTER.md"): expandFilename(dirCsc / "WORK_REGISTER.md") else: "")
+  try: stesso = expandFilename(scelto) == (if fileExists(dirProgetto / "WORK_REGISTER.md"): expandFilename(dirProgetto / "WORK_REGISTER.md") else: "")
   except OSError: discard
   if stesso: return "stesso"
   if r.rinvii.len > 0: return "a_rinvio"
@@ -259,31 +260,32 @@ proc copiaDiSicurezza(path, testo: string): string =
   except CatchableError:
     tx(kRegCopiaNo, path & ".prima")
 
-proc passoDi(fin: seq[FileIn], file: string, parole: openArray[string], sis: SistemaRif): (Passo, HashSet[int], bool) =
+proc passoDi(fin: seq[FileIn], file: string, parole: openArray[string], sis: SistemaRif, principale: string): (Passo, HashSet[int], bool) =
   ## Il passo del file e i numeri usati dal suo registro (P2), sul disco com'è adesso.
   azzeraRif()
   var passi: seq[Passo]
   var mio = -1
   for f in fin:
-    passi.add passoFile(f, parole, sis)
+    passi.add passoFile(f, parole, sis, principale)
     if f.nome == file: mio = passi.len - 1
   if mio < 0: return (Passo(), initHashSet[int](), false)
   let usati = usatiPerChiave(passi)
   (passi[mio], usati.getOrDefault(chiaveScrittura(passi[mio]), initHashSet[int]()), true)
 
 proc registra*(fin: seq[FileIn], file: string, n: Nuova, oggi: string, parole: openArray[string], lingEd: string, atteso: string,
-               g: Ganci = Ganci(), sis = sistemaCorrente()): EsitoReg =
+               g: Ganci = Ganci(), sis = sistemaCorrente(), principale = ""): EsitoReg =
   ## §6.6.5 e §6.7.4: rilegge dal disco, rifà i controlli (W5), scrive la riga (W6-W9) e, con `n.rinvio`, prima il file di rinvio (V16-V18).
   ## `fin`: i file `.csc` come l'editor li ha letti adesso (`FileIn`); `file`: quello che si approva; `atteso`: il file del registro che la pagina
   ## mostrava (il suo `scrive.dove`), per accorgersi di un registro cambiato fra la finestra e la scrittura (V10). `lingEd`: it | en (U5, V16).
+  ## `principale`: la cartella principale assoluta (U3a, 0.8), o "": il registro nuovo e il rinvio nuovo stanno nella cartella del progetto.
   var campi = Nuova()
   block:
     let (r, e) = campiPuliti(n)
     if e.len > 0: return EsitoReg(errore: e)
     campi = r
-  var (passo, usati, trovato) = passoDi(fin, file, parole, sis)
+  var (passo, usati, trovato) = passoDi(fin, file, parole, sis, principale)
   if not trovato: return EsitoReg(errore: tx(kNonTrovoNelFile, file))
-  let dirCsc = passo.dir
+  let dirProg = passo.dirProgetto                     # U3a: dove vanno il registro nuovo e il rinvio
   var rinvioScrittoFatto = false
   var percorsoRinvio = ""
   proc doppio(e: string): EsitoReg =
@@ -294,15 +296,15 @@ proc registra*(fin: seq[FileIn], file: string, n: Nuova, oggi: string, parole: o
   # ---- V12-V18: il registro è in un'altra cartella
   if n.rinvio.len > 0:
     if not piano0.offriRinvio: return EsitoReg(errore: tx(kRegRinvioNonOfferto))
-    let cod = controllaRinvioScelto(n.rinvio, dirCsc)
+    let cod = controllaRinvioScelto(n.rinvio, dirProg)
     if cod.len > 0: return EsitoReg(errore: testoRifiutoRinvio(cod))
     var scelto = n.rinvio
     try: scelto = expandFilename(n.rinvio)
     except OSError: discard
-    let (okP, perc, _) = percorsoRinvioScritto(dirCsc, scelto, sis)
+    let (okP, perc, _) = percorsoRinvioScritto(dirProg, scelto, sis)       # V15: relativo alla cartella del file di rinvio, cioè del progetto
     if not okP: return EsitoReg(errore: tx(kRinvioPercorso))
     percorsoRinvio = perc
-    let wr = dirCsc / "WORK_REGISTER.md"
+    let wr = dirProg / "WORK_REGISTER.md"
     var err = ""
     if piano0.stato == "rifiuto":
       # U4: un WORK_REGISTER.md senza decisioni né rinvio: si aggiunge in fondo, mai si sostituisce (V17)
@@ -318,7 +320,7 @@ proc registra*(fin: seq[FileIn], file: string, n: Nuova, oggi: string, parole: o
     rinvioScrittoFatto = true
     if g.dopoRinvio != nil: g.dopoRinvio()
     # V18: il ricalcolo con G2 deve dare il file scelto
-    let (p2, u2, t2) = passoDi(fin, file, parole, sis)
+    let (p2, u2, t2) = passoDi(fin, file, parole, sis, principale)
     if not t2: return doppio(tx(kNonTrovoNelFile, file))
     passo = p2
     usati = u2
@@ -362,14 +364,23 @@ proc registra*(fin: seq[FileIn], file: string, n: Nuova, oggi: string, parole: o
   azzeraRif()                                              # W12: il registro si rilegge
   EsitoReg(ok: true, registro: piano.dove, mostra: piano.mostra, rinvioScritto: percorsoRinvio, rinvioFatto: rinvioScrittoFatto, creato: piano.stato == "crea")
 
-proc altreSenzaRegistro*(fin: seq[FileIn], file: string, parole: openArray[string], sis = sistemaCorrente()): bool =
-  ## U6, S18: dopo la creazione di un registro, vero se fra le cartelle aperte ce n'è almeno una (diversa da quella del file) che ancora non trova alcun
-  ## registro (G3): per loro «unico» vale per file `.csc`, e va detto.
+proc altreSenzaRegistro*(fin: seq[FileIn], file: string, parole: openArray[string], sis = sistemaCorrente(), principale = ""): bool =
+  ## U6, S18: dopo la creazione di un registro, vero se fra le cartelle aperte ce n'è almeno una che ancora non trova alcun registro (G3): per loro «unico»
+  ## vale per file `.csc`, e va detto. (0.8) Le cartelle sotto la cartella del progetto lo trovano salendo (U6) e non contano.
   azzeraRif()
   var mia = ""
   for f in fin:
     if f.nome == file: mia = f.dir
   for f in fin:
     if f.dir == mia: continue
-    let p = passoFile(f, parole, sis)
+    let p = passoFile(f, parole, sis, principale)
     if p.ris.reg == nil and p.ris.errore == nil and p.ris.g1Crea.len == 0 and p.ris.g1Dir.len == 0: return true
+
+proc cartellaDelRegistro*(fin: seq[FileIn], file: string, sis = sistemaCorrente(), principale = ""): string =
+  ## U7 (0.8): CARTELLA, la cartella del progetto di `file` relativa alla cartella del `.csc`; `.` se coincide.
+  for f in fin:
+    if f.nome == file:
+      let d = cartellaProgetto(principale, f.dir, sis)
+      let r = relativePath(d, f.dir).replace('\\', '/')
+      return if r.len == 0: "." else: r
+  "."

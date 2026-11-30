@@ -834,8 +834,8 @@ catalogo:
     "Ho scritto il rinvio a $1; la decisione non è stata registrata: $2",
     "I wrote the pointer to $1; the decision was not recorded: $2"
   voce kRegAltreCartelle,
-    "altre cartelle aperte non trovano questo registro e continuano a dire «nessun registro», finché non approvi da lì o non indichi il registro con [Registro delle decisioni]",
-    "other open folders do not find this register and keep saying “no register”, until you approve from there or name the register with [Decision register]"
+    "le cartelle aperte fuori da $1 non trovano questo registro: per usarlo anche lì scegli «Il registro è in un'altra cartella…» alla prossima Nuova decisione, o indica il registro con [Registro delle decisioni]",
+    "open folders outside $1 do not find this register: to use it there too, choose “The register is in another folder…” at the next New decision, or name the register with [Decision register]"
   voce kRegNotaRinvio,
     "rinvio a $1 scritto in $2",
     "pointer to $1 written in $2"
@@ -890,6 +890,40 @@ catalogo:
   voce kDRegistraApprova,
     "una decisione registrata e approvata ($1)",
     "a decision recorded and approved ($1)"
+
+  # : il tempo massimo dei comandi `bcdd` (TM3-TM9); $1 = «bcdd check Luce.csc», $2 = i secondi del limite
+  voce kAttesaTitolo,
+    "bcdd non risponde",
+    "bcdd is not responding"
+  voce kAttesaTesto,
+    "Il comando «$1» non ha risposto entro $2 secondi.<br>Riprova: aspetto altri $2 secondi.<br>Interrompi: fermo il comando e chiudo l'editor.",
+    "The command “$1” did not respond within $2 seconds.<br>Retry: I wait another $2 seconds.<br>Stop: I stop the command and close the editor."
+  voce kAttesaTestoAzione,
+    "Il comando «$1» non ha risposto entro $2 secondi.<br>Riprova: aspetto altri $2 secondi.<br>Interrompi: fermo il comando, l'azione non viene completata e rileggo le cartelle.",
+    "The command “$1” did not respond within $2 seconds.<br>Retry: I wait another $2 seconds.<br>Stop: I stop the command, the action is not completed and I reload the folders."
+  voce kAttesaRiprova,
+    "Riprova",
+    "Retry"
+  voce kAttesaInterrompi,
+    "Interrompi",
+    "Stop"
+  voce kComandoInterrotto,
+    "Ho interrotto «$1», che non rispondeva: l'azione non è completata.",
+    "I stopped “$1”, which was not responding: the action is not completed."
+  voce kAvvioInterrotto,
+    "bcdd-editor: avvio interrotto: «$1» non ha risposto entro $2 secondi",
+    "bcdd-editor: start-up stopped: “$1” did not respond within $2 seconds"
+  # un file che `bcdd` non ha controllato non si scrive
+  voce kFileSaltato,
+    "$1 non è stato controllato da bcdd: correggilo e premi Ricarica.",
+    "$1 was not checked by bcdd: fix it and press Reload."
+  # : al clic su Approva il numero non è più nel registro
+  voce kRegistroDelleDecisioni,
+    "delle decisioni",
+    "of decisions"
+  voce kApNonPiuNelRegistro,
+    "$1 non è più nel registro $2: non approvo. Premi Ricarica.",
+    "$1 is no longer in the register $2: I am not approving. Press Reload."
 
 proc componi(modello: string, a: openArray[string]): string =
   ## 008:4:1 Sostituzione dei segnaposto in un solo passaggio: il testo inserito non si rilegge.

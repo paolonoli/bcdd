@@ -394,3 +394,17 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 /* La Scheda non perde il testo: «Da approvare» ha un'altezza massima e scorre al suo interno; il testo ha un'altezza minima */
 #scheda-approva { flex: 0 0 auto; max-height: 40vh; overflow-y: auto; box-sizing: border-box; }
 #scheda-righe { flex: 0 0 auto; min-height: 10rem; }
+
+/* ====: la schermata di avvio. Niente animazioni né transizioni (con l'inoltro X di SSH ogni passo ridisegna la finestra): la barra
+   avanza solo quando il programma dice che un file è stato letto. ==== */
+.avvio { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.avvio[hidden] { display: none; }
+.avvio-box { display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 22rem; max-width: 90%; text-align: center; }
+.avvio-logo { width: 96px; height: 96px; }
+.avvio-nome { font-size: 1.5rem; font-weight: 600; }
+.avvio-barra { width: 100%; height: .75rem; border: 1px solid var(--border2); border-radius: var(--r-pill); background: var(--well); overflow: hidden; margin-top: .75rem; }
+.avvio-riempi { width: 0; height: 100%; background: linear-gradient(90deg, #1b4fb8 0%, #2f7ae5 55%, #6cb6ff 100%); border-radius: var(--r-pill); }
+.avvio-conto { min-height: 1.2em; }
+
+/* un file che bcdd non ha controllato resta nell'elenco della cartella, spento e senza apertura */
+.car-file.saltato { opacity: .65; cursor: default; font-style: italic; }

@@ -4,6 +4,7 @@
 # `edgtkfin` (GTK3 + WebKit2GTK 4.1, Linux) oppure `edwebview2` (WebView2, Windows); entrambi offrono le stesse procedure, le sole che
 # `edfinestra` usa per la finestra, la vista web e i processi. Nessuna chiusura: gli ascoltatori sono procedure `nimcall` senza ambiente.
 import std/strutils
+when defined(bcddEditorProva): import std/os
 type
   RispostaJs* = proc(valore: string, haValore: bool, errore: string, dato: int) {.nimcall.}
     ## Come è finita una valutazione di JavaScript nella pagina: `valore` è il risultato in testo (se `haValore`), `errore` il messaggio
@@ -21,6 +22,7 @@ type
     titolo*: string
     html*: string                                   ## la pagina, senza i programmi JavaScript
     script*: seq[string]                            ## i programmi JavaScript da eseguire a pagina costruita, in ordine
+    giorno*: bool                                   ## il tema ricordato è «giorno»: il colore di fondo della vista prima del disegno lo segue
     dimensioniProva*: string                        ## solo la versione di prova: "LxA" (BCDD_EDITOR_PROVA_DIM), vuoto per quella di partenza
 
   Scelta* = object
@@ -42,3 +44,48 @@ proc sceltaDaGancio*(finta: string): Scelta =
   if finta == "-": return
   for p in dividiElenco(finta):
     if p[0] == '!': result.rifiutate.add p[1 .. ^1] else: result.cartelle.add p
+
+# 007:2:2 il tempo massimo dei comandi `bcdd` che la finestra aspetta. Il livello di piattaforma aspetta il processo fino al limite
+# (30 s per lancio, orologio monotono); allo scadere mostra una finestra di dialogo nativa e modale con «Riprova» e «Interrompi» (il ciclo della pagina è fermo
+# dentro il lancio: una finestra della pagina non si disegnerebbe, LESSON-TECH-053).
+type
+  EsitoLancio* = enum
+    elNormale                     ## il processo è finito (entro il limite o dopo «Riprova»)
+    elInterrotto                  ## la persona ha scelto «Interrompi» e il processo era ancora vivo: è stato fermato (o abbandonato)
+    elInterrottoFinito            ## «Interrompi», ma intanto il processo era finito: il suo esito è vero (TM6)
+
+var
+  attesaBcdd*: bool               ## TM9: dentro un lancio, anche con la finestra di dialogo aperta: i messaggi della pagina e il cambio di fuoco non si eseguono
+  esitoLancio*: EsitoLancio       ## com'è finito l'ultimo `lanciaSincrono`
+  inApertura*: bool               ## TM7: dal primo `check` del caricamento al primo disegno del modello: «Interrompi» chiude l'editor
+
+const limiteLancioPredefinitoMs* = 30_000
+
+when defined(bcddEditorProva):
+  var sequenzaAttesa = getEnv("BCDD_EDITOR_PROVA_ATTESA")          # nomi solo nella versione di prova (TM10)
+
+  proc limiteLancioMs*(): int =
+    ## Il limite di un lancio in millisecondi: 30 000; la versione di prova lo legge da BCDD_EDITOR_PROVA_LIMITE.
+    result = limiteLancioPredefinitoMs
+    let v = getEnv("BCDD_EDITOR_PROVA_LIMITE")
+    if v.len > 0:
+      try:
+        let n = parseInt(v)
+        if n > 0: result = n
+      except ValueError: discard
+
+  proc rispostaAttesaProva*(): char =
+    ## La risposta alla finestra di dialogo: la prossima lettera di BCDD_EDITOR_PROVA_ATTESA (`R` Riprova, `I` Interrompi); finita la sequenza, `I`.
+    if sequenzaAttesa.len == 0: return 'I'
+    result = if sequenzaAttesa[0] == 'R': 'R' else: 'I'
+    sequenzaAttesa = sequenzaAttesa[1 .. ^1]
+
+  proc messaggioProvaAttesa*(): string =
+    ## TM9/AC-640: un messaggio della pagina (JSON) che la prova consegna al programma mentre la finestra di dialogo è aperta.
+    getEnv("BCDD_EDITOR_PROVA_MSG_ATTESA")
+else:
+  proc limiteLancioMs*(): int = limiteLancioPredefinitoMs
+  proc rispostaAttesaProva*(): char = 'I'
+  proc messaggioProvaAttesa*(): string = ""
+
+proc secondiDi*(ms: int): int = max(1, (ms + 500) div 1000)

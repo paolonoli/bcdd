@@ -149,9 +149,11 @@ function applicaTema(notte) {
 function cambiaTema() {
   var notte = !document.body.classList.contains('tema-notte');
   applicaTema(notte);
-  try { localStorage.setItem('bcdd-tema', notte ? 'notte' : 'giorno'); } catch (e) { /* la pagina funziona anche senza */ }
+  // il programma ricorda il tema in un file (una sola fonte, sui due sistemi); nessun ridisegno in risposta, non si passa da invia
+  window.webkit.messageHandlers.nimBridge.postMessage({azione: 'tema', tema: notte ? 'notte' : 'giorno'});
 }
-try { if (localStorage.getItem('bcdd-tema') === 'giorno') applicaTema(false); } catch (e) { /* idem */ }
+// il tema di partenza lo decide il programma (classe del corpo); qui si allinea solo il pulsante
+if (document.body.classList.contains('tema-giorno')) applicaTema(false);
 $('b-tema').addEventListener('click', cambiaTema);
 
 // ---- la lingua dell'interfaccia: le etichette fisse della pagina portano data-t (testo), data-t-title,
@@ -2589,6 +2591,15 @@ $('t-fuori').addEventListener('click', () => { vista = 'fuori'; puntato = null; 
 $('t-dentro').addEventListener('click', () => { if (haVistaDentro(entita(corrente))) { vista = 'dentro'; puntato = null; chiudiModulo(); ridisegna(); } });
 
 // ---- le chiamate dal programma
+// l'avanzamento della schermata di avvio: `n` file letti su `m`. La barra si muove per passi veri, uno per file letto dal programma.
+function bcddAvvio(n, m) {
+  var av = $('avvio');
+  if (!av || av.hidden) return;
+  var p = m > 0 ? Math.round(n * 100 / m) : 0;
+  $('avvio-riempi').style.width = p + '%';
+  av.querySelector('.avvio-barra').setAttribute('aria-valuenow', String(p));
+  $('avvio-conto').textContent = T('avvio_file', n, m);
+}
 function bcddDisegna(testo, ora, esito, seleziona) {
   M = JSON.parse(testo);
   M.entita.forEach(applicaVariante);          // BCDD/
@@ -2626,7 +2637,11 @@ function bcddDisegna(testo, ora, esito, seleziona) {
   $('avviso').hidden = true;
   mostraDoppi();
   mostraGiornale();
+  // un file cambiato fuori non si scrive: il modulo aperto si chiude e i suoi valori si perdono (nessuno stato non salvato oltre il modulo stesso)
+  if (ultimoEsito && ultimoEsito.cambiato) { chiudiModulo(); chiudiScheda(); }
   ridisegna();
+  mostraSaltati();
+  $('avvio').hidden = true;                 // il disegno è pronto, la schermata di avvio sparisce subito (nessun tempo minimo)
   if (rinominaDopo) { var rd = rinominaDopo; rinominaDopo = null; if (rinomEsiste(rd)) apriRinomina(rd); }
   // un errore che parla di righe precise: la casella di testo si apre su quelle righe
   if (ultimoEsito && ultimoEsito.casella) {
@@ -3067,9 +3082,85 @@ function voceTesto(x) {
   return T('ap_voce_' + x.genere, x.nome);
 }
 function numeroValido() { return appr !== null && DECISIONE.test(appr.numero.trim()); }
+// Approva è acceso solo se il numero è una riga di decisione del registro (in qualunque stato, A8).
+// Il caso: 'si' (c'è), 'assente' (A2: registro valido, numero non trovato), 'usato' (A3: già usato, mai registrato), 'senza' (A4: nessun registro),
+// 'errore' (A5: registro che non si può usare), 'forma' (il campo non ha ancora la forma D-n: nessun giudizio sul registro).
+// RL-6 respinta dall'operatore: una decisione `Superato` scritta a mano è accettata (A8): basta che esista; per rifiutarla si cambia solo questa funzione
+// (e la sua gemella `decisioneAccettata` in edfinestra.nim, che rifà il controllo al clic, A6).
+function decisioneAccettata(ri, n) { return ri.reg.righe[n] !== undefined; }
+function statoNumero(fx) {
+  var ri = regInfo(fx), sc = fx ? fx.scrive : null;
+  var num = appr ? appr.numero.trim() : '';
+  var forma = DECISIONE.test(num);
+  var n = forma ? String(parseInt(num.substring(2), 10)) : '';
+  var cit = forma && fx && fx.citati ? fx.citati[n] : undefined;
+  if (ri.reg) {
+    if (!forma) return {caso: 'forma'};
+    if (decisioneAccettata(ri, n)) return {caso: 'si'};
+    if (cit !== undefined) return {caso: 'usato', 'file': cit};
+    return {caso: 'assente'};
+  }
+  if (fx && fx.regErrore) return {caso: 'errore', motivo: rifMotivo(fx.regErrore)};
+  if (sc && sc.stato === 'rifiuto' && !(sc.motivo && sc.motivo.cod === 'u4' && sc.offriRinvio)) return {caso: 'errore', motivo: motivoScrive(sc)};
+  if (cit !== undefined) return {caso: 'usato', 'file': cit};
+  return {caso: 'senza'};
+}
+function numeroApprovabile() {
+  if (!numeroValido()) return false;
+  var o = oggettoSel();
+  var fx = o && M && M.ext ? M.ext[o.file] : null;
+  return statoNumero(fx).caso === 'si';
+}
 // : il registro del file, il menu delle decisioni, «Nuova decisione» e il campo del numero.
 // `ctx` = {cosa: () => il testo iniziale di «Cosa approva», pronto: () => ci sono le scelte per approvare, base: () => l'azione di approvazione senza `decisione` e `nuova`}.
 // Ritorna la funzione che riaccende o spegne «Nuova decisione» (la chiama `aggiorna` del modulo).
+// K5, K6, M10: dove è usata una decisione. Gli usi li calcola il programma dai `STATUS RATIFIED BY` dei file letti (`registri[chiave].usi[n]`:
+// {righe, file, elenco: [[file, blocco, [ID o '' per l'intestazione]]]}); qui si compone il testo. Non si scrive niente da nessuna parte.
+function usiDi(fx, num) {
+  var rg = fx && fx.chiaveReg && M.registri ? M.registri[fx.chiaveReg] : null;
+  return rg && rg.usi ? (rg.usi[String(num)] || null) : null;
+}
+function usiAltri(k) { return k === 1 ? T('usi_altro_1') : T('usi_altri', k); }      // K = 1: «… e un altro file» / «… and 1 more file»
+function usiNumeri(u) {
+  return T('usi_approva', T(u.righe === 1 ? 'usi_riga_1' : 'usi_riga_n', u.righe), T(u.file === 1 ? 'usi_file_1' : 'usi_file_n', u.file));
+}
+// K6: la riga di conteggio e poi un file per riga (`FILE, NOME: ID1, ID2, …`); T5 (40 righe, 4000 caratteri) contando le `giaRighe` righe e i `giaCar`
+// caratteri già mostrati (la riga del registro). Oltre, si tronca a riga intera e l'ultima è «… e altri K file» (K = file con righe non mostrate).
+function usiRighe(u, dn, giaRighe, giaCar) {
+  var conta = u ? usiNumeri(u) : T('usi_nessuna', dn);
+  var righe = (u ? u.elenco : []).map((e) => e[0] + ', ' + e[1] + ': ' + e[2].map((id) => (id === '' ? T('usi_intestazione') : id)).join(', '));
+  var lung = (t) => Array.from(t).length;
+  var tot = giaRighe + 1, car = giaCar + lung(conta);
+  var tutte = righe.reduce((a, r) => a + lung(r), 0);
+  var k = righe.length;
+  if (tot + righe.length > 40 || car + tutte > 4000) {
+    // non ci stanno tutte: ci vuole anche la riga «… e altri K file» (di K cifre)
+    k = 0;
+    var c = car;
+    while (k < righe.length) {
+      var rimasti = {};
+      for (var h = k + 1; h < righe.length; h++) rimasti[u.elenco[h][0]] = 1;
+      var coda = lung(usiAltri(Object.keys(rimasti).length));
+      if (tot + k + 1 + 1 > 40 || c + lung(righe[k]) + coda > 4000) break;
+      c += lung(righe[k]);
+      k++;
+    }
+  }
+  var nascosti = {};
+  for (var i = k; i < righe.length; i++) nascosti[u.elenco[i][0]] = 1;
+  var out = [conta].concat(righe.slice(0, k));
+  if (k < righe.length) out.push(usiAltri(Object.keys(nascosti).length));
+  return out;
+}
+function usiScrivi(box, u, dn, giaRighe, giaCar) {
+  var r = usiRighe(u, dn, giaRighe, giaCar);
+  box.appendChild(el('div', 'rif-testa', r[0]));
+  if (r.length > 1) {
+    var cd = el('div', 'rif-testo');
+    r.slice(1).forEach((t) => cd.appendChild(el('div', 'rif-riga', t)));      // T7: testo, mai HTML
+    box.appendChild(cd);
+  }
+}
 function regInfo(fx) {
   // il registro come lo vede il modulo: {reg: il suo oggetto nel modello o null, motivo: perché il menu è spento, riga: la riga «registro: …»}
   var sc = fx ? fx.scrive : null;
@@ -3198,7 +3289,8 @@ function campoNumero(box, aggiorna, ctx) {
     aggiorna();
   };
   voci.forEach((v) => {
-    var testo = v.num + ' — ' + v.titolo + (v.stato ? ' (' + v.stato + ')' : '') + (v.volte > 1 ? ' ' + T('ap_menu_volte', v.volte) : '');
+    var testo = v.num + ' — ' + v.titolo + (v.stato ? ' (' + v.stato + ')' : '') + (v.volte > 1 ? ' ' + T('ap_menu_volte', v.volte) : '') +
+      ' · ' + (v.righe > 0 ? T('usi_voce', T(v.righe === 1 ? 'usi_riga_1' : 'usi_riga_n', v.righe), T(v.file === 1 ? 'usi_file_1' : 'usi_file_n', v.file)) : T('usi_voce_nessuna'));   // M10
     var b = el('button', 'btn neutro ap-voce-menu', testo);
     b.type = 'button';
     b.id = 'a-voce-' + v.n;
@@ -3251,8 +3343,23 @@ function campoNumero(box, aggiorna, ctx) {
     var puo = sc && (sc.stato !== 'rifiuto' || sc.offriRinvio) && (!ctx.pronto || ctx.pronto());
     nuova.disabled = !puo;
     nuova.title = puo ? T('ap_nuova_aiuto') : (sc && sc.stato === 'rifiuto' && !sc.offriRinvio ? motivoScrive(sc) : T('ap_nuova_scelte'));
+    var stn = statoNumero(fx);
+    var offri = numeroValido() && (stn.caso === 'assente' || (stn.caso === 'senza' && !(fx && fx.citati && fx.citati[String(parseInt(appr.numero.trim().substring(2), 10))] !== undefined)));
+    nuovaNum.hidden = !offri;
+    if (offri) {
+      nuovaNum.textContent = T('ap_nuova_numero', appr.numero.trim());
+      nuovaNum.disabled = !puo;
+      nuovaNum.title = nuova.title;
+    }
   };
   box.appendChild(nuova);
+  // «Nuova decisione D-n» con il numero scritto nel campo (non se il numero è già usato e mai registrato, A3)
+  var nuovaNum = pulsante('a-nuova-num', '', 'neutro', () => {
+    var numero = appr.numero.trim();
+    apriDecisione(o, fx, ctx, numero);
+  });
+  nuovaNum.hidden = true;
+  box.appendChild(nuovaNum);
   // il campo del numero
   var l = el('label', null, T('ap_numero'));
   i.id = 'a-num';
@@ -3268,21 +3375,32 @@ function campoNumero(box, aggiorna, ctx) {
   libero.textContent = fx ? T('ap_libero', 'D-' + fx.libero) : '';
   var notaReg = el('div', 'muto piccolo');
   notaReg.id = 'a-num-reg';
+  var rinfrescaNuovaCorrente = () => { if (typeof rinfrescaNuova === 'function') rinfrescaNuova(); };
+  var notaUsi = el('div', 'muto piccolo');       // K6: gli usi della decisione del campo, sotto la riga di P4
+  notaUsi.id = 'a-num-usi';
   mostra = () => {
     err.textContent = appr.numero.trim() !== '' && !numeroValido() ? T('ap_numero_err') : '';
     var r = '';
-    if (fx && ri.reg && numeroValido()) {
-      var n = String(parseInt(appr.numero.trim().substring(2), 10));
-      var rr = ri.reg.righe[n];
-      if (rr !== undefined) r = T('ap_gia_nel_registro', appr.numero.trim(), rr);
-      else r = T('ap_non_nel_registro', appr.numero.trim());
-    }
+    var stn = statoNumero(fx);
+    var numTxt = appr.numero.trim();
+    if (stn.caso === 'si') r = T('ap_gia_nel_registro', numTxt, ri.reg.righe[String(parseInt(numTxt.substring(2), 10))]);
+    else if (stn.caso === 'assente') r = T('ap_non_nel_registro', numTxt);
+    else if (stn.caso === 'usato') r = T('ap_usato_non_registrato', numTxt, stn.file);
+    else if (stn.caso === 'senza') r = T('ap_senza_registro');
+    else if (stn.caso === 'errore') r = T('ap_registro_errore', '', stn.motivo);
     notaReg.textContent = r;
+    rinfrescaNuovaCorrente();
+    svuota(notaUsi);
+    if (fx && ri.reg && numeroValido()) {
+      var n2 = String(parseInt(appr.numero.trim().substring(2), 10));
+      if (ri.reg.righe[n2] !== undefined) usiScrivi(notaUsi, usiDi(fx, n2), appr.numero.trim(), 1, Array.from(r).length);
+    }
   };
   i.addEventListener('input', () => { appr.numero = i.value; mostra(); aggiorna(); });
   l.appendChild(i);
   l.appendChild(libero);
   l.appendChild(notaReg);
+  l.appendChild(notaUsi);
   l.appendChild(err);
   box.appendChild(l);
   mostra();
@@ -3311,10 +3429,20 @@ function senzaFineRiga(s) {
   if (/[\u0000-\u001f\u007f]/.test(t)) return null;
   return t.replace(/^ +| +$/g, '');
 }
-function apriDecisione(o, fx, ctx) {
+function apriDecisione(o, fx, ctx, idScritto) {
   window.webkit.messageHandlers.nimBridge.postMessage({azione: 'rinvio_azzera'});     // nessun ridisegno in risposta: non si passa da invia()
   nd = {chiave: chiaveSel(), 'file': o.file, ctx: ctx, modo: 'crea', attesa: false, errore: '', idToccato: false, base: ctx.base(),
     campi: {id: 'D-' + fx.libero, data: oggiLocale(), chi: M.chi || '', cosa: ctx.cosa(), perche: '', stato: 'chiuso'}};
+  // V19-V21: se la creazione di U3 comincerebbe un secondo registro e un'altra cartella aperta ne ha già uno, «Il registro è in un'altra cartella…»
+  // parte selezionato con quel registro (lo sceglie il programma, dal nome del file (mai un percorso dalla pagina)) e l'ID parte dal primo libero del candidato
+  var cand = fx.scrive && fx.scrive.stato === 'crea' && fx.scrive.offriRinvio ? fx.scrive.candidato : null;
+  if (cand) {
+    nd.modo = 'rinvio';
+    nd.campi.id = 'D-' + cand.libero;
+    invia({azione: 'rinvio_candidato', 'file': o.file});
+  }
+  // «Nuova decisione D-n» parte col numero scritto nel campo, che conta come scritto dalla persona (V22 non lo ricalcola)
+  if (idScritto) { nd.campi.id = idScritto; nd.idToccato = true; }
   ridisegnaDecisione();
   var f = $('nd-chi');
   if (f && nd.campi.chi === '') f.focus();
@@ -3450,12 +3578,27 @@ function ridisegnaDecisione() {
       r.name = 'nd-modo';
       r.id = 'nd-modo-' + x[0];
       r.checked = nd.modo === x[0];
-      r.addEventListener('change', () => { if (r.checked) { nd.modo = x[0]; ridisegnaDecisione(); } });
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        nd.modo = x[0];
+        // V22: passando da una scelta all'altra l'ID si ricalcola per il registro della scelta, solo se è ancora il valore proposto dall'editor
+        if (!nd.idToccato) {
+          var rsm = M.rinvioScelto || {};
+          if (x[0] === 'crea') nd.campi.id = 'D-' + fx.libero;
+          else if (rsm.percorso && rsm.file === nd.file && !rsm.errore && rsm.libero) nd.campi.id = 'D-' + rsm.libero;
+        }
+        ridisegnaDecisione();
+      });
       lb.appendChild(r);
       lb.appendChild(el('span', null, x[0] === 'crea' ? (sc.stato === 'crea' ? T('nd_crea_registro', sc.mostra) : T('nd_u4_scelta')) : T('nd_altra')));
       sce.appendChild(lb);
     });
     box.appendChild(sce);
+    if (sc.candidato) {
+      var avv = el('div', 'muto piccolo', T('nd_candidato', sc.candidato.mostra));      // V21, V22: resta visibile anche con la creazione selezionata
+      avv.id = 'nd-candidato';
+      box.appendChild(avv);
+    }
     if (nd.modo === 'rinvio') {
       var rs = M.rinvioScelto || {};
       var scelto = rs.percorso && rs.file === nd.file;
@@ -3565,7 +3708,7 @@ function ridisegnaApprova() {
     if (!ok) return;
     var n = 0;
     for (var kk in appr.scelte) if (appr.scelte[kk]) n++;
-    ok.disabled = !numeroValido() || (modo === 'elenco' && n === 0);
+    ok.disabled = !numeroApprovabile() || (modo === 'elenco' && n === 0);
   };
   if (modo === 'elenco') {
     if (!appr) appr = {chiave: chiave, modo: 'elenco', scelte: {}, ids: [], numero: ''};
@@ -3869,7 +4012,8 @@ function rifMotivo(v) {
     case 'RF-5': return T('rf5', a, b);
     case 'RF-6': return T('rf6', T('rf6_' + a, b));
     case 'RF-7': return T('rf7', 'D-' + v.num, a);
-    case 'RF-8': return T('rf8', 'D-' + v.num);
+    case 'RF-8': return T('rf8', a, b);          // il file e fino a dove si è cercato
+    case 'RF-13': return T('rf13', a, T('rf13_' + b));
     case 'RF-9': return T('rf9', a);
     case 'RF-10': return T('rf10', a, b);
     case 'RF-11': return T('rf11', T('rf11_' + a), b);
@@ -3890,6 +4034,9 @@ function rifVoceEsterna(tip, v, fissa, oggetto, chiave) {
     box.appendChild(cd);
     if (v.oltre) box.appendChild(el('div', 'rif-testa', '…'));
     if (v.volte > 1) box.appendChild(el('div', 'rif-testa', T('rife_dec_volte', 'D-' + v.num, v.volte)));
+    // K6: dove è citata la decisione nelle cartelle aperte
+    var fxu = M && M.ext ? M.ext[oggetto.file] : null;
+    usiScrivi(box, usiDi(fxu, v.num), 'D-' + v.num, 1, Array.from(v.testo).length);
   } else if (v.t === 'url') {
     box.appendChild(el('div', 'rif-testa', T('rife_url_testa', v.eti)));
     box.appendChild(el('div', 'rif-testo', v.dest));
@@ -4327,7 +4474,7 @@ function ridisegnaApprovaBlocco(o, box, chiave) {
   box.appendChild(l);
   var ok;
   var rn = null;
-  var aggiorna = () => { if (rn) rn(); if (ok) ok.disabled = !numeroValido(); };
+  var aggiorna = () => { if (rn) rn(); if (ok) ok.disabled = !numeroApprovabile(); };
   rn = campoNumero(box, aggiorna, {
     cosa: () => o.file + ', ' + (profilo ? o.nome : (o.nome_proprio || o.nome)) + ': ' + T(profilo ? 'nd_cosa_profilo' : 'nd_cosa_forme'),
     pronto: null,
@@ -4370,10 +4517,14 @@ function ridisegnaCartelle() {
     g.appendChild(el('div', 'car-percorso mono muto piccolo', c.percorso));
     if (c.file.length === 0) g.appendChild(el('div', 'car-vuoto muto piccolo', T('cartella_senza_file')));
     c.file.forEach((f) => {
-      var b = el('button', 'car-file' + (f.fuori ? ' fuori' : ''), f.nome);
+      var b = el('button', 'car-file' + (f.fuori ? ' fuori' : '') + (f.saltato !== undefined ? ' saltato' : ''), f.saltato !== undefined ? f.nome + ' — ' + T('saltato_nota') : f.nome);
       b.type = 'button';
       b.setAttribute('data-id', 'fil:' + i + '/' + f.nome);
-      if (f.fuori) {
+      if (f.saltato !== undefined) {
+        // un file che bcdd non ha controllato resta nell'elenco della sua cartella, con la prima riga dell'errore nel title; un clic non lo apre
+        b.title = f.saltato;
+        b.setAttribute('aria-disabled', 'true');
+      } else if (f.fuori) {
         var d = (M.doppi || []).filter((x) => x.nome === f.nome)[0];
         b.title = T('file_fuori_titolo', d ? d.tenuta : '');
         b.setAttribute('aria-disabled', 'true');
@@ -4390,6 +4541,39 @@ function ridisegnaCartelle() {
     box.appendChild(g);
   });
 }
+// ---- (FS4, FS5): i file che bcdd non ha controllato: una finestra della pagina (il ciclo ora è libero) con un file per riga,
+// `CARTELLA/FILE — PRIMA RIGA DELL'ERRORE`, al più 20 e poi «… e altri K file». Compare solo se nell'insieme c'è un file che prima non c'era (`saltatiNuovi`, deciso dal programma).
+function chiudiSaltati() {
+  var v = $('saltati-vela');
+  svuota(v);
+  v.hidden = true;
+}
+function mostraSaltati() {
+  var v = $('saltati-vela');
+  var ss = (M && M.saltati) || [];
+  if (ss.length === 0) { chiudiSaltati(); return; }
+  if (!M.saltatiNuovi) return;
+  svuota(v);
+  v.hidden = false;
+  var box = el('div', 'dec-box modulo');
+  box.id = 'saltati-box';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.appendChild(el('div', 'titolo', T('saltati_titolo')));
+  box.appendChild(el('div', 'cc-msg', T('saltati_testo')));
+  var lista = el('div', 'rif-testo mono piccolo');
+  lista.id = 'saltati-elenco';
+  ss.slice(0, 20).forEach((x) => lista.appendChild(el('div', 'rif-riga', rinFile(x.cartella, x.file) + ' \u2014 ' + x.errore)));      // testo, mai HTML
+  if (ss.length > 20) lista.appendChild(el('div', 'rif-riga', ss.length - 20 === 1 ? T('saltati_un_altro') : T('saltati_altri', ss.length - 20)));
+  box.appendChild(lista);
+  var rg = el('div', 'riga-btn');
+  rg.appendChild(pulsante('saltati-chiudi', T('saltati_chiudi'), 'primario', chiudiSaltati));
+  box.appendChild(rg);
+  v.appendChild(box);
+  var cb = $('saltati-chiudi');
+  if (cb) cb.focus();
+}
+$('saltati-vela').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') chiudiSaltati(); });
 function mostraDoppi() {
   var dd = (M && M.doppi) || [];
   if (dd.length === 0) return;

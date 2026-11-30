@@ -38,6 +38,10 @@ bcdd-editor --lang it --dir FOLDER
   the entities of the folder.
 - `--lang it` or `--lang en` chooses the language (section 9).
 
+After the folders are chosen, while the files are loading, the start screen appears: the logo, the name and the version
+of the program, a progress bar with the number of files loaded (for example “12 of 30 files”), the copyright and the
+licences. The screen disappears when the window shows the entities.
+
 The set of open folders is managed with the “Folders” button, at the top of the Entities area (section 2). The
 pane that opens lists the `.csc` files of each folder; the highlighted folder is the one where new files are created, and it is changed by
 clicking the folder or one of its files. “Add folder…” reopens the folder chooser; “Remove folder” removes the
@@ -136,6 +140,20 @@ button is in the “More…” menu. These actions ask for confirmation with a s
 the connector and that of the entity of the part remain. “Undo the last action” rewrites the files as they were
 before the last action, while the window stays open; if a file has meanwhile changed outside the editor, it does not write and says so.
 
+Some actions write more than one file:
+
+- “New connector between two parts”;
+- “Connect to…”, when it adds two lines;
+- “Disconnect …”, on a connector between two parts;
+- “+ Public connector”, with a new connector;
+- “+ Part”, with a new entity;
+- “Move to…”;
+- “Remove the entity…”.
+
+These actions are either carried out in full, or the files already written are put back as they were; if a write
+fails, the message reports it. A `.csc` file created by the action is not removed, and the message names it. After an
+action that failed, “Undo the last action” undoes the last action that succeeded before it, not the failed action.
+
 Parts can also be managed from the tree: dragging an entity onto another one puts it inside as a part; in the Card of
 an entity there are “Put inside…”, “Move to…” and “Move to top level…” (the last one brings it back to the top level).
 
@@ -182,6 +200,11 @@ text box a text with errors is written anyway, and the lines turn red with the m
 An approved line opens neither a form nor a text box: it is a contract. To change it, a new version is prepared with
 “New version” (section 7).
 
+The forms of the Card and the Workbench buttons write a file only if it is still as it was when the window showed it.
+If another program has changed it in the meantime, the editor does not write it and says so (“NAME changed after you read
+it: look at it as it is now and try again”): the Card shows the file as it is on disk, the open form closes and the
+values entered are lost. The text box performs the same check.
+
 “Complete (asks the language model)” asks a language model what the chosen entity or connector is missing,
 through `bcdd refine` (chapter 8). “Fast” and “Accurate” choose the model. The questions are answered, the proposals are accepted or
 discarded (“Accept”, “Discard”) and only “Write the accepted lines” writes: the new lines remain pending approval.
@@ -205,6 +228,22 @@ it prevents approval (section 7) and the use of “Complete”. “Closed” and
 file contains formulas on scenarios (`SCENARIO`), which `bcdd check` does not evaluate, the status says “No errors; formulas not
 evaluated” and the section “Checks that bcdd does not execute” lists the lines concerned. The checks of `bcdd check` are
 listed in appendix B.
+
+**Files not checked.** If `bcdd` cannot check a file (for example because it cannot be read, is not encoded in UTF-8
+or is too large), the editor skips it and continues with the others. When loading has finished, the “Files not
+checked” window lists the skipped files, each with its folder and the first line of the error, and has a “Close”
+button. A skipped file stays out of the model: it does not appear in the tree or on the Workbench, and the editor does
+not write it. In the “Folders” pane it stays in the list of its folder with the note “not checked”, and the error
+appears when the pointer hovers over it. After the file has been corrected, “Reload” brings it back into the model.
+The window appears again only if there is a new file among the skipped files.
+
+**Time limit.** Every `bcdd` command launched by the editor has 30 seconds to respond. The exception is “Complete”,
+which has its own time limit for the response of the language model (120 seconds by default). The typical case is a
+network folder that does not respond. When the time runs out, the window “bcdd is not responding” appears, which names
+the command and offers two buttons. “Retry” waits another 30 seconds for the same command, without launching it again,
+and when the time runs out the window appears again. “Stop” stops the command. During start-up, “Stop” closes the
+editor. Once the editor is running, the action is not completed; if the action writes more than one file, the files
+already written are put back as they were (section 3); finally the editor reads the folders again.
 
 To see the same report in a terminal, the command is run from the folder of the file:
 
@@ -257,19 +296,38 @@ The Markdown documents are read when the folders are opened and at every “Relo
 
 **Decisions.** `D-` followed by a number (for example `D-1` in `STATUS RATIFIED BY D-1`) is a reference to the
 decision register, and the preview shows its row. The register is the file given by the definition
-`-- [Registro delle decisioni]: percorso.md`, or, without a definition, the first `WORK_REGISTER.md` found starting
-from the folder of the file and going up towards the root. A decision row begins with `| D-` and a number:
+`-- [Registro delle decisioni]: percorso.md` in the `.csc` file (the English form `[Decision register]:` is also
+valid). Without a definition, the register is the first `WORK_REGISTER.md` with decision rows found by searching from
+the folder of the file. The search starts from the folder of the file and goes up to the main folder, which is
+included, and never beyond. The main folder is the first one in the “Folders” list (section 1). For a file in an open
+folder outside the main folder only that folder is examined. A register outside these folders is indicated through
+the definition in the `.csc` file or through a pointer file. A `WORK_REGISTER.md` without decision rows and without a
+pointer is skipped. A `WORK_REGISTER.md` that cannot be read (over 4 MB, not encoded in UTF-8) stops the search; the
+unresolved reference gives the reason. A decision row begins with `| D-` and a number:
 
 ```
 | D-1 | 2026-11-28 | CSC Pressione 0.1 approved: whoever presses holds the button down for at least a tenth of a second |
 ```
 
+Below the register row the preview says where the decision is used, with the sentence “approves N lines in M files of
+the open folders”. One file per line follows, with the name of the block and the identifiers of the lines approved
+with that decision (`header` for the header of a block). If no line uses the decision, “no line in the open folders
+cites D-n” appears.
+
+**Pointer files.** A project can keep the register in another folder. A pointer file is a `WORK_REGISTER.md` without
+decisions, usually in the folder of the `.csc` files, that states where the register is with a line such as
+`[Decision register]: ../docs/WORK_REGISTER.md` (the Italian form `[Registro delle decisioni]:` is also valid). The
+destination is a `.md` file with decision rows. It is given with a path relative to the folder of the pointer or with
+an absolute path. It cannot itself be a pointer. A wrong pointer is an unresolved reference, and the search does not
+continue towards a register higher up. The preview says which register it used and, if there is one, the pointer. A
+pointer can be created from the “New decision” window (section 7).
+
 ![The Card of Lampada with the preview of the reference REQ-2 open on the comment: the path IMPIANTO.md#REQ-2, the text of the requirement and the “Open the file” button](immagini/editor-06-riferimento-en.png)
 
 ## 7. Approving
 
-Approving turns a line that is pending approval into a contract, with a decision reference written by hand
-(chapter 7).
+Approving turns a line that is pending approval into a contract, with a reference to a decision in the register
+(chapter 7 of the manual).
 The approval is performed by `bcdd ratify`; the editor prepares the command and shows the outcome.
 
 - In the Card of an entity or of a connector with yellow lines the list “Pending approval” appears, with one checkbox
@@ -279,11 +337,60 @@ The approval is performed by `bcdd ratify`; the editor prepares the command and 
   (“These will be approved:”) and of those that remain pending approval one by one, then asks for the reference. In an
   entity the guarantees are approved, not the header.
 
-The field “Decision reference (for example D-12)” accepts only `D-` followed by digits; without a valid value the
-button stays disabled. Below the field the editor shows the first free number of the register of the file (section 6), for
-example “First free number: D-3”, without writing it in the field: the number is not reserved, and the decision must be written
-in the register by the approver. If the number written is already in the register, the editor shows its row, for
-information.
+The form shows the register of the file (section 6), for example “Decision register: WORK_REGISTER.md”. Above the field
+“Decision reference (for example D-12)” there is the menu “Choose a decision from the register”: a drop-down list with
+a search field that filters by number or title, with the most recent decision at the top.
+
+Each item of the menu shows the number, a short title, the status if it is not closed and how many lines the decision
+has already approved (for example “· 3 lines in 2 files”). Decisions with the status `Superseded` (or `Superato`) do
+not appear. Choosing an item writes the number in the field and does not change the register: the approval results
+from the `STATUS RATIFIED BY` line that `bcdd ratify` writes in the `.csc` file.
+
+Below the field appear the register row and, as in the preview, “approves N lines in M files of the open folders” with
+the list of the files. The field can still be written by hand, but the approval button is enabled only if the number
+has the form `D-` followed by digits and is a decision in the register, in any status. For a number missing from the
+register the form says so and offers the “New decision D-n” button, with the number already filled in; a decision just
+added to the register by hand becomes visible after “Reload”. For a number already used in a `.csc` file of the open
+folders but missing from the register, the “New decision D-n” button is not offered: the meaning of the number must be
+written in the register by hand. Without a register, approval is possible only through “New decision”. With a register
+that cannot be used (for example a wrong pointer or a file that cannot be read) the approval button stays disabled,
+with the reason, until the register is corrected. When the button is clicked, the editor reads the register again from
+disk: if the number is no longer there, it does not approve and says so. Below the field the editor also shows the
+first free number, for example “First free number: D-3”, without writing it in the field: the number is not reserved.
+
+**New decision.** The “New decision” button, next to the menu, opens a window with six fields:
+
+- “ID”: proposed with the first free number;
+- “Date (YYYY-MM-DD)”: today's date;
+- “Who decides”: the value used last time;
+- “What it approves”: derived from what is being approved, for example `Comando.csc, Comando: whole connector`;
+- “Why”;
+- “Status”: “Closed”, “Open” or “In progress”.
+
+“Record and approve” stays disabled as long as a field is empty or not valid. An ID already present in the register,
+or already used as `RATIFIED BY` in a file of the open folders, is refused. Clicking the button writes a row after the
+last decision of the register, saves the previous text of the register in `WORK_REGISTER.md.prima` and then approves
+with that number. If the approval fails, the row stays in the register and the message says so; “Undo the last action”
+puts the `.csc` file back as it was and does not remove the row from the register. “Cancel” closes without writing.
+The editor does not change or remove the existing rows of the register.
+
+**Without a register.** If the file has no register, the window offers two choices: “The register is not there: I
+create it in PATH”, which creates a new register, and “The register is in another folder…”, which uses an existing
+register.
+
+With the first choice the editor creates `WORK_REGISTER.md` in the main folder, not in the folder of the file. The
+subfolders find it by going up: a model divided into subfolders therefore has a single register and a single numbering
+of the decisions. For a file in an open folder outside the main folder, the register is created in the folder of the
+file. After the write the editor warns if some open folders do not find the register created. The new register is in
+the language of the editor; the following rows follow the language of the register.
+
+The second choice opens a file chooser for a `.md` file with decisions. The editor writes in the main folder a pointer
+to that file (section 6) and records the decision in the register indicated. If another open folder already has a
+register, the window proposes this choice first, with that register, and warns: “the open folders already have the
+register PATH: a new register would start again from D-1”. “Change…” chooses another file, and creating a new register
+remains possible. If the main folder already contains a `WORK_REGISTER.md` without decisions, the editor does not
+replace it. With the second choice it adds a pointer at the end of the file (“I add a pointer at the end of
+WORK_REGISTER.md”); without the second choice, the first decision must be added by hand.
 
 The approval is not performed if the file has errors or unrecognised lines: the editor says so and lists the problems.
 Several lines approved together count as a single action for “Undo the last action”.
@@ -294,7 +401,7 @@ approved lines return to pending approval. “Prepare the version” writes the 
 the sentence above the header, puts the new number in the header and sets back to `STATUS HYPOTHESIS` the header of a
 connector and the chosen lines. These lines are changed and approved again like the others (chapter 10).
 
-![The form “Approve the whole connector: Comando” with the list of the lines that will be approved, the reference field with D-3 and, below it, the indication of the first free number](immagini/editor-07-approva-en.png)
+![The form “Approve the whole connector: Comando” with the list “These will be approved:”, the decision register WORK_REGISTER.md with the menu “Choose a decision from the register” and the “New decision” button, the “Decision reference” field with D-3, the notice that D-3 is not in the register with the “New decision D-3” button, “Approve” disabled and “Cancel”](immagini/editor-07-approva-en.png)
 
 ## 8. Renaming
 
@@ -328,10 +435,12 @@ choice, the environment variable `BCDD_LANG`, the language of the system, Englis
 there is an unsaved change or a round of Complete open.
 
 **Theme.** The “Switch light/dark theme” switch, next to the language, changes from the dark theme, which is the
-default, to the light theme and back; the choice is remembered.
+default, to the light theme and back; the choice is remembered and also applies at later start-ups, start screen
+included.
 
 **What the editor writes.** The `.csc` files are written only through `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). Next to the files the following may appear:
+`refine`). The editor writes directly only the decision register and the pointers (sections 6 and 7). Next to the
+files the following may appear:
 
 | File | Who writes it and why |
 |---|---|
@@ -339,13 +448,17 @@ default, to the light theme and back; the choice is remembered.
 | `NAME.csc.giro` | `bcdd refine`: a round of Complete left open; on reopening the entity or the connector the editor offers to resume it or to close it |
 | `NAME.csc.dialogo` | `bcdd refine`: questions and answers of Complete |
 | `.bcdd-rinomina` | `bcdd rename`: the journal of a rename in progress; it remains only if the rename stopped halfway |
+| `WORK_REGISTER.md` | the editor, with “New decision”: a decision row added to the register, or a new register with the first row. With “The register is in another folder…”, a new pointer or a pointer added at the end of a `WORK_REGISTER.md` without decisions |
+| `WORK_REGISTER.md.prima` | the editor: the register as it was before the last row added, for restoring it by hand; it is not used by “Undo the last action” |
 
 The editor creates no position files: the drawing of the Workbench is recalculated every time from the text. The
-Markdown documents and the decision register are only read.
+Markdown documents are only read; in the decision register the editor adds rows, without changing or removing the
+existing ones and without changing the status of a decision.
 
-**Configuration.** The editor remembers the language and the folders in the files `lingua` and `cartella` of the
-`bcdd-editor` folder, in `$XDG_CONFIG_HOME` or `~/.config` on Linux and in `%APPDATA%` on Windows. The theme is
-remembered by the window itself, not in a configuration file.
+**Configuration.** The editor remembers its settings in the `bcdd-editor` folder, in `$XDG_CONFIG_HOME` or `~/.config`
+on Linux and in `%APPDATA%` on Windows, never in the project folder. The files are `lingua` (the language), `tema` (the
+theme, `notte` or `giorno`), `cartella` (the folders of the last opening), `cartelle-memoria` (the set of folders for
+each main folder, section 1) and `chi` (the last value of “Who decides”, section 7).
 
 **Network.** The editor does not use the network. Only “Complete”, through `bcdd refine` and Claude Code, sends data
 to the language model; the data sent is described on the “About this site” page.

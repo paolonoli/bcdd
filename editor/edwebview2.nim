@@ -35,6 +35,7 @@ proc webview_bind(w: Vista, nome: cstring, fn: FnBind, arg: pointer): cint {.imp
 proc webview_return(w: Vista, id: cstring, stato: cint, risultato: cstring): cint {.importc, cdecl.}
 proc bcdd_wv2_configura(w: Vista): cint {.importc, cdecl.}
 proc bcdd_wv2_finestra(w: Vista, cb: FnAttiva, massimizza: cint) {.importc, cdecl.}
+proc bcdd_wv2_sfondo(w: Vista, giorno: cint): cint {.importc, cdecl.}
 proc bcdd_wv2_stato(w: Vista, r: ptr cint): cint {.importc, cdecl.}
 
 const
@@ -61,12 +62,52 @@ var
   numRisposta = 0
 
 # 010:2:2 I lanci: CreateProcessW con gli argomenti uno per uno, senza shell (edprocwin)
-proc lanciaSincrono*(argv: seq[string], input = ""): (string, string, int) =
-  ## Lancia e aspetta: (standard output, standard error, codice). Se non parte: ("", messaggio, 255).
+proc lanciaSincrono*(argv: seq[string], input = "", descr = "", conLimite = true): (string, string, int) =
+  ## Lancia e aspetta: (standard output, standard error, codice). Se non parte: ("", messaggio, 255). (TM1-TM9): con `conLimite` l'attesa ha un limite
+  ## di 30 s per lancio; allo scadere una finestra di dialogo con «Riprova» e «Interrompi» (`edprocwin.chiediAttesaWin`); «Riprova» aspetta altri 30 s lo stesso
+  ## processo (TM4); «Interrompi» manda Ctrl-C, dopo 5 s `TerminateProcess`, dopo altri 3 s abbandona (TM5). Non provato su Windows in questa sessione.
+  esitoLancio = elNormale
   var l = avvia(argv, input)
   if not l.ok:
     return ("", (if l.errore.len > 0: l.errore else: tx(kImpossibileLanciare, argv[0])), 255)
-  l.aspetta()
+  attesaBcdd = true
+  defer: attesaBcdd = false
+  if not conLimite:
+    l.aspetta()
+  else:
+    let limite = limiteLancioMs()
+    var finito = l.aspettaFino(limite)
+    while not finito:
+      traccia("attesa scaduta " & descr)
+      let padre = if vista != nil: cast[Handle](webview_get_window(vista)) else: Handle(0)
+      let corpo = tx(if inApertura: kAttesaTesto else: kAttesaTestoAzione, descr, $secondiDi(limite)).replace("<br>", "\n")
+      traccia("attesa finestra " & tx(kAttesaTitolo) & " | " & corpo.replace("\n", " / "))
+      var riprova = true
+      when defined(bcddEditorProva):
+        if getEnv("BCDD_EDITOR_PROVA_ATTESA").len > 0 or getEnv("BCDD_EDITOR_PROVA_LIMITE").len > 0:
+          let m = messaggioProvaAttesa()
+          if m.len > 0 and gest.messaggio != nil: gest.messaggio(m)         # TM9: ignorato per `attesaBcdd`
+          riprova = rispostaAttesaProva() == 'R'
+        else: riprova = chiediAttesaWin(padre, tx(kAttesaTitolo), corpo, tx(kAttesaRiprova), tx(kAttesaInterrompi))
+      else:
+        riprova = chiediAttesaWin(padre, tx(kAttesaTitolo), corpo, tx(kAttesaRiprova), tx(kAttesaInterrompi))
+      if riprova:
+        traccia("attesa riprova")
+        finito = l.aspettaFino(limite)
+      else:
+        if l.aspettaFino(0):
+          esitoLancio = elInterrottoFinito                                   # TM6
+        else:
+          esitoLancio = elInterrotto
+          interrompi(l.pid, l.handleProcesso)                                # TM5: Ctrl-C, `bcdd` rimanda l'interruzione finché ha finito di sostituire un file
+          if not l.aspettaFino(5000):
+            traccia("interruzione: TerminateProcess " & descr)
+            l.termina()
+            if not l.aspettaFino(3000): traccia("interruzione: processo abbandonato " & descr)
+        break
+  if esitoLancio == elInterrotto:
+    discard l.raccogli()
+    return ("", tx(kComandoInterrotto, descr), 255)
   let e = l.raccogli()
   (e.uscita, e.errori, e.codice)
 
@@ -81,6 +122,18 @@ proc fineSulCiclo(w: Vista, arg: pointer) {.cdecl.} =
   let f = asFine
   asFine = nil
   if f != nil: f(e.uscita, e.errori, e.codice, e.segnalato)
+
+var passoDaFare: proc() {.nimcall.}
+
+proc cbPasso(w: Vista, arg: pointer) {.cdecl.} =
+  let f = passoDaFare
+  passoDaFare = nil
+  if f != nil: f()
+
+proc prossimoPasso*(fn: proc() {.nimcall.}) =
+  ## `fn` gira una volta sul ciclo principale (come `fineSulCiclo`): fra un passo e l'altro il ciclo dei messaggi lavora e la pagina si ridisegna.
+  passoDaFare = fn
+  discard webview_dispatch(vista, cbPasso, nil)
 
 proc attendi(a: ptr Attesa) {.thread.} =
   ## Il filo che aspetta la fine del processo asincrono (la finestra resta libera) e poi lo dice al ciclo principale.
@@ -222,6 +275,7 @@ proc apri*(sc: Scheda, g: Gestori): string =
   discard webview_init(vista, cstring(shimJs))
   let rc = bcdd_wv2_configura(vista)
   traccia("configura " & $rc)
+  discard bcdd_wv2_sfondo(vista, cint(sc.giorno))        # il fondo prima del disegno segue il tema ricordato
   # la finestra si apre massimizzata (nell'area di lavoro); la versione di prova con una dimensione data resta a quella
   bcdd_wv2_finestra(vista, cbAttiva, cint(if sc.dimensioniProva.len == 0: 1 else: 0))
   discard webview_set_html(vista, cstring(sc.html))

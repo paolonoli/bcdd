@@ -4,13 +4,25 @@
 <html lang="/*LINGUA*/">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>bcdd-editor</title>
 <style>
 /*STILE*/
 </style>
 </head>
 <body class="tema-notte">
+<!-- BCDD/W-34: la schermata di avvio. C'è dal primo disegno della pagina e sparisce con il primo `bcddDisegna`; la barra la muove `bcddAvvio(n, m)`. -->
+<div id="avvio" class="avvio" role="status" aria-live="polite">
+  <div class="avvio-box">
+    <img id="avvio-logo" class="avvio-logo" alt="" width="96" height="96" src="data:image/png;base64,/*LOGO*/">
+    <div class="avvio-nome">BCDD Editor</div>
+    <div class="avvio-versione mono">/*VERSIONE*/</div>
+    <div class="avvio-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="avvio-riempi" class="avvio-riempi"></div></div>
+    <div id="avvio-conto" class="avvio-conto piccolo"></div>
+    <div class="avvio-copy muto piccolo">&copy; 2026 Noli Paolo</div>
+    <div class="avvio-lic muto piccolo" data-t="avvio_licenze"></div>
+  </div>
+</div>
 <div id="app">
   <header>
     <div class="testa-sx">
@@ -88,6 +100,7 @@
   </footer>
   <div id="rif-tip" class="rif-tip" role="tooltip" hidden></div>
   <div id="decisione-vela" class="vela" hidden></div>
+  <div id="saltati-vela" class="vela" hidden></div>
   <div id="cartelle-riquadro" class="cartelle-riquadro" role="dialog" hidden data-t-aria="cartelle_titolo">
     <div class="cartelle-testa"><div class="sez-titolo" data-t="cartelle_titolo"></div><button id="b-cartelle-chiudi" class="btn neutro mini" data-t="chiudi"></button></div>
     <div id="cartelle-nota" class="muto piccolo"></div>

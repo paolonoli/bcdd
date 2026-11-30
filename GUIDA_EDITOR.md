@@ -39,6 +39,10 @@ bcdd-editor --lang it --dir CARTELLA
   cartella.
 - `--lang it` o `--lang en` sceglie la lingua (sezione 9).
 
+Dopo la scelta delle cartelle, mentre i file si caricano, compare la schermata di avvio: il logo, il nome e la versione
+del programma, una barra di avanzamento con il numero dei file caricati (per esempio «12 di 30 file»), il copyright e
+le licenze. La schermata sparisce quando la finestra mostra le entità.
+
 L'insieme delle cartelle aperte si gestisce con il bottone «Cartelle», in alto nella zona Entità (sezione 2). Il
 riquadro che si apre elenca i file `.csc` di ogni cartella; la cartella evidenziata è quella in cui nascono i file nuovi, e si cambia con un
 clic sulla cartella o su uno dei suoi file. «Aggiungi cartella…» riapre la finestra di scelta; «Togli cartella» toglie
@@ -137,6 +141,20 @@ sta nel menù «Altro…». Queste azioni chiedono conferma con una frase e tolg
 quello dell'entità della parte restano. «Torna indietro di un'azione» riscrive i file com'erano prima dell'ultima
 azione, finché la finestra resta aperta; se nel frattempo un file è cambiato fuori dall'editor, non scrive e lo dice.
 
+Alcune azioni scrivono più file:
+
+- «Nuovo connettore fra due parti»;
+- «Collega a…», quando aggiunge due righe;
+- «Scollega …», su un connettore fra due parti;
+- «+ Connettore pubblico», con un connettore nuovo;
+- «+ Parte», con un'entità nuova;
+- «Sposta in…»;
+- «Togli l'entità…».
+
+Queste azioni o vengono eseguite per intero, o i file già scritti tornano com'erano; se una scrittura non riesce, il
+messaggio lo segnala. Un file `.csc` creato dall'azione non viene tolto, e il messaggio lo nomina. Dopo un'azione non
+riuscita, «Torna indietro di un'azione» annulla l'ultima azione riuscita prima di quella, non l'azione non riuscita.
+
 Le parti si gestiscono anche dall'albero: trascinare un'entità su un'altra la mette dentro come parte; nella Scheda di
 un'entità ci sono «Metti dentro…», «Sposta in…» e «Porta fuori…» (quest'ultimo la riporta al primo livello).
 
@@ -183,6 +201,11 @@ con il testo com'è nel file: «Scrivi» sostituisce solo quelle righe; se la ca
 Una riga approvata non apre né modulo né casella: fa parte del contratto. Per cambiarla si prepara una versione nuova con
 «Nuova versione» (sezione 7).
 
+I moduli della Scheda e i bottoni del Banco scrivono un file solo se è ancora com'era quando la finestra lo ha mostrato.
+Se nel frattempo un altro programma lo ha cambiato, l'editor non lo scrive e lo dice («NOME è cambiato dopo che l'hai
+letto: guarda com'è adesso e riprova»): la Scheda mostra il file com'è sul disco, il modulo aperto si chiude e i valori
+scritti nel modulo vanno persi. La casella di testo fa la stessa verifica.
+
 «Completa (chiede all'LLM)» chiede a un modello linguistico che cosa manca all'entità o al connettore scelto,
 tramite `bcdd refine` (capitolo 8). «Veloce» e «Accurato» scelgono il modello. Si risponde alle domande, si accettano o si scartano le
 proposte («Accetta», «Scarta») e solo «Scrivi le righe accettate» scrive: le righe nuove restano da approvare.
@@ -206,6 +229,22 @@ lavoro; impedisce l'approvazione (sezione 7) e l'uso di «Completa». «Chiusa»
 controlla: quando il file contiene formule sulle storie (`SCENARIO`), che `bcdd check` non valuta, lo stato dice «Nessun errore;
 formule non valutate» e il riquadro «Controlli che bcdd non esegue» elenca le righe interessate. I controlli di
 `bcdd check` sono elencati nell'appendice B.
+
+**File non controllati.** Se `bcdd` non riesce a controllare un file (per esempio perché non si può leggere, non è
+codificato in UTF-8 o è troppo grande), l'editor lo salta e continua con gli altri. Finito il caricamento, la finestra
+«File non controllati» elenca i file saltati, ciascuno con la cartella e la prima riga dell'errore, e ha il bottone
+«Chiudi». Un file saltato resta fuori dal modello: non compare nell'albero né sul Banco, e l'editor non lo scrive. Nel
+riquadro «Cartelle» resta nell'elenco della sua cartella con la nota «non controllato», e l'errore compare al
+passaggio del mouse. Dopo aver corretto il file, «Ricarica» lo riporta nel modello. La finestra ricompare solo se tra i
+file saltati ce n'è uno nuovo.
+
+**Tempo massimo.** Ogni comando `bcdd` lanciato dall'editor ha 30 secondi per rispondere. Fa eccezione «Completa», che
+ha un proprio limite di tempo per la risposta del modello linguistico (in modo predefinito 120 secondi). Il caso tipico
+è una cartella di rete che non risponde. Allo scadere compare la finestra «bcdd non risponde», che nomina il comando e
+offre due bottoni. «Riprova» aspetta altri 30 secondi lo stesso comando, senza lanciarlo di nuovo, e allo scadere la
+finestra ricompare. «Interrompi» ferma il comando. Durante l'avvio, «Interrompi» chiude l'editor. Dopo l'avvio,
+l'azione non viene completata; se l'azione scrive più file, i file già scritti tornano com'erano (sezione 3); infine
+l'editor rilegge le cartelle.
 
 Per vedere lo stesso rapporto in un terminale si lancia il comando dalla cartella del file:
 
@@ -257,18 +296,37 @@ I documenti Markdown si leggono all'apertura delle cartelle e a ogni «Ricarica�
 
 **Decisioni.** `D-` seguito da un numero (per esempio `D-1` in `STATUS RATIFIED BY D-1`) è un riferimento al registro
 delle decisioni, e l'anteprima mostra la sua riga. Il registro è il file indicato dalla definizione
-`-- [Registro delle decisioni]: percorso.md`, oppure, senza definizione, il primo `WORK_REGISTER.md` che si incontra
-partendo dalla cartella del file e salendo verso la radice. Una riga di decisione comincia con `| D-` e un numero:
+`-- [Registro delle decisioni]: percorso.md` nel file `.csc` (vale anche la forma inglese `[Decision register]:`).
+Senza definizione, il registro è il primo `WORK_REGISTER.md` con righe di decisione che si incontra cercando a partire
+dalla cartella del file. La ricerca parte dalla cartella del file e sale fino alla cartella principale compresa, e non
+va oltre. La cartella principale è la prima dell'elenco «Cartelle» (sezione 1). Per un file di una cartella aperta
+fuori dalla cartella principale si guarda solo quella cartella. Un registro fuori da queste cartelle si indica con la
+definizione nel file `.csc` o con un file di rinvio. Un `WORK_REGISTER.md` senza righe di decisione e senza rinvio si
+salta. Un `WORK_REGISTER.md` che non si può leggere (oltre 4 MB, non codificato in UTF-8) ferma la ricerca; il
+riferimento non risolto ne dice il motivo. Una riga di decisione comincia con `| D-` e un numero:
 
 ```
 | D-1 | 2026-11-28 | Approvata la CSC Pressione 0.1: chi preme tiene premuto almeno un decimo di secondo |
 ```
 
+Sotto la riga del registro l'anteprima dice dove la decisione è usata, con la frase «approva N righe in M file delle
+cartelle aperte». Segue un file per riga, con il nome del blocco e gli identificativi delle righe approvate con quella
+decisione (`intestazione` per l'intestazione di un blocco). Se nessuna riga usa la decisione, compare «nessuna riga
+delle cartelle aperte cita D-n».
+
+**File di rinvio.** Un progetto può tenere il registro in un'altra cartella. Un file di rinvio è un `WORK_REGISTER.md`
+senza decisioni, di solito nella cartella dei file `.csc`, che indica dove sta il registro con una riga come
+`[Registro delle decisioni]: ../docs/WORK_REGISTER.md` (vale anche la forma inglese `[Decision register]:`). La
+destinazione è un file `.md` con righe di decisione. Si indica con un percorso relativo alla cartella del rinvio o con
+un percorso assoluto. Non può essere a sua volta un rinvio. Un rinvio sbagliato è un riferimento non risolto, e la
+ricerca non prosegue verso un registro più in alto. L'anteprima dice quale registro ha usato e, se c'è, il rinvio. Un
+rinvio si può creare dalla finestra «Nuova decisione» (sezione 7).
+
 ![La Scheda di Lampada con l'anteprima del riferimento REQ-2 aperta sul commento: il percorso IMPIANTO.md#REQ-2, il testo del requisito e il bottone «Apri il file»](immagini/editor-06-riferimento-it.png)
 
 ## 7. Approvare
 
-Approvare rende contratto una riga da approvare, con il riferimento a una decisione, che si scrive a mano (capitolo 7).
+Approvare rende contratto una riga da approvare, con il riferimento a una decisione del registro (capitolo 7 del manuale).
 L'approvazione è eseguita da `bcdd ratify`; l'editor prepara il comando e mostra l'esito.
 
 - Nella Scheda di un'entità o di un connettore con righe gialle compare l'elenco «Da approvare», con una casella di
@@ -278,10 +336,59 @@ L'approvazione è eseguita da `bcdd ratify`; l'editor prepara il comando e mostr
   contratto («Saranno approvate:») e di quelle che restano da approvare una per una, poi chiede il riferimento. In
   un'entità si approvano le promesse, non l'intestazione.
 
-Il campo «Riferimento della decisione (per esempio D-12)» accetta solo `D-` seguito da cifre; senza un valore valido
-il bottone resta disattivato. Sotto il campo l'editor mostra il primo numero libero del registro del file (sezione 6), per
-esempio «Primo numero libero: D-3», senza scriverlo nel campo: il numero non è prenotato, e la decisione va scritta nel registro
-da chi approva. Se il numero scritto è già nel registro, l'editor ne mostra la riga, a titolo informativo.
+Il modulo indica il registro del file (sezione 6), per esempio «Registro delle decisioni: WORK_REGISTER.md». Sopra il
+campo «Riferimento della decisione (per esempio D-12)» c'è il menu «Scegli una decisione del registro»: una tendina con
+un campo di ricerca che filtra per numero o titolo, con la decisione più recente in alto.
+
+Ogni voce del menu riporta il numero, un titolo breve, lo stato se non è chiuso e quante righe la decisione ha già
+approvato (per esempio «· 3 righe in 2 file»). Le decisioni con stato `Superato` (o `Superseded`) non compaiono. La
+scelta di una voce scrive il numero nel campo e non cambia il registro: l'approvazione risulta dalla riga
+`STATUS RATIFIED BY` che `bcdd ratify` scrive nel file `.csc`.
+
+Sotto il campo compaiono la riga del registro e, come nell'anteprima, «approva N righe in M file delle cartelle aperte»
+con l'elenco dei file. Il campo resta scrivibile a mano, ma il bottone di approvazione si attiva solo se il numero ha
+la forma `D-` seguita da cifre ed è una decisione del registro, in qualunque stato. Per un numero assente dal registro
+il modulo lo dice e offre il bottone «Nuova decisione D-n», con il numero già scritto; una decisione appena aggiunta a
+mano al registro si vede dopo «Ricarica». Per un numero già usato in un file `.csc` delle cartelle aperte ma assente
+dal registro, il bottone «Nuova decisione D-n» non viene offerto: il significato del numero va scritto a mano nel
+registro. Senza registro si approva solo passando da «Nuova decisione». Con un registro che non si può usare (per
+esempio un rinvio sbagliato o un file che non si può leggere) il bottone di approvazione resta disattivato, con il
+motivo, finché il registro non viene corretto. Quando si preme il bottone, l'editor rilegge il registro dal disco: se
+il numero non c'è più, non approva e lo dice. Sotto il campo l'editor mostra anche il primo numero libero, per esempio
+«Primo numero libero: D-3», senza scriverlo nel campo: il numero non è prenotato.
+
+**Nuova decisione.** Il bottone «Nuova decisione», accanto al menu, apre una finestra con sei campi:
+
+- «ID»: proposto con il primo numero libero;
+- «Data (AAAA-MM-GG)»: la data di oggi;
+- «Chi decide»: l'ultimo valore usato;
+- «Cosa approva»: ricavato da ciò che si approva, per esempio `Comando.csc, Comando: connettore intero`;
+- «Perché»;
+- «Stato»: «Chiuso», «Aperto» o «In corso».
+
+«Registra e approva» resta disattivato finché un campo è vuoto o non valido. Un ID già presente nel registro, o già
+usato come `RATIFIED BY` in un file delle cartelle aperte, è rifiutato. Premendo il bottone, l'editor scrive una riga
+dopo l'ultima decisione del registro, salva il testo precedente del registro in `WORK_REGISTER.md.prima` e poi approva
+con quel numero. Se l'approvazione non riesce, la riga resta nel registro e il messaggio lo dice; «Torna indietro di
+un'azione» riporta il file `.csc` com'era e non toglie la riga dal registro. «Annulla» chiude senza scrivere. L'editor
+non modifica né toglie le righe esistenti del registro.
+
+**Senza registro.** Se il file non ha un registro, la finestra offre due scelte: «Il registro non c'è: lo creo in
+PERCORSO», che crea un registro nuovo, e «Il registro è in un'altra cartella…», che usa un registro esistente.
+
+Con la prima scelta l'editor crea `WORK_REGISTER.md` nella cartella principale, non nella cartella del file. Le
+sottocartelle lo trovano salendo: un modello diviso in sottocartelle ha quindi un solo registro e una sola numerazione
+delle decisioni. Per un file di una cartella aperta fuori dalla cartella principale, il registro viene creato nella
+cartella del file. Dopo la scrittura l'editor avverte se alcune cartelle aperte non trovano il registro creato. Il
+registro nuovo è nella lingua dell'editor; le righe successive seguono la lingua del registro.
+
+La seconda scelta apre la finestra di scelta di un file `.md` con decisioni. L'editor scrive nella cartella principale
+un rinvio verso quel file (sezione 6) e registra la decisione nel registro indicato. Se un'altra cartella aperta ha già
+un registro, la finestra propone per prima questa scelta, con quel registro, e avverte: «nelle cartelle aperte c'è già
+il registro PERCORSO: un registro nuovo ricomincerebbe da D-1». «Cambia…» sceglie un altro file, e la creazione di un
+registro nuovo resta possibile. Se nella cartella principale c'è già un `WORK_REGISTER.md` senza decisioni, l'editor
+non lo sostituisce. Con la seconda scelta aggiunge un rinvio in fondo al file («Aggiungo un rinvio in fondo a
+WORK_REGISTER.md»); senza la seconda scelta, la prima decisione va aggiunta a mano.
 
 L'approvazione non viene eseguita se il file ha errori o righe non riconosciute: l'editor lo dice ed elenca i problemi. Più
 righe approvate insieme contano come una sola azione per «Torna indietro di un'azione».
@@ -292,7 +399,7 @@ approvate tornano da approvare. «Prepara la versione» scrive sopra l'intestazi
 numero e la frase, mette il numero nuovo nell'intestazione e riporta a `STATUS HYPOTHESIS` l'intestazione di un
 connettore e le righe scelte. Queste righe si cambiano e si approvano di nuovo come le altre (capitolo 10).
 
-![Il modulo «Approva il connettore intero: Comando» con l'elenco delle righe che saranno approvate, il campo del riferimento con D-3 e, sotto, l'indicazione del primo numero libero](immagini/editor-07-approva-it.png)
+![Il modulo «Approva il connettore intero: Comando» con l'elenco «Saranno approvate:», il registro delle decisioni WORK_REGISTER.md con il menu «Scegli una decisione del registro» e il bottone «Nuova decisione», il campo «Riferimento della decisione» con D-3, l'avviso che D-3 non è nel registro con il bottone «Nuova decisione D-3», «Approva» disattivato e «Annulla»](immagini/editor-07-approva-it.png)
 
 ## 8. Rinominare
 
@@ -328,10 +435,11 @@ d'ambiente `BCDD_LANG`, la lingua del sistema, l'inglese. La lingua non si può 
 salvata o un giro di Completa aperto.
 
 **Tema.** L'interruttore «Cambia tema chiaro/scuro», accanto alla lingua, passa dal tema scuro, che è il predefinito,
-al tema chiaro e viceversa; la scelta viene ricordata.
+al tema chiaro e viceversa; la scelta viene ricordata e vale anche agli avvii successivi, schermata di avvio compresa.
 
-**Che cosa scrive l'editor.** I file `.csc` sono scritti solo attraverso `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). Accanto ai file possono comparire:
+**Che cosa scrive l'editor.** I file `.csc` sono scritti solo tramite `bcdd` (`save`, `new`, `ratify`, `rename`,
+`refine`). L'editor scrive direttamente solo il registro delle decisioni e i rinvii (sezioni 6 e 7). Accanto ai
+file possono comparire:
 
 | File | Chi lo scrive e perché |
 |---|---|
@@ -339,13 +447,17 @@ al tema chiaro e viceversa; la scelta viene ricordata.
 | `NOME.csc.giro` | `bcdd refine`: un giro di Completa rimasto aperto; alla riapertura dell'entità o del connettore l'editor propone di riprenderlo o di chiuderlo |
 | `NOME.csc.dialogo` | `bcdd refine`: domande e risposte di Completa |
 | `.bcdd-rinomina` | `bcdd rename`: il giornale di una rinomina in corso; resta solo se la rinomina si è fermata a metà |
+| `WORK_REGISTER.md` | l'editor, con «Nuova decisione»: una riga di decisione aggiunta al registro, o un registro nuovo con la prima riga. Con «Il registro è in un'altra cartella…», un rinvio nuovo o un rinvio aggiunto in fondo a un `WORK_REGISTER.md` senza decisioni |
+| `WORK_REGISTER.md.prima` | l'editor: il registro com'era prima dell'ultima riga aggiunta, per rimetterlo a mano; non serve a «Torna indietro di un'azione» |
 
-L'editor non crea file di posizioni: il disegno del Banco si ricalcola ogni volta dal testo. I documenti Markdown e il
-registro delle decisioni si leggono soltanto.
+L'editor non crea file di posizioni: il disegno del Banco si ricalcola ogni volta dal testo. I documenti Markdown si
+leggono soltanto; nel registro delle decisioni l'editor aggiunge righe, senza modificare né togliere quelle esistenti e
+senza cambiare lo stato di una decisione.
 
-**Configurazione.** L'editor ricorda la lingua e le cartelle nei file `lingua` e `cartella` della cartella
-`bcdd-editor`, in `$XDG_CONFIG_HOME` o `~/.config` su Linux e in `%APPDATA%` su Windows. Il tema è ricordato dalla
-finestra stessa, non in un file di configurazione.
+**Configurazione.** L'editor ricorda le proprie impostazioni nella cartella `bcdd-editor`, in `$XDG_CONFIG_HOME` o
+`~/.config` su Linux e in `%APPDATA%` su Windows, mai nella cartella del progetto. I file sono `lingua` (la lingua),
+`tema` (il tema, `notte` o `giorno`), `cartella` (le cartelle dell'ultima apertura), `cartelle-memoria` (l'insieme
+delle cartelle per ogni cartella principale, sezione 1) e `chi` (l'ultimo valore di «Chi decide», sezione 7).
 
 **Rete.** L'editor non usa la rete. Solo «Completa», tramite `bcdd refine` e Claude Code, invia dati al modello
 linguistico; i dati inviati sono descritti nella pagina «Informazioni su questo sito».

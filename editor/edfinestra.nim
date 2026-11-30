@@ -4,14 +4,14 @@
 # . Le azioni scrivono SOLO con `bcdd save` e `bcdd new`, una scrittura per azione; il resto è
 # `bcdd check --json`; Approva (pezzo 5) lancia `bcdd ratify`, una volta per riga. Nessun timer e nessun osservatore di file: si rilegge quando la finestra torna attiva.
 # I lanci di bcdd sono sincroni (GSubprocess, argomenti uno per uno, senza shell): sono brevi e ogni azione è una sequenza.
-import std/[json, os, strutils, times, algorithm, sequtils, tables, sets]
-from std/unicode import Rune, runeAt, toLower, size, `$`
+import std/[json, os, strutils, times, algorithm, sequtils, tables, sets, base64]
+from std/unicode import Rune, runeAt, toLower, size, runeLen, runes, `$`
 import checksums/sha2
 import ../src/bcddversione
 import edfin, edbcdd, edmodello, edazioni, edtesti, edtraccia, edlinea, edrif, edreg
 
 const
-  paginaHtmlBase = staticRead("pagina/pagina.html").replace("/*STILE*/", staticRead("pagina/pagina.css"))
+  paginaHtmlBase = staticRead("pagina/pagina.html").replace("/*STILE*/", staticRead("pagina/pagina.css")).replace("/*LOGO*/", encode(staticRead("pagina/logo.png")))   # il logo (l'icona dell'editor) dentro la pagina, come immagine `data:`
   paginaJs = staticRead("pagina/testi.js") & "\n" & staticRead("pagina/pagina.js")
   nomeBcdd = (when defined(bcddEditorProva): "bcdd_prova" else: "bcdd") & (when defined(windows): ".exe" else: "")
 
@@ -317,6 +317,11 @@ function bcddProvaClic(tok) {
     albSel = null; corrente = tok.substring(1); puntato = null; sel = {tipo: 'entita', nome: corrente}; vista = 'dentro'; ridisegna();
     return 'Q:{' + corrente + ' fatto';
   }
+  if (tok.charAt(0) === '`') {
+    // un'azione intera dal ponte, senza passare dai moduli (come se la pagina la mandasse): `` `{"azione": ...}``; come '@', aspetta la risposta del programma
+    invia(JSON.parse(tok.substring(1)));
+    return window.__nim ? '1' : '0';
+  }
   if (tok.charAt(0) === '#') {
     var els = document.querySelectorAll('[data-id="' + tok.substring(1) + '"]');
     if (!els.length) return '0';
@@ -345,6 +350,7 @@ var
   titoloCartella = ""
   cartelle: seq[string]                  # le cartelle di lavoro, assolute, nell'ordine dell'elenco (tutte uguali)
   cartellaSel = 0                        # l'indice della cartella evidenziata: ci si creano i file nuovi
+  principaleAss = ""                     # la cartella principale (la prima dell'elenco all'apertura, anche se poi tolta), assoluta; "" se non nota
   dove: Table[string, int]               # il file `.csc` -> la cartella (indice) da cui si legge: il primo nome nell'ordine dell'elenco
   doppi: seq[(string, int, int)]         # (nome, cartella tenuta, cartella lasciata fuori) per i nomi che stanno in più cartelle
   tuttiCsc: seq[(int, string)]           # ogni `.csc` di ogni cartella, anche quelli lasciati fuori
@@ -361,6 +367,13 @@ var
   dentroDopo = false                     # dopo l'azione la pagina mostra l'entità scelta da dentro (Metti dentro, Sposta in)
 
 var
+  saltati: seq[(string, string)]         # (file, prima riga dell'errore) dei file che `bcdd check` non ha controllato: restano fuori dal modello
+  saltatiPrima: seq[string]              # (FS5) i nomi dell'ultimo insieme: la finestra ricompare solo se ce n'è uno che prima non c'era
+  saltatiNuovi = false                   # c'è un file saltato che prima non c'era: il prossimo disegno lo dice con la finestra
+  regVisto: Table[string, string]        # per ogni file, il registro (la sua chiave) del modello che la persona aveva davanti
+  fileCambiatoFuori = false              # (CF3) l'azione è stata rifiutata perché un file è cambiato fuori dopo che la persona l'ha letto
+  comandoInterrotto = false              # (TM8) l'ultimo `eseguiBcdd` è stato interrotto dalla persona: l'azione non è completata
+  vistaFile: Table[string, string]       # (CF1) l'impronta di ogni file com'era nel modello davanti alla persona, prima della rilettura dell'azione in corso
   refTempo = 0
   refFermato = false
   completaEsito: JsonNode = nil          # per la pagina: come è finita un'azione di Completa (chiuso, copia, riprova)
@@ -385,6 +398,10 @@ var
   descrUltima = ""
   ultimaVersione = false                 # l'ultima azione è «Nuova versione»: si torna indietro con `bcdd save --undo`
 
+proc esci(msg: string, codice = 2) =
+  segnalaErrore msg
+  quit(codice)
+
 proc improntaDi(s: string): string = "sha256:" & toLowerAscii($secureHash(Sha_256, s))
 
 # 005:2:1 Il lancio di bcdd: gli argomenti uno per uno, senza shell (il livello di piattaforma: edgtkfin, edwebview2)
@@ -402,6 +419,14 @@ proc fileSuDisco(nome: string): bool =
   for d in cartelle:
     if fileExists(d / (nome & ".csc")): return true
 
+proc descrizioneComando(args: seq[string]): string =
+  ## `bcdd` con il sottocomando e il nome del file, senza le `--dir`: «bcdd check Luce.csc».
+  result = "bcdd " & args[0]
+  for a in args:
+    if a.endsWith(".csc"):
+      return result & " " & a
+  if args.len > 1 and not args[1].startsWith("-"): result.add " " & args[1]
+
 proc eseguiBcdd(args: seq[string], input = ""): (string, string, int) =
   traccia("lancio --lang " & $lingua & " " & args.join(" "))
   let v = @[programma, "--lang", $lingua] & args           # ogni lancio porta --lang con la lingua effettiva, mai quella dell'ambiente
@@ -414,7 +439,17 @@ proc eseguiBcdd(args: seq[string], input = ""): (string, string, int) =
       break
   try: setCurrentDir(cartelle[idx])
   except OSError: discard
-  lanciaSincrono(v, input)
+  # ogni comando `bcdd` che si aspetta ha il tempo massimo, tranne `refine` (ha il proprio limite verso l'LLM)
+  let descr = descrizioneComando(args)
+  comandoInterrotto = false
+  result = lanciaSincrono(v, input, descr, args[0] != "refine")
+  if esitoLancio != elNormale:
+    # TM7: all'apertura «Interrompi» chiude l'editor (anche se il processo aveva finito nel frattempo, TM6); fuori dall'apertura ferma l'azione (TM8)
+    if inApertura: esci(tx(kAvvioInterrotto, descr, secondiDi(limiteLancioMs())) & "\n")
+    if esitoLancio == elInterrotto: comandoInterrotto = true
+
+var leggiSaltabile = false               # l'ultimo `leggiFile` non riuscito è un file che `bcdd` non controlla (non un `bcdd` incompatibile)
+var leggiRigaErrore = ""
 
 var memo: MemoCheck                      # i check già letti, validi finché l'impronta di TUTTI i `.csc` di TUTTE le cartelle è la stessa
 
@@ -450,8 +485,19 @@ proc leggiFile(file: string, digest = digestCartella()): (JsonNode, string) =
   if inMemoria != nil:
     traccia("check_in_memoria " & file)
     return (inMemoria, "")
+  leggiSaltabile = false
   let (o, e, c) = eseguiBcdd(argomentiCheck(file, cartelle, cartellaDi(file)))
+  if comandoInterrotto: return (nil, e)                  # TM8: un `check` interrotto non è un file guasto: si tiene il disegno di prima e lo si dice
   if c != 0 and c != 1:
+    # FS1: un codice diverso da 0 e da 1 (o un `bcdd` che non parte) è un file che `bcdd` non controlla; con 0 o 1 e un'uscita di forma o versione sbagliata
+    # è un `bcdd` incompatibile (sotto), che vale per tutti i file e ferma come prima
+    leggiSaltabile = true
+    leggiRigaErrore = ""
+    for riga in e.splitLines():
+      if riga.strip.len > 0:
+        leggiRigaErrore = riga.strip
+        break
+    if leggiRigaErrore.runeLen > 200: leggiRigaErrore = leggiRigaErrore.runes.toSeq[0 ..< 200].mapIt($it).join
     return (nil, file & ": " & e.strip(leading = false, chars = {'\n'}) & " (codice " & $c & ")")
   let l = leggiUscita(programma, file, o, c)
   if not l.ok: return (nil, l.messaggio)
@@ -486,26 +532,61 @@ proc firmaCartella(): string =
   righe.sort()
   righe.join("\n")
 
-proc scansiona(): (seq[(string, JsonNode)], string) =
-  ## 005:2:3 Tutti i `.csc` delle cartelle (non ricorsivo): cartella per cartella, in ordine di nome. Il primo che non si legge ferma la scansione.
-  ## Un nome che sta in più cartelle si legge una volta sola, dalla prima nell'ordine dell'elenco (come lo trova `bcdd` per le citazioni);
-  ## gli altri restano fuori, e si ricordano in `doppi` per dirlo.
-  let firma = firmaCartella()
-  let digest = digestCartella()
+var
+  scanDaLeggere: seq[string]             # la scansione a passi: i file ancora da leggere,
+  scanPos = 0                            # a quale punto della lista siamo (i file saltati contano come passati),
+  scanSaltati: seq[(string, string)]     # (FS1) i saltati finora,
+  scanLetti: seq[(string, JsonNode)]     # quelli già letti,
+  scanDigest, scanFirma: string          # l'impronta di tutte le cartelle e la firma al momento di cominciare
+
+proc iniziaScansione() =
+  ## 005:2:3 Il primo tempo: l'elenco dei `.csc` di tutte le cartelle (non ricorsivo), cartella per cartella, in ordine di nome. Un nome che sta
+  ## in più cartelle si legge una volta sola, dalla prima nell'ordine dell'elenco (come lo trova `bcdd` per le citazioni); gli altri restano fuori,
+  ## e si ricordano in `doppi` per dirlo.
+  scanFirma = firmaCartella()
+  scanDigest = digestCartella()
   tuttiCsc = elencoCsc()
   dove = initTable[string, int]()
   doppi = @[]
-  var daLeggere: seq[string]
+  scanDaLeggere = @[]
+  scanLetti = @[]
+  scanSaltati = @[]
+  scanPos = 0
   for (i, n) in tuttiCsc:
     if n in dove: doppi.add (n, dove[n], i)
     else:
       dove[n] = i
-      daLeggere.add n
-  for f in daLeggere:
-    let (j, m) = leggiFile(f, digest)
-    if j == nil: return (@[], m)
-    result[0].add (f, j)
-  ultimaFirma = firma
+      scanDaLeggere.add n
+
+proc passoScansione(): string =
+  ## Il passo: legge il prossimo file (`check --json`, o la memoria). "" se è andato bene; altrimenti il messaggio, e la scansione è da buttare.
+  ## un file che `bcdd` non controlla non ferma la scansione: va fra i saltati e si passa al successivo.
+  ## Quando `scanPos == scanDaLeggere.len` la scansione è finita e `ultimaFirma` è aggiornata.
+  if scanPos < scanDaLeggere.len:
+    let f = scanDaLeggere[scanPos]
+    let (j, m) = leggiFile(f, scanDigest)
+    if j == nil:
+      if not leggiSaltabile: return m
+      scanSaltati.add (f, leggiRigaErrore)
+    else:
+      scanLetti.add (f, j)
+    inc scanPos
+  if scanPos == scanDaLeggere.len:
+    ultimaFirma = scanFirma
+    # FS5: la finestra dei file non controllati compare solo se nell'insieme c'è un file che prima non c'era
+    saltati = scanSaltati
+    let nomi = saltati.mapIt(it[0])
+    saltatiNuovi = nomi.anyIt(it notin saltatiPrima)
+    saltatiPrima = nomi
+
+proc scansiona(): (seq[(string, JsonNode)], string) =
+  ## 005:2:3 Tutti i `.csc` delle cartelle, in una volta sola. Il primo che non si legge ferma la scansione (salvo i file saltati, FS1). All'avvio si usa invece la scansione a passi.
+  iniziaScansione()
+  while scanPos < scanDaLeggere.len:
+    let m = passoScansione()
+    if m.len > 0: return (@[], m)
+  ultimaFirma = scanFirma
+  (scanLetti, "")
 
 proc giornali(): seq[(int, string, string)] =
   ## (indice della cartella, nome vecchio, nome nuovo); i nomi sono vuoti se la terza riga del giornale non è `KIND VECCHIO NUOVO`.
@@ -542,13 +623,19 @@ proc modelloTesto(): string =
     var fs = newJArray()
     for (k, n) in tuttiCsc:
       if k != i: continue
-      fs.add %*{"nome": n, "fuori": dove.getOrDefault(n, -1) != i}
+      var voce = %*{"nome": n, "fuori": dove.getOrDefault(n, -1) != i}
+      if not voce["fuori"].getBool:
+        for (sf, riga) in saltati:
+          if sf == n: voce["saltato"] = %riga            # il file resta nell'elenco della sua cartella, non si apre
+      fs.add voce
     cs.add %*{"percorso": d, "selezionata": i == cartellaSel, "file": fs}
   m["cartelle"] = cs
   # : i riferimenti a documenti esterni, le decisioni e il primo D-nnn libero, per file `.csc`
-  let (ext, registri) = analisiRiferimenti(fileInTutti(), paroleRiservate)
+  let (ext, registri) = analisiRiferimenti(fileInTutti(), paroleRiservate, principale = principaleAss)
   m["ext"] = ext
   m["registri"] = registri
+  regVisto = initTable[string, string]()
+  for f, fx in ext: regVisto[f] = fx["chiaveReg"].getStr          # A6/V10: il registro di ogni file come lo vede la persona in questo disegno
   m["chi"] = %leggiChi()                # l'ultimo «Chi decide», valore iniziale della finestra «Nuova decisione»
   m["rinvioScelto"] = %*{"file": rinvioPerFile, "percorso": rinvioScelto, "mostra": rinvioMostra, "errore": rinvioErrore, "usati": rinvioUsati, "libero": rinvioLibero}
   for o in m["nomi"]:                   # : di quale cartella è la dichiarazione (il percorso: l'etichetta la calcola la pagina) (i file sono unici fra le cartelle lette)
@@ -559,6 +646,12 @@ proc modelloTesto(): string =
   m["doppi"] = dd
   var gj = newJArray()
   for (i, v, n) in giornali(): gj.add %*{"indice": i, "cartella": cartelle[i], "vecchio": v, "nuovo": n}
+  var sj = newJArray()
+  for (n, riga) in saltati:
+    let i = dove.getOrDefault(n, cartellaSel)
+    sj.add %*{"file": n, "cartella": cartelle[i], "errore": riga}
+  m["saltati"] = sj                       # i file non controllati da `bcdd`; `saltatiNuovi`: la pagina apre la finestra (solo se ce n'è uno che prima non c'era, FS5)
+  m["saltatiNuovi"] = %saltatiNuovi
   m["giornali"] = gj                    # le cartelle con una rinomina interrotta (la striscia «Ripristina», le azioni che scrivono spente)
   $m
 
@@ -600,9 +693,11 @@ proc cbDisegno(valore: string, haValore: bool, errore: string, dato: int) {.nimc
     prossimoClic()
 
 proc disegna(testo: string, esito: JsonNode) =
+  inApertura = false                      # TM7: il primo disegno chiude l'apertura
+  saltatiNuovi = false                    # FS5: la finestra dei file non controllati si apre con questo disegno, una volta
   inc numDisegno
   traccia("disegno " & $numDisegno & " sha256:" & toLowerAscii($secureHash(Sha_256, testo)))
-  ultimoTesto = testo
+  ultimoTesto = testo.replace("\"saltatiNuovi\":true", "\"saltatiNuovi\":false")        # il confronto di `rinfresca` non vede la finestra dei saltati, che si apre una volta sola
   let ora = now().format("HH:mm:ss")
   let chiamata = "bcddDisegna(" & escapeJson(testo) & ", " & escapeJson(ora) & ", " & escapeJson($esito) & ", " &
     escapeJson(daSelezionare) & ");"
@@ -619,6 +714,7 @@ proc esitoJson(ok: bool, testo: string): JsonNode =
   result["annulla"] = %(if ultima.len > 0: descrUltima else: "")
   if registrata.len > 0: result["registrata"] = %registrata          # la riga è nel registro, anche se l'approvazione non è riuscita (W11)
   if dentroDopo: result["dentro"] = %true
+  if fileCambiatoFuori: result["cambiato"] = %true             # la pagina chiude il modulo aperto
   if completaEsito != nil: result["completa"] = completaEsito
   # 005:2:7 (pezzo 6) Se l'errore parla di righe precise, la pagina apre la casella di testo su di esse
   if not ok and rifCasella.da > 0:
@@ -681,19 +777,41 @@ proc nomeLibero(nome: string): bool =
     if bloccoEntita(j, nome) != nil: return false
   true
 
+proc fileSaltato(file: string): bool =
+  ## un file che `bcdd` non ha controllato non si scrive.
+  for (n, _) in saltati:
+    if n == file: return true
+
 proc salva(file, expect, testo: string): string =
+  if fileSaltato(file): return tx(kFileSaltato, file)
   var prima = ""
   if expect != "nuovo":
     try: prima = readFile(percorso(file))
     except IOError: discard
   let (_, e, c) = eseguiBcdd(@["save", file, "--expect", expect], testo)
-  if c != 0: return e.strip(leading = false, chars = {'\n'})
+  if c != 0:
+    if comandoInterrotto:
+      # TM8 (b): un `save` interrotto che ha comunque scritto (il file sul disco non è più quello di prima) conta come fatto, con l'impronta di adesso
+      var ora = ""
+      var c1 = false
+      try:
+        ora = readFile(percorso(file))
+        c1 = true
+      except IOError: discard
+      if c1 and (expect == "nuovo" or ora != prima):
+        scritti.add file
+        modifiche.add Modifica(file: file, prima: prima, dopo: improntaDi(ora), creato: expect == "nuovo")
+    return e.strip(leading = false, chars = {'\n'})
   scritti.add file
   modifiche.add Modifica(file: file, prima: prima, dopo: improntaDi(testo), creato: expect == "nuovo")
 
 proc creaCsc(nome: string): string =
   let (_, e, c) = eseguiBcdd(@["new", nome])
-  if c != 0: return e.strip(leading = false, chars = {'\n'})
+  if c != 0:
+    if comandoInterrotto and fileSuDisco(nome):               # TM8 (b): un `new` interrotto che il file l'ha creato conta come fatto
+      scritti.add nome & ".csc"
+      modifiche.add Modifica(file: nome & ".csc", creato: true)
+    return e.strip(leading = false, chars = {'\n'})
   scritti.add nome & ".csc"
   modifiche.add Modifica(file: nome & ".csc", creato: true)
 
@@ -703,8 +821,17 @@ proc togliFile(file: string): string =
   try: prima = readFile(percorso(file))
   except IOError: return tx(kNonRiescoLeggere, file)
   let imp = improntaDi(prima)
+  if fileSaltato(file): return tx(kFileSaltato, file)
+  let atteso = vistaFile.getOrDefault(file, imp)         # CF1: l'impronta com'era davanti alla persona
+  if imp != atteso:
+    fileCambiatoFuori = true
+    return tx(kFileCambiatoLetto, file)
   let (_, e, c) = eseguiBcdd(@["save", file, "--remove", "--expect", imp])
-  if c != 0: return e.strip(leading = false, chars = {'\n'})
+  if c != 0:
+    if comandoInterrotto and not fileExists(percorso(file)):   # TM8 (b): un `--remove` interrotto che il file l'ha tolto conta come fatto
+      tolti.add file
+      modifiche.add Modifica(file: file, prima: prima, dopo: imp, tolto: true)
+    return e.strip(leading = false, chars = {'\n'})
   tolti.add file
   modifiche.add Modifica(file: file, prima: prima, dopo: imp, tolto: true)
 
@@ -730,6 +857,17 @@ proc modificaFile(file: string, comp: Composizione): string =
   try: raw = readFile(percorso(file))
   except IOError: return tx(kNonRiescoLeggere, file)
   let imp = "sha256:" & toLowerAscii($secureHash(Sha_256, raw))
+  if fileSaltato(file): return tx(kFileSaltato, file)
+  # l'impronta attesa è quella che la persona aveva davanti (prima della rilettura dell'azione); per un file già scritto da questa
+  # stessa azione è quella scritta (`Modifica.dopo`). Se il disco è diverso non si scrive: la pagina si ridisegna col file com'è adesso (CF3)
+  var atteso = vistaFile.getOrDefault(file, imp)
+  for i in countdown(modifiche.high, 0):
+    if modifiche[i].file == file and not modifiche[i].tolto and modifiche[i].dopo.len > 0:       # un file creato da `bcdd new` non ha impronta scritta: nessun confronto
+      atteso = modifiche[i].dopo
+      break
+  if imp != atteso:
+    fileCambiatoFuori = true
+    return tx(kFileCambiatoLetto, file)
   let (j, m) = leggiFile(file)
   if j == nil: return m
   if j["impronta"].getStr != imp: return tx(kFileCambiatoLeggevo, file)
@@ -831,17 +969,30 @@ proc contiene(radice, cercata: string): bool =
 proc rimettiScritti(): string =
   ## 005:3:9 Un'azione a più scritture che si ferma a metà rimette da sola com'erano i file già scritti (come «Torna indietro»).
   ## Ritorna la frase da aggiungere all'errore; l'ultima azione riuscita di prima resta quella che era.
+  ## vale per ogni azione con più scritture; i file creati restano (un `.csc` non si cancella) e la frase lo dice.
   if modifiche.len == 0: return ""
+  var creati: seq[string]
+  var altri = false
+  for m in modifiche:
+    if m.creato: creati.add m.file
+    else: altri = true
+  let resta = if creati.len == 0: "" elif creati.len == 1: tx(kRestaUnFile, creati[0]) else: tx(kRestanoFile, creati.join(", "))
   let precedente = (ultima, descrUltima, ultimaVersione)
-  ultima = modifiche
-  ultimaVersione = false
-  let r = annullaUltima()
-  (ultima, descrUltima, ultimaVersione) = precedente
+  var r = ""
+  if altri:
+    ultima = modifiche
+    ultimaVersione = false
+    r = annullaUltima()
+    (ultima, descrUltima, ultimaVersione) = precedente
+    notaEsito = ""                                   # la nota di `annullaUltima` sui file che restano è già in `resta`: l'esito è un errore e porta solo questa frase
   modifiche = @[]
   scritti = @[]
   tolti = @[]
-  if r.len == 0: tx(kRimessiScritti)
-  else: tx(kNonRimessiScritti, r)
+  var frase = if not altri: "" elif r.len == 0: tx(kRimessiScritti) else: tx(kNonRimessiScritti, r)
+  if resta.len > 0:
+    let r1 = resta.strip(leading = true, trailing = true)
+    frase = (if frase.len > 0: frase.strip(leading = false, chars = {'.'}) & "; " & r1 & "." else: " " & capitalizeAscii(r1) & ".")
+  frase
 
 proc scriviPosto(c, posto, entita: string, molt = ""): string =
   modificaEntita(c, proc(raw: string, j: JsonNode, errore: var string): string =
@@ -949,7 +1100,7 @@ proc registraDecisione(a: JsonNode, file: string): string =
           f.close()
         except IOError: discard
     elif gancio == "riga-no": g.falliscaRiga = true
-  let e = registra(fileInTutti(), file, n, oggiTesto(), paroleRiservate, $lingua, nj["atteso"].getStr, g)
+  let e = registra(fileInTutti(), file, n, oggiTesto(), paroleRiservate, $lingua, nj["atteso"].getStr, g, principale = principaleAss)
   azzeraRif()                                              # il registro (e il rinvio) si rileggono sempre: anche un rifiuto può aver lasciato il disco com'è cambiato
   if e.rinvioFatto:
     registrataNota = "; " & tx(kRegNotaRinvio, e.rinvioScritto, "WORK_REGISTER.md")
@@ -960,12 +1111,49 @@ proc registraDecisione(a: JsonNode, file: string): string =
   discard ricordaChi(campi.chi)
   registrataNota = "; " & tx(kRegNotaRegistrata, registrata, registrataDove) & registrataNota
   azzeraRif()
-  if e.creato and altreSenzaRegistro(fileInTutti(), file, paroleRiservate):
-    registrataNota.add "; " & tx(kRegAltreCartelle)
+  if e.creato and altreSenzaRegistro(fileInTutti(), file, paroleRiservate, principale = principaleAss):
+    registrataNota.add "; " & tx(kRegAltreCartelle, cartellaDelRegistro(fileInTutti(), file, principale = principaleAss))      # U7
 
 proc conRegistrata(msg: string): string =
   ## W11: se `ratify` fallisce dopo la scrittura, la riga resta e il messaggio dice le due cose.
   if registrata.len > 0: tx(kRegRegistrataNonApprovata, registrata, registrataDove, msg) else: msg
+
+proc decisioneAccettata(registri: JsonNode, chiave: string, n: int): bool =
+  ## il numero è una riga di decisione del registro, in qualunque stato. RL-6 respinta dall'operatore: `Superato` resta accettata; per rifiutarla si cambia solo questa
+  ## funzione (e la sua gemella `decisioneAccettata` della pagina).
+  registri.hasKey(chiave) and registri[chiave]["righe"].hasKey($n)
+
+proc controlloRegistroApprova(a: JsonNode, file, decisione: string): string =
+  ## : il controllo che conta, al clic su Approva. Il registro del progetto si rilegge dal disco (non dalla cache di E4: G1, G2 con G5 e il
+  ## rinvio) e si rifà A1: il numero deve essere una riga di decisione, in qualunque stato (A8), e il registro lo stesso file di quando la persona ha guardato (V10) e ancora
+  ## utilizzabile (A5). Altrimenti `ratify` non parte e la CSC resta com'è. Con `nuova` («Registra e approva», W10) non cambia niente: la riga si scrive e poi si approva.
+  if a.hasKey("nuova"): return ""
+  if decisione.len < 3 or not decisione.startsWith("D-"): return ""            # la forma l'ha già controllata `decisioneOk`
+  var n = 0
+  try: n = parseInt(decisione[2 .. ^1])                                        # K3: ` ` = ` `
+  except ValueError: return ""
+  azzeraRif()
+  let (ext, registri) = analisiRiferimenti(fileInTutti(), paroleRiservate, principale = principaleAss)
+  var dove = ""
+  if ext.hasKey(file):
+    let fx = ext[file]
+    dove = fx["reg"].getStr
+    let chiave = fx["chiaveReg"].getStr
+    let usabile = not fx.hasKey("regErrore") and fx["scrive"]["stato"].getStr == "ok" and chiave.len > 0
+    if usabile and decisioneAccettata(registri, chiave, n) and regVisto.getOrDefault(file, chiave) == chiave: return ""
+  tx(kApNonPiuNelRegistro, decisione, if dove.len > 0: dove else: tx(kRegistroDelleDecisioni))
+
+proc rigaApprovata(file, tipo, nome, id: string): bool =
+  ## dopo un `ratify` interrotto, la riga `id` è approvata sul disco? Si rilegge il file e si guarda (la finestra dice quali righe sono approvate e quale no).
+  let (j, m) = leggiFile(file)
+  if j == nil or m.len > 0: return false
+  let b = bloccoDi(j, (if tipo == "entita": "ENTITY" else: "CSC"), nome)
+  if b == nil: return false
+  for g in b["garanzie"]:
+    if g["id"].getStr == id: return g["stato"].getStr == "contratto"
+  for x in j["rapporto"]["ipotesi"]:
+    if x["id"].getStr == id: return false
+  true
 
 proc approva(a: JsonNode, interoCsc: bool, improntaVista: string): string =
   ## 005:3:5 Approva: `bcdd ratify` una volta per riga scelta (nell'ordine dell'elenco), o una volta sola per il
@@ -1008,6 +1196,8 @@ proc approva(a: JsonNode, interoCsc: bool, improntaVista: string): string =
       for x in j["rapporto"]["ipotesi"]:       # un dettaglio di storia o di DEFINE da approvare (14.3.2)
         if x["id"].getStr == id and x["tipo"].getStr in ["DEFINE", "SCENARIO"]: trovata = true
       if not trovata: return tx(kRigaNonCEPiu, id, nome)
+  let er0 = controlloRegistroApprova(a, file, decisione)
+  if er0.len > 0: return er0
   let er = registraDecisione(a, file)
   if er.len > 0: return er
   proc registra() =
@@ -1031,6 +1221,12 @@ proc approva(a: JsonNode, interoCsc: bool, improntaVista: string): string =
   var fatte: seq[string]
   for id in ids:
     let (_, e, c) = eseguiBcdd(base & @[id, decisione])
+    if c != 0 and comandoInterrotto and rigaApprovata(file, tipo, nome, id):
+      # TM8: il `ratify` interrotto aveva già scritto (`bcdd` rimanda l'interruzione fino a file sostituito): la riga è approvata, e conta come fatta
+      fatte.add id
+      if fatte.len == ids.len: break
+      registra()
+      return conRegistrata(tx(kApprovateNonApprovata, fatte.join(", "), ids[fatte.len], e.strip(leading = false, chars = {'\n'})))
     if c != 0:
       registra()
       let msg = e.strip(leading = false, chars = {'\n'})
@@ -1066,6 +1262,8 @@ proc approvaBlocco(a: JsonNode, improntaVista: string): string =
   if j["impronta"].getStr != improntaDi(raw): return tx(kFileCambiatoLeggevo, file)
   if j["rapporto"]["errori"].len > 0 or j["rapporto"]["non_riconosciute"].len > 0:
     return tx(kPrimaErrori)
+  let er0 = controlloRegistroApprova(a, file, decisione)
+  if er0.len > 0: return er0
   let er = registraDecisione(a, file)
   if er.len > 0: return er
   var args = @["ratify", file] & argomentiDir(cartelle, cartellaDi(file)) & @["--csc", arg]
@@ -1157,6 +1355,9 @@ proc togliProfilo(a: JsonNode): string =
 proc eseguiAzione(a: JsonNode): string =
   ## 005:3:2 Ritorna il messaggio d'errore, o "" se l'azione è riuscita. Si ferma al primo passo che non riesce.
   let az = a["azione"].getStr
+  # le impronte dei file come la persona li aveva davanti (il modello dell'ultimo disegno), prima della rilettura
+  vistaFile = initTable[string, string]()
+  for (f, j) in caricati: vistaFile[f] = j["impronta"].getStr
   var vista = ""                           # l'impronta del file di Approva come la persona lo aveva davanti (prima della rilettura)
   if az in ["approva_righe", "approva_intero"]:
     let f0 = if a["tipo"].getStr == "entita": fileDiEntita(a["nome"].getStr) else: fileDiCsc(a["nome"].getStr)
@@ -1167,10 +1368,10 @@ proc eseguiAzione(a: JsonNode): string =
       if f == a["file"].getStr: vista = j["impronta"].getStr
   when defined(bcddEditorProva):
     # solo la versione di prova: `PERCORSO|CONTENUTO` (con `\n` per i fine riga) scrive un file dopo che la persona ha letto e prima della rilettura:
-    # un file che cambia fra la finestra e la scrittura (AC-506, AC-518)
+    # un file che cambia fra la finestra e la scrittura (AC-506, AC-518) (AC-650): per ogni azione, non solo per Approva
     let prima = getEnv("BCDD_EDITOR_PROVA_PRIMA")                  # nome solo nella versione di prova
     let barra = prima.find('|')
-    if barra > 0 and az.startsWith("approva"):
+    if barra > 0:
       try: writeFile(prima[0 ..< barra], prima[barra + 1 .. ^1].replace("\\n", "\n"))
       except IOError: discard
   let e0 = rileggi()
@@ -1184,9 +1385,10 @@ proc eseguiAzione(a: JsonNode): string =
     let csc = a["csc"].getStr
     let lato = a["lato"].getStr
     result = assicuraCsc(csc)
-    if result.len > 0: return
+    if result.len > 0: return result & rimettiScritti()
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
       aggiungiPubblico(raw, j, ent, csc, lato, errore))
+    if result.len > 0: result = result & rimettiScritti()          # RS1: la CSC creata resta (RS2)
   of "parte":
     let ent = a["entita"].getStr
     let parte = a["parte"].getStr
@@ -1197,15 +1399,16 @@ proc eseguiAzione(a: JsonNode): string =
     if tipo == ent: return tx(kNonParteDiSe, ent)
     if scopo.len > 0:
       result = creaEntita(tipo, scopo)
-      if result.len > 0: return
+      if result.len > 0: return result & rimettiScritti()
       let r = rileggi()
-      if r.len > 0: return r
+      if r.len > 0: return r & rimettiScritti()
     elif fileDiEntita(tipo).len == 0: return tx(kNonCEEntitaCartella, tipo)
     let molt = if a.hasKey("molt"): a["molt"].getStr else: ""
     let errM = controlloMolt(molt)
-    if errM.len > 0: return errM
+    if errM.len > 0: return errM & rimettiScritti()
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
       aggiungiParte(raw, j, ent, parte, tipo, errore, molt))
+    if result.len > 0: result = result & rimettiScritti()          # RS1: la nuova entità creata resta (RS2)
   of "sposta_parte":
     # scambia la riga della parte con quella vicina dello stesso gruppo; con righe approvate non si cambia l'ordine
     let ent = a["entita"].getStr
@@ -1246,16 +1449,17 @@ proc eseguiAzione(a: JsonNode): string =
     if po == nil or pu == nil: return tx(kDuePartiDi, ent)
     if po["parte"].getStr == pu["parte"].getStr: return tx(kOffreUsaDiverse)
     result = assicuraCsc(csc)
-    if result.len > 0: return
+    if result.len > 0: return result & rimettiScritti()
     let tOff = po["entita"].getStr
     let tu = pu["entita"].getStr
     result = modificaEntita(tOff, proc(raw: string, j: JsonNode, errore: var string): string =
       aggiungiPubblico(raw, j, tOff, csc, "OFFERS", errore))
-    if result.len > 0: return
+    if result.len > 0: return result & rimettiScritti()
     let r = rileggi()
-    if r.len > 0: return r
+    if r.len > 0: return r & rimettiScritti()
     result = modificaEntita(tu, proc(raw: string, j: JsonNode, errore: var string): string =
       aggiungiPubblico(raw, j, tu, csc, "USES", errore))
+    if result.len > 0: result = result & rimettiScritti()          # RS1
   of "collega":
     # 005:3:6 due entità libere: la stessa CSC da lati opposti. Scrive la riga che manca a chi non l'ha
     # (una o due, `bcdd new` se la CSC non c'è), un `bcdd save` per file; la regola dei lati vale qui, non solo nella pagina.
@@ -1279,17 +1483,18 @@ proc eseguiAzione(a: JsonNode): string =
     if ha(eU, "offre"): return tx(kOffreGia, usa, csc)
     if ha(eO, "usa"): return tx(kUsaGia, offre, csc)
     result = assicuraCsc(csc)
-    if result.len > 0: return
+    if result.len > 0: return result & rimettiScritti()
     if not oO:
       result = modificaEntita(offre, proc(raw: string, j: JsonNode, errore: var string): string =
         aggiungiPubblico(raw, j, offre, csc, "OFFERS", errore))
-      if result.len > 0: return
+      if result.len > 0: return result & rimettiScritti()
     if not uU:
       if not oO:
         let r = rileggi()
-        if r.len > 0: return r
+        if r.len > 0: return r & rimettiScritti()
       result = modificaEntita(usa, proc(raw: string, j: JsonNode, errore: var string): string =
         aggiungiPubblico(raw, j, usa, csc, "USES", errore))
+      if result.len > 0: result = result & rimettiScritti()        # RS1
   of "scollega_passaggio":
     let ent = a["entita"].getStr
     let p = parteDi(entitaJ(ent), a["parte"].getStr)
@@ -1310,11 +1515,12 @@ proc eseguiAzione(a: JsonNode): string =
     let tu = pu["entita"].getStr
     result = modificaEntita(tOff, proc(raw: string, j: JsonNode, errore: var string): string =
       togliPubblico(raw, j, tOff, csc, "OFFERS", errore))
-    if result.len > 0: return
+    if result.len > 0: return result & rimettiScritti()
     let r = rileggi()
-    if r.len > 0: return r
+    if r.len > 0: return r & rimettiScritti()
     result = modificaEntita(tu, proc(raw: string, j: JsonNode, errore: var string): string =
       togliPubblico(raw, j, tu, csc, "USES", errore))
+    if result.len > 0: result = result & rimettiScritti()          # RS1
   of "togli_parte":
     let ent = a["entita"].getStr
     let parte = a["parte"].getStr
@@ -1523,20 +1729,14 @@ proc titoloDa(prima: string): string =
   ## Il nome dell'insieme: la prima cartella, e «+N» per le altre.
   if cartelle.len > 1: prima & " +" & $(cartelle.len - 1) else: prima
 
-proc scegliRinvio(file: string) =
-  ## (-V15): «Il registro è in un'altra cartella…» e «Cambia…». Si ricorda il file scelto (mai un percorso dalla
-  ## pagina), se va bene per un rinvio (V14) e il percorso che si scriverebbe (V15); la pagina lo vede nel modello. Annullata: non cambia niente.
-  if not fileNoto(file): return
+proc impostaRinvio(file, scelto: string) =
+  ## V13-V15: si ricorda il file del registro scelto per `file` (mai un percorso dalla pagina), se va bene per un rinvio (V14), il percorso che si
+  ## scriverebbe (V15) e i numeri usati (P2); la pagina lo vede nel modello. Vale per la scelta fatta con la finestra e, dalla 0.9 (V19-V22), per il candidato.
   let dirCsc = absolutePath(cartelle[cartellaDi(file)])
-  let sc = scegliFile(tx(kRinvioScegliTitolo), tx(kScegliAnnulla), tx(kScegliApri), dirCsc, tx(kRinvioFiltro))
-  if not sc.ok:
-    rinfresca(esitoJson(false, tx(kEsciDisplay)))
-    return
-  if sc.cartelle.len == 0: return
-  var scelto = percorsoPulito(sc.cartelle[0])
+  let dirProg = cartellaProgetto(principaleAss, dirCsc)         # U3a: il rinvio si scrive nella cartella del progetto
   rinvioPerFile = file
   rinvioScelto = scelto
-  rinvioErrore = controllaRinvioScelto(scelto, dirCsc)
+  rinvioErrore = controllaRinvioScelto(scelto, dirProg)
   rinvioMostra = ""
   rinvioUsati = @[]
   rinvioLibero = 0
@@ -1544,18 +1744,37 @@ proc scegliRinvio(file: string) =
     var vero = scelto
     try: vero = expandFilename(scelto)
     except OSError: discard
-    let (ok, perc, _) = percorsoRinvioScritto(dirCsc, vero, sistemaCorrente())
+    let (ok, perc, _) = percorsoRinvioScritto(dirProg, vero, sistemaCorrente())
     if ok: rinvioMostra = perc else: rinvioErrore = "percorso"
     if rinvioErrore.len == 0:
-      # P2 sul registro scelto: le sue righe e i `RATIFIED BY` dei file di questa cartella (che lo userebbero col rinvio)
-      var usati = initHashSet[int]()
-      for v in leggiRegistro(scelto).voci: usati.incl v.numero
-      for f in fileInTutti():
-        if f.dir == dirCsc:
-          for p in passoFile(f, paroleRiservate).ratificati: usati.incl p
+      # P2 sul registro scelto: le sue righe e i `RATIFIED BY` dei file che lo usano o lo userebbero col rinvio (stessa cartella del progetto, U6)
+      let (trovato, usati) = usatiPerRinvio(fileInTutti(), file, scelto, paroleRiservate, principale = principaleAss)
+      if not trovato: rinvioErrore = "percorso"
       for x in usati: rinvioUsati.add x
       rinvioUsati.sort()
       rinvioLibero = primoLibero(usati)
+
+proc scegliRinvio(file: string) =
+  ## (-V15): «Il registro è in un'altra cartella…» e «Cambia…». Annullata: non cambia niente.
+  if not fileNoto(file): return
+  let dirCsc = absolutePath(cartelle[cartellaDi(file)])
+  let dirProg = cartellaProgetto(principaleAss, dirCsc)         # U3a: la finestra di scelta parte dalla cartella del progetto
+  let sc = scegliFile(tx(kRinvioScegliTitolo), tx(kScegliAnnulla), tx(kScegliApri), dirProg, tx(kRinvioFiltro))
+  if not sc.ok:
+    rinfresca(esitoJson(false, tx(kEsciDisplay)))
+    return
+  if sc.cartelle.len == 0: return
+  impostaRinvio(file, percorsoPulito(sc.cartelle[0]))
+  rinfresca(nil)
+
+proc impostaCandidato(file: string) =
+  ## V19-V21: la finestra «Nuova decisione» si apre con «Il registro è in un'altra cartella…» già scelto sul registro candidato di un'altra cartella
+  ## aperta. Il candidato si ricalcola qui, dal disco e dai file letti: la pagina manda solo il nome del file `.csc`. Senza candidato non cambia niente.
+  if not fileNoto(file): return
+  azzeraRif()
+  let c = candidatoPerFile(fileInTutti(), file, paroleRiservate, principale = principaleAss)
+  if c.len == 0: return
+  impostaRinvio(file, c)
   rinfresca(nil)
 
 var
@@ -1862,6 +2081,9 @@ proc ripristinaRinomina(indice: int) =
   rinfresca(esitoJson(c == 0, msg))
 
 proc alCambioFuoco(attiva: bool) {.nimcall.} =
+  if attesaBcdd:
+    traccia("fuoco_ignorato_attesa")          # TM9: lo stesso vale per il controllo al ritorno del fuoco, che rilancerebbe `bcdd`
+    return
   if attiva:
     traccia("attiva")
     if not uscitaSegnata or not paginaPronta: return
@@ -1879,11 +2101,48 @@ proc alCambioFuoco(attiva: bool) {.nimcall.} =
     traccia("non_attiva")
     uscitaSegnata = true
 
+var
+  giaLetto = false                       # i file sono già stati letti prima della finestra (entità sulla riga di comando): niente schermata a passi
+  ritardoAvvio = 0                       # solo la versione di prova: i millisecondi di attesa dopo ogni passo del caricamento (BCDD_EDITOR_PROVA_RALLENTA)
+
+proc finisciAvvio() =
+  ## Il caricamento è finito: il primo disegno (la schermata di avvio sparisce con lui, nessun tempo minimo).
+  caricati = scanLetti
+  disegna(modelloTesto(), esitoJson(true, avvisoAvvio))
+
+proc passoAvvio() {.nimcall.} =
+  ## Un file alla volta: si legge, si dice alla pagina «N di M», e si restituisce il controllo al ciclo degli eventi (`prossimoPasso`): la barra
+  ## avanza per passi veri, la pagina si ridisegna fra un passo e l'altro (con un ciclo fermo un indicatore animato si congelerebbe, LESSON-TECH-053).
+  let m = passoScansione()
+  if m.len > 0:
+    segnalaErrore m & "\n"
+    quit(2)
+  let n = scanPos
+  let tot = scanDaLeggere.len
+  traccia("avvio " & $n & "/" & $tot)
+  valuta("bcddAvvio(" & $n & "," & $tot & ");", "", cbEsito)
+  when defined(bcddEditorProva):
+    if ritardoAvvio > 0 and n < tot:
+      let t0 = epochTime()
+      while epochTime() - t0 < ritardoAvvio / 1000: discard         # attesa attiva: nella versione di prova, per poter misurare la barra a metà (niente `sleep`)
+  if n < tot: prossimoPasso(passoAvvio)
+  else: finisciAvvio()
+
 proc allaCaricata() {.nimcall.} =
   if not paginaPronta:
     paginaPronta = true
     if remoto: valuta("document.body.classList.add('remoto');", "", cbEsito)
-    disegna(modelloTesto(), esitoJson(true, avvisoAvvio))
+    when defined(bcddEditorProva):
+      let r = getEnv("BCDD_EDITOR_PROVA_RALLENTA")
+      if r.len > 0:
+        try: ritardoAvvio = parseInt(r)
+        except ValueError: discard
+    if giaLetto:
+      disegna(modelloTesto(), esitoJson(true, avvisoAvvio))
+      return
+    traccia("avvio " & $scanPos & "/" & $scanDaLeggere.len)
+    valuta("bcddAvvio(" & $scanPos & "," & $scanDaLeggere.len & ");", "", cbEsito)
+    prossimoPasso(passoAvvio)
 
 proc campiEsatti(j: JsonNode, chiavi: openArray[string]): bool =
   if j.len != chiavi.len: return false
@@ -2040,6 +2299,8 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(j, ["azione", "nome"]) and nome("nome")
   of "rinvio_scegli":
     result = campiEsatti(j, ["azione", "file"]) and j["file"].getStr.len in 5 .. 120
+  of "rinvio_candidato":
+    result = campiEsatti(j, ["azione", "file"]) and j["file"].getStr.len in 5 .. 120
   of "rinvio_azzera":
     result = campiEsatti(j, ["azione"])
   of "approva_blocco":
@@ -2062,6 +2323,9 @@ proc messaggioValido(j: JsonNode): bool =
     result = rinomValido(j, true)
   of "rinomina_ripristina":
     result = campiEsatti(j, ["azione", "indice"]) and cifre(j["indice"].getStr)
+  of "tema":
+    # `notte` o `giorno`, ogni altro valore è rifiutato come un messaggio malformato
+    result = campiEsatti(j, ["azione", "tema"]) and j["tema"].kind == JString and j["tema"].getStr in ["notte", "giorno"]
   of "lingua":
     result = campiEsatti(j, ["azione", "lingua"]) and j["lingua"].kind == JString and j["lingua"].getStr in ["it", "en"]
   of "annulla":
@@ -2189,12 +2453,21 @@ proc alMessaggio(testo: string) {.nimcall.} =
   try: j = parseJson(testo)
   except CatchableError: return
   if not messaggioValido(j): return
+  if attesaBcdd:
+    # mentre un `bcdd` è in attesa (anche con la finestra di dialogo aperta, che fa girare un ciclo annidato) un messaggio della pagina non si
+    # esegue: un'azione partita lì dentro lancerebbe un secondo `bcdd` mentre il primo è vivo
+    traccia("messaggio_ignorato_attesa " & j["azione"].getStr)
+    return
   traccia("azione " & j["azione"].getStr)
   let az = j["azione"].getStr
   if az == "completa_ferma":
     if asincronoInCorso():
       refFermato = true
       fermaAsincrono()
+    return
+  if az == "tema":
+    # il tema si ricorda nel file `tema`; nessun ridisegno (la pagina l'ha già cambiato). Una scrittura non riuscita si dice solo nella traccia.
+    if not ricordaTema(j["tema"].getStr): traccia("tema_non_scritto")
     return
   if asincronoInCorso(): return                 # mentre l'LLM lavora si può solo fermarlo
   if az == "rinomina_anteprima":
@@ -2238,6 +2511,9 @@ proc alMessaggio(testo: string) {.nimcall.} =
   if az == "rinvio_scegli":
     scegliRinvio(j["file"].getStr)
     return
+  if az == "rinvio_candidato":
+    impostaCandidato(j["file"].getStr)
+    return
   if az == "apri_rif":
     # : «Apri il file» e «Apri nel browser». Si apre solo ciò che il modello ha risolto (un `.md` letto o un
     # indirizzo http(s) di una definizione): la pagina manda la chiave, mai un percorso. Niente `rinfresca`: non cambia niente.
@@ -2269,6 +2545,7 @@ proc alMessaggio(testo: string) {.nimcall.} =
     rinfresca(esitoJson(false, gb))
     return
   completaEsito = nil
+  fileCambiatoFuori = false
   scritti = @[]
   tolti = @[]
   dentroDopo = false
@@ -2296,14 +2573,12 @@ proc allaChiusa() {.nimcall.} =
   # una finestra chiusa mentre l'LLM lavora ferma anche bcdd; il giro resta aperto e alla prossima apertura si riprende o si chiude
   fermaAsincrono()
 
-proc esci(msg: string, codice = 2) =
-  segnalaErrore msg
-  quit(codice)
-
 proc apriFinestra*(a: Argomenti) =
   ## 005:5:1 Il programma: prima scansione (senza finestra), poi GTK. Codici d'uscita: 2 per ogni caso che non apre.
   ## Le cartelle sono quelle di `a.dirs`, rese assolute prima di ogni cambio di cartella corrente.
+  inApertura = true                       # dal primo `check` al primo disegno, «Interrompi» chiude l'editor
   for d in a.dirs: cartelle.add percorsoPulito(d)
+  principaleAss = percorsoPulito(if chiaveMemoria.len > 0: chiaveMemoria else: a.dirs[0])      # U3a: assoluta ora, prima di ogni cambio di cartella corrente
   titoloCartella = titoloDa(a.dirs[0])
   programma = getAppDir() / nomeBcdd
   var eseguibile = fileExists(programma)
@@ -2318,13 +2593,24 @@ proc apriFinestra*(a: Argomenti) =
     except OSError: esci(tx(kEsciCartellaNonLeggibile, d) & "\n")
   cartellaSel = 0
   traccia("apertura cartelle=" & $cartelle.len)
-  let (c, m) = scansiona()
-  if m.len > 0: esci(m & "\n")
-  caricati = c
+  # senza entità sulla riga di comando il primo file si legge qui, prima della finestra (un bcdd che non va, una cartella che non si legge si dicono senza
+  # aprire il display, come prima); gli altri dopo, a finestra aperta, con la schermata di avvio (`passoAvvio`)
+  iniziaScansione()
+  block:
+    let m = passoScansione()
+    if m.len > 0: esci(m & "\n")
   if a.nome.len > 0:
+    # con un'entità sulla riga di comando (uso da riga di comando, non dal banco) la lettura resta prima della finestra: un nome che non c'è si dice
+    # senza aprire il display, come prima
+    let (c, m) = scansiona()
+    if m.len > 0: esci(m & "\n")
+    caricati = c
     if fileDiEntita(a.nome).len == 0: esci(tx(kEsciNessunaEntita, a.nome, titoloCartella) & "\n")
     daSelezionare = a.nome
-  var sc = Scheda(titolo: "BCDD editor " & BcddVersione & ": " & titoloCartella, html: paginaHtmlBase.replace("/*LINGUA*/", $lingua).replace("/*VERSIONE*/", BcddVersione), script: @[paginaJs])
+    giaLetto = true
+  # il tema ricordato, già nella classe del corpo: il primo fotogramma, schermata di avvio compresa, non mostra l'altro tema
+  let giorno = leggiTema() == "giorno"
+  var sc = Scheda(titolo: "BCDD editor " & BcddVersione & ": " & titoloCartella, html: paginaHtmlBase.replace("/*LINGUA*/", $lingua).replace("/*VERSIONE*/", BcddVersione).replace("<body class=\"tema-notte\">", "<body class=\"" & (if giorno: "tema-giorno" else: "tema-notte") & "\">"), script: @[paginaJs], giorno: giorno)
   when defined(bcddEditorProva):
     sc.dimensioniProva = getEnv("BCDD_EDITOR_PROVA_DIM")
     sc.script.add provaJs

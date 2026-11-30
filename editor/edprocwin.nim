@@ -113,6 +113,14 @@ proc raccogli*(l: var Lancio): Esito =
 proc aspetta*(l: Lancio) =
   discard waitForSingleObject(l.hProc, INFINITE)
 
+proc aspettaFino*(l: Lancio, ms: int): bool =
+  ## aspetta la fine del processo per al più `ms` millisecondi; true se è finito. (L'attesa è quella di Windows, a orologio monotono.)
+  waitForSingleObject(l.hProc, int32(ms)) == 0
+
+proc termina*(l: Lancio) =
+  ## la terminazione forzata (l'equivalente di SIGKILL) dopo che Ctrl-C non è bastato.
+  discard terminateProcess(l.hProc, 1)
+
 proc handleProcesso*(l: Lancio): Handle = l.hProc
 
 proc interrompi*(pid: int32, processo: Handle) =
@@ -261,3 +269,70 @@ proc messaggioWin*(titolo, testo: string) =
   let t = newWideCString(testo)
   let ti = newWideCString(titolo)
   discard messageBoxW(0, addr t[0], addr ti[0], 0x10'u32)
+
+
+# 009:3:1 la finestra «bcdd non risponde» con i bottoni «Riprova» e «Interrompi» (non quelli di sistema): `TaskDialogIndirect` di comctl32 (serve il
+# manifesto con Common-Controls 6, quello dell'eseguibile); se la funzione non si trova o non riesce, `MessageBoxW` con Riprova/Annulla (MB_RETRYCANCEL) come ripiego.
+# NON PROVATO su Windows in questa sessione (AC-642): qui compila soltanto con `nim check --os:windows`.
+type
+  TaskDialogBottone {.packed.} = object
+    id: int32
+    testo: ptr Utf16Char
+  TaskDialogConfig {.packed.} = object
+    cbSize: uint32
+    padre: Handle
+    istanza: Handle
+    flags: uint32
+    bottoniComuni: uint32
+    titolo: ptr Utf16Char
+    icona: ptr Utf16Char
+    contenutoPrincipale: ptr Utf16Char
+    contenuto: ptr Utf16Char
+    nBottoni: uint32
+    bottoni: ptr TaskDialogBottone
+    bottoneDefault: int32
+    nBottoniRadio: uint32
+    bottoniRadio: pointer
+    radioDefault: int32
+    testoCheck: ptr Utf16Char
+    testoVerifica: ptr Utf16Char
+    testoEspandi: ptr Utf16Char
+    testoCollassa: ptr Utf16Char
+    testoCollassato: ptr Utf16Char
+    iconaPiede: ptr Utf16Char
+    testoPiede: ptr Utf16Char
+    callback: pointer
+    datoCallback: pointer
+    larghezza: uint32
+
+proc loadLibraryW(nome: ptr Utf16Char): Handle {.stdcall, dynlib: "kernel32", importc: "LoadLibraryW".}
+proc getProcAddress(h: Handle, nome: cstring): pointer {.stdcall, dynlib: "kernel32", importc: "GetProcAddress".}
+
+type FnTaskDialog = proc(cfg: ptr TaskDialogConfig, premuto: ptr int32, radio: ptr int32, verifica: ptr int32): int32 {.stdcall.}
+
+proc chiediAttesaWin*(padre: Handle, titolo, corpo, riprova, interrompi: string): bool =
+  ## true: Riprova (predefinito). Chiudere la finestra con la X o Esc vale Riprova (nessuna perdita); solo il bottone «Interrompi» interrompe.
+  let nomeLib = newWideCString("comctl32.dll")
+  let h = loadLibraryW(addr nomeLib[0])
+  var f: FnTaskDialog = nil
+  if h != 0: f = cast[FnTaskDialog](getProcAddress(h, "TaskDialogIndirect"))
+  let wt = newWideCString(titolo)
+  let wc = newWideCString(corpo)
+  if f != nil:
+    let wr = newWideCString(riprova)
+    let wi = newWideCString(interrompi)
+    var bott = [TaskDialogBottone(id: 1001, testo: addr wr[0]), TaskDialogBottone(id: 1002, testo: addr wi[0])]
+    var cfg: TaskDialogConfig
+    cfg.cbSize = uint32(sizeof(TaskDialogConfig))
+    cfg.padre = padre
+    cfg.flags = 0x0008'u32                                # TDF_ALLOW_DIALOG_CANCELLATION: Esc e la X chiudono la finestra (valgono Riprova)
+    cfg.titolo = addr wt[0]
+    cfg.contenuto = addr wc[0]
+    cfg.icona = cast[ptr Utf16Char](cast[int](-1))          # TD_WARNING_ICON = MAKEINTRESOURCEW(-1)
+    cfg.nBottoni = 2
+    cfg.bottoni = addr bott[0]
+    cfg.bottoneDefault = 1001
+    var premuto: int32
+    if f(addr cfg, addr premuto, nil, nil) >= 0: return premuto != 1002
+  # ripiego: MessageBoxW con Riprova/Annulla (MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND): «Annulla» interrompe
+  messageBoxW(padre, addr wc[0], addr wt[0], 0x5'u32 or 0x30'u32) != 2

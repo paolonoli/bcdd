@@ -17,49 +17,7 @@ var
   asInb: pointer = nil
   asFine: FineProcesso = nil
 
-# 007:3:2 I lanci: g_subprocess_newv con gli argomenti uno per uno, senza shell
-proc lanciaSincrono*(argv: seq[string], input = ""): (string, string, int) =
-  ## Lancia e aspetta: (standard output, standard error, codice). Se non parte: ("", messaggio, 255).
-  var av = allocCStringArray(argv)
-  var err: ptr GError
-  let sub = g_subprocess_newv(av, G_SUBPROCESS_FLAGS_STDIN_PIPE or G_SUBPROCESS_FLAGS_STDOUT_PIPE or G_SUBPROCESS_FLAGS_STDERR_PIPE,
-    addr err)
-  deallocCStringArray(av)
-  if sub == nil:
-    var m = tx(kImpossibileLanciare, argv[0])
-    if err != nil:
-      m = $err.message
-      g_error_free(err)
-    return ("", m, 255)
-  var bo, be: pointer
-  # con STDIN_PIPE il buffer non può essere NULL: per nessun input ne basta uno vuoto
-  let inb = if input.len > 0: g_bytes_new(unsafeAddr input[0], csize_t(input.len)) else: g_bytes_new(nil, 0)
-  let ok = g_subprocess_communicate(sub, inb, nil, addr bo, addr be, addr err)
-  g_bytes_unref(inb)
-  var o, e = ""
-  var codice = 255
-  if ok != 0:
-    var n: csize_t
-    if bo != nil:
-      let p = g_bytes_get_data(bo, addr n)
-      if p != nil and n > 0:
-        o = newString(int(n))
-        copyMem(addr o[0], p, int(n))
-      g_bytes_unref(bo)
-    if be != nil:
-      let p = g_bytes_get_data(be, addr n)
-      if p != nil and n > 0:
-        e = newString(int(n))
-        copyMem(addr e[0], p, int(n))
-      g_bytes_unref(be)
-    if g_subprocess_get_if_exited(sub) != 0: codice = int(g_subprocess_get_exit_status(sub))
-  else:
-    if err != nil:
-      e = $err.message
-      g_error_free(err)
-  g_object_unref(sub)
-  (o, e, codice)
-
+# 007:3:2 I lanci: g_subprocess_newv con gli argomenti uno per uno, senza shell (`lanciaSincrono`, con il tempo massimo di, sta dopo `iniziaGtk`)
 proc cbAsincrono(src, res, data: pointer) {.cdecl.} =
   var bo, be: pointer
   var err: ptr GError
@@ -167,6 +125,20 @@ proc cbMessaggio(mgr, valore, data: pointer) {.cdecl.} =
 proc cbAttiva(obj, pspec, data: pointer) {.cdecl.} =
   if gest.attiva != nil: gest.attiva(gtk_window_is_active(finestra) != 0)
 
+var passoDaFare: proc() {.nimcall.}
+
+proc cbPasso(data: pointer): cint {.cdecl.} =
+  let f = passoDaFare
+  passoDaFare = nil
+  if f != nil: f()
+  0                                      # G_SOURCE_REMOVE: una volta sola
+
+proc prossimoPasso*(fn: proc() {.nimcall.}) =
+  ## `fn` gira una volta sul ciclo principale, quando non c'è niente di più urgente (disegno, messaggi): fra un passo e l'altro il ciclo
+  ## degli eventi lavora, e la pagina si ridisegna. Non è un timer: nessun ritardo, nessuna ripetizione.
+  passoDaFare = fn
+  discard g_idle_add(cbPasso, nil)
+
 proc cbCaricata(v: pointer, evento: cint, data: pointer) {.cdecl.} =
   if evento == WEBKIT_LOAD_FINISHED and gest.caricata != nil: gest.caricata()
 
@@ -217,6 +189,162 @@ proc iniziaGtk(): bool =
   if gtk_init_check(addr argc, nil) == 0: return false
   gtkIniziato = true
   true
+
+# 007:3:2b (TM1-TM9) Un lancio che aspetta, con il tempo massimo. Il processo gira con `g_subprocess_communicate_async` in un contesto di GLib
+# PRIVATO (thread-default) che si fa girare soltanto qui: il ciclo della pagina resta fermo come prima, nessun messaggio della pagina si esegue durante
+# l'attesa (garanzia e-8 invariata: il limite è un'attesa nel programma, non un osservatore nella pagina). Allo scadere si apre la finestra di dialogo nativa e modale
+# (`gtk_dialog_run` fa girare il ciclo vero: i messaggi della pagina e il cambio di fuoco si ignorano per `attesaBcdd`, TM9).
+var
+  lanFinito, lanScaduto: bool
+  lanRes: pointer                        # il GAsyncResult del processo finito
+  dlgAttesa: pointer                     # la finestra di dialogo aperta (per la risposta automatica della versione di prova)
+
+proc cbLancioFine(src, res, data: pointer) {.cdecl.} =
+  lanRes = g_object_ref(res)
+  lanFinito = true
+
+proc cbLancioScade(data: pointer): cint {.cdecl.} =
+  lanScaduto = true
+  0                                      # G_SOURCE_REMOVE
+
+proc attendiLancio(ctx: pointer, ms: int): bool =
+  ## Fa girare solo il contesto privato fino alla fine del processo o alla scadenza (orologio di GLib, monotono). true se il processo è finito.
+  lanScaduto = false
+  let src = g_timeout_source_new(cuint(ms))
+  g_source_set_callback(src, cbLancioScade, nil, nil)
+  discard g_source_attach(src, ctx)
+  while not lanFinito and not lanScaduto: discard g_main_context_iteration(ctx, 1)
+  g_source_destroy(src)
+  g_source_unref(src)
+  lanFinito
+
+proc cbRispostaProva(data: pointer): cint {.cdecl.} =
+  ## Solo la versione di prova (TM10): consegna l'eventuale messaggio della pagina (TM9) e risponde alla finestra di dialogo con la lettera della sequenza.
+  when defined(bcddEditorProva):
+    let m = messaggioProvaAttesa()
+    if m.len > 0 and gest.messaggio != nil:
+      traccia("attesa messaggio consegnato")
+      gest.messaggio(m)
+    let r = rispostaAttesaProva()
+    traccia("attesa risposta " & $r)
+    if dlgAttesa != nil: gtk_dialog_response(dlgAttesa, if r == 'R': 1 else: 2)
+  0
+
+proc chiediAttesa(descr: string, apertura: bool, secondi: int): bool =
+  ## TM3: la finestra di dialogo nativa e modale sulla finestra principale, con «Riprova» (predefinito) e «Interrompi». true: Riprova.
+  ## Senza display non si può chiedere: si interrompe.
+  if not iniziaGtk(): return false
+  let titolo = tx(kAttesaTitolo)
+  let corpo = tx(if apertura: kAttesaTesto else: kAttesaTestoAzione, descr, $secondi).replace("<br>", "\n")
+  traccia("attesa finestra " & titolo & " | " & corpo.replace("\n", " / "))
+  let d = gtk_message_dialog_new(finestra, 1.cint, 1.cint, 0.cint, nil)           # GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE
+  gtk_window_set_title(d, cstring(titolo))
+  g_object_set(d, "text", cstring(titolo), nil)
+  g_object_set(d, "secondary-text", cstring(corpo), nil)
+  discard gtk_dialog_add_button(d, cstring(tx(kAttesaRiprova)), 1)
+  discard gtk_dialog_add_button(d, cstring(tx(kAttesaInterrompi)), 2)
+  gtk_dialog_set_default_response(d, 1)
+  dlgAttesa = d
+  when defined(bcddEditorProva):
+    if getEnv("BCDD_EDITOR_PROVA_ATTESA").len > 0 or getEnv("BCDD_EDITOR_PROVA_LIMITE").len > 0: discard g_idle_add(cbRispostaProva, nil)
+  let r = gtk_dialog_run(d)
+  gtk_widget_destroy(d)
+  dlgAttesa = nil
+  while gtk_events_pending() != 0: discard gtk_main_iteration()
+  r != 2
+
+proc leggiBuffer(b: pointer): string =
+  if b == nil: return ""
+  var n: csize_t
+  let p = g_bytes_get_data(b, addr n)
+  if p != nil and n > 0:
+    result = newString(int(n))
+    copyMem(addr result[0], p, int(n))
+  g_bytes_unref(b)
+
+proc lanciaSincrono*(argv: seq[string], input = "", descr = "", conLimite = true): (string, string, int) =
+  ## Lancia e aspetta: (standard output, standard error, codice). Se non parte: ("", messaggio, 255). Con `conLimite` (TM1: ogni comando `bcdd` tranne `refine`)
+  ## l'attesa ha un limite di 30 s per lancio (TM2); allo scadere la finestra di dialogo chiede (TM3): «Riprova» aspetta altri 30 s lo stesso processo, senza
+  ## rilanciarlo (TM4); «Interrompi» manda SIGINT, dopo 5 s SIGKILL, dopo altri 3 s abbandona (TM5) e `esitoLancio` lo dice. `descr` è «bcdd check Luce.csc».
+  esitoLancio = elNormale
+  var av = allocCStringArray(argv)
+  var err: ptr GError
+  let sub = g_subprocess_newv(av, G_SUBPROCESS_FLAGS_STDIN_PIPE or G_SUBPROCESS_FLAGS_STDOUT_PIPE or G_SUBPROCESS_FLAGS_STDERR_PIPE,
+    addr err)
+  deallocCStringArray(av)
+  if sub == nil:
+    var m = tx(kImpossibileLanciare, argv[0])
+    if err != nil:
+      m = $err.message
+      g_error_free(err)
+    return ("", m, 255)
+  let limite = if conLimite: limiteLancioMs() else: 0
+  attesaBcdd = true
+  defer: attesaBcdd = false
+  let ctx = g_main_context_new()
+  g_main_context_push_thread_default(ctx)
+  lanFinito = false
+  lanRes = nil
+  # con STDIN_PIPE il buffer non può essere NULL: per nessun input ne basta uno vuoto
+  let inb = if input.len > 0: g_bytes_new(unsafeAddr input[0], csize_t(input.len)) else: g_bytes_new(nil, 0)
+  g_subprocess_communicate_async(sub, inb, nil, cbLancioFine, nil)
+  var abbandonato = false
+  if limite == 0:
+    while not lanFinito: discard g_main_context_iteration(ctx, 1)
+  else:
+    var finito = attendiLancio(ctx, limite)
+    while not finito:
+      traccia("attesa scaduta " & descr)
+      if chiediAttesa(descr, inApertura, secondiDi(limite)):
+        traccia("attesa riprova")
+        finito = attendiLancio(ctx, limite)                    # TM4: lo stesso processo, altri 30 s; se è finito intanto, l'esito si usa subito (TM6)
+      else:
+        while g_main_context_iteration(ctx, 0) != 0: discard       # mentre la finestra era aperta il contesto non girava: il processo può aver finito (TM6)
+        if lanFinito:
+          esitoLancio = elInterrottoFinito                     # TM6: il processo ha finito mentre la finestra era aperta
+        else:
+          esitoLancio = elInterrotto
+          g_subprocess_send_signal(sub, 2)                     # TM5: SIGINT, che `bcdd` sa gestire (`deferInterrupt`: un file non resta mai a metà)
+          if not attendiLancio(ctx, 5000):
+            traccia("interruzione: SIGKILL " & descr)
+            g_subprocess_force_exit(sub)
+            if not attendiLancio(ctx, 3000):
+              traccia("interruzione: processo abbandonato " & descr)
+              abbandonato = true
+        break
+  g_main_context_pop_thread_default(ctx)
+  var o, e = ""
+  var codice = 255
+  if esitoLancio == elInterrotto:
+    if lanRes != nil:
+      var bo, be: pointer
+      var err2: ptr GError
+      discard g_subprocess_communicate_finish(sub, lanRes, addr bo, addr be, addr err2)
+      if err2 != nil: g_error_free(err2)
+      discard leggiBuffer(bo)
+      discard leggiBuffer(be)
+      g_object_unref(lanRes)
+      lanRes = nil
+    if not abbandonato:
+      g_main_context_unref(ctx)
+      g_object_unref(sub)
+    return ("", tx(kComandoInterrotto, descr), 255)
+  var ok = 0.cint
+  if lanRes != nil:
+    var bo, be: pointer
+    ok = g_subprocess_communicate_finish(sub, lanRes, addr bo, addr be, addr err)
+    o = leggiBuffer(bo)
+    e = leggiBuffer(be)
+    g_object_unref(lanRes)
+    lanRes = nil
+  if ok != 0:
+    if g_subprocess_get_if_exited(sub) != 0: codice = int(g_subprocess_get_exit_status(sub))
+  elif err != nil:
+    e = $err.message
+    g_error_free(err)
+  g_main_context_unref(ctx)
+  g_object_unref(sub)
+  (o, e, codice)
 
 proc scegliCartelle*(titolo, annulla, scegli, iniziale: string, aggiungi = false): Scelta =
   ## la finestra di scelta delle cartelle del sistema (GTK, SELECT_FOLDER, scelta multipla, anche posti che non sono locali:
@@ -339,7 +467,9 @@ proc apri*(sc: Scheda, g: Gestori): string =
   impostazioni(webkit_web_view_get_settings(vista), scelta.politica)
   # Lo sfondo della vista prima che la pagina sia disegnata: il tema di partenza è «notte» (--bg #0D1117); senza,
   # all'apertura la finestra resta bianca per un istante (misurato via ssh -X su Xvfb).
-  var sfondo = GdkRGBA(red: 13.0 / 255, green: 17.0 / 255, blue: 23.0 / 255, alpha: 1.0)
+  # segue il tema ricordato: #0D1117 (notte) o #F1F2EE (giorno), i --bg di pagina.css
+  var sfondo = if sc.giorno: GdkRGBA(red: 241.0 / 255, green: 242.0 / 255, blue: 238.0 / 255, alpha: 1.0)
+    else: GdkRGBA(red: 13.0 / 255, green: 17.0 / 255, blue: 23.0 / 255, alpha: 1.0)
   webkit_web_view_set_background_color(vista, addr sfondo)
   gtk_widget_override_background_color(finestra, 0, addr sfondo)
   let ucm = webkit_web_view_get_user_content_manager(vista)

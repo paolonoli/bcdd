@@ -139,6 +139,30 @@ proc ricordaLingua*(l: Lingua): bool =
   except CatchableError:
     false
 
+# 001:5:4b (TE1, TE2): il tema (`notte` o `giorno`) accanto alla lingua, una riga con LF; una sola fonte, sui due sistemi (la pagina non usa `localStorage`).
+proc fileTema*(): string = cartellaConfigurazione() / "bcdd-editor" / "tema"
+
+proc leggiTema*(): string =
+  ## `giorno` o `notte`; assente, illeggibile o con altro contenuto: `notte` (il tema della prima apertura).
+  try:
+    let s = readFile(fileTema()).strip
+    if s == "giorno": "giorno" else: "notte"
+  except CatchableError:
+    "notte"
+
+proc ricordaTema*(t: string): bool =
+  ## Scrive `notte` o `giorno` + LF con un file temporaneo e la sostituzione, come `ricordaLingua`; false se non ci riesce (il tema vale per questa apertura).
+  if t notin ["notte", "giorno"]: return false
+  try:
+    let f = fileTema()
+    createDir(parentDir(f))
+    let tmp = f & ".tmp"
+    writeFile(tmp, t & "\n")
+    moveFile(tmp, f)
+    true
+  except CatchableError:
+    false
+
 proc fileCartella*(): string = cartellaConfigurazione() / "bcdd-editor" / "cartella"
 
 proc leggiCartelleRicordate*(): seq[string] =

@@ -33,6 +33,7 @@ const
 # GLib, GObject, GIO
 proc g_free*(mem: pointer) {.importc, cdecl.}
 proc g_error_free*(e: ptr GError) {.importc, cdecl.}
+proc g_idle_add*(fn: proc(data: pointer): cint {.cdecl.}, data: pointer): cuint {.importc, cdecl.}      # il passo successivo del caricamento
 proc g_main_loop_new*(ctx: pointer, running: cint): pointer {.importc, cdecl.}
 proc g_main_loop_run*(l: pointer) {.importc, cdecl.}
 proc g_main_loop_quit*(l: pointer) {.importc, cdecl.}
@@ -51,6 +52,19 @@ proc g_subprocess_communicate*(sub, stdinBuf, cancellable: pointer, stdoutBuf, s
     err: ptr ptr GError): cint {.importc, cdecl.}
 proc g_subprocess_communicate_finish*(sub, res: pointer, stdoutBuf, stderrBuf: ptr pointer,
     err: ptr ptr GError): cint {.importc, cdecl.}
+# l'attesa con scadenza di un lancio (un contesto di GLib privato, una scadenza), l'interruzione e la finestra di dialogo
+proc g_object_ref*(o: pointer): pointer {.importc, cdecl.}
+proc g_main_context_new*(): pointer {.importc, cdecl.}
+proc g_main_context_unref*(c: pointer) {.importc, cdecl.}
+proc g_main_context_push_thread_default*(c: pointer) {.importc, cdecl.}
+proc g_main_context_pop_thread_default*(c: pointer) {.importc, cdecl.}
+proc g_main_context_iteration*(c: pointer, maySleep: cint): cint {.importc, cdecl.}
+proc g_timeout_source_new*(ms: cuint): pointer {.importc, cdecl.}
+proc g_source_set_callback*(s: pointer, fn: proc(data: pointer): cint {.cdecl.}, data, notify: pointer) {.importc, cdecl.}
+proc g_source_attach*(s, ctx: pointer): cuint {.importc, cdecl.}
+proc g_source_destroy*(s: pointer) {.importc, cdecl.}
+proc g_source_unref*(s: pointer) {.importc, cdecl.}
+proc g_subprocess_force_exit*(sub: pointer) {.importc, cdecl.}
 proc g_subprocess_send_signal*(sub: pointer, sig: cint) {.importc, cdecl.}
 proc g_subprocess_get_if_exited*(sub: pointer): cint {.importc, cdecl.}
 proc g_subprocess_get_if_signaled*(sub: pointer): cint {.importc, cdecl.}
@@ -81,6 +95,10 @@ const
 proc gtk_file_chooser_dialog_new*(title: cstring, parent: pointer, action: cint, b1: cstring, r1: cint, b2: cstring,
     r2: cint, fine: pointer): pointer {.importc, cdecl.}
 proc gtk_dialog_run*(d: pointer): cint {.importc, cdecl.}
+proc gtk_message_dialog_new*(parent: pointer, flags, tipo, bottoni: cint, formato: cstring): pointer {.importc, cdecl, varargs.}
+proc gtk_dialog_add_button*(d: pointer, testo: cstring, risposta: cint): pointer {.importc, cdecl.}
+proc gtk_dialog_set_default_response*(d: pointer, risposta: cint) {.importc, cdecl.}
+proc gtk_dialog_response*(d: pointer, risposta: cint) {.importc, cdecl.}
 proc gtk_file_chooser_set_current_folder*(c: pointer, path: cstring): cint {.importc, cdecl.}
 proc gtk_file_chooser_get_filename*(c: pointer): cstring {.importc, cdecl.}
 proc gtk_window_set_transient_for*(w, padre: pointer) {.importc, cdecl.}

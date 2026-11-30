@@ -148,6 +148,27 @@ var tmpBase = getTempDir() / ("bcdd_editor_test_" & $getCurrentProcessId())
 createDir(tmpBase)
 var contaSess = 0
 
+proc regProva(d: string, ns: openArray[int]) =
+  ## : Approva accetta solo un numero che è una riga di decisione del registro del progetto; le prove di prima che approvano con un numero scritto a mano
+  ## mettono nella cartella di lavoro un registro con le decisioni che usano.
+  var t = "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n"
+  for n in ns: t.add "| D-" & $n & " | decisione | decisione " & $n & " | Chiuso | f | p | 2026 | 2026 |\n"
+  writeFile(d / "WORK_REGISTER.md", t)
+
+proc radiceW(dir: string): string =
+  ## la ricerca del registro sale solo fino alla cartella del progetto (la principale). Le prove di prima di W-35 chiamavano il modello senza principale: la loro principale
+  ## è la cartella più in alto fra `dir` e la cartella di lavoro (`newWd0`, sotto `tmpBase`) che ha un `WORK_REGISTER.md` (dove G2 lo avrebbe trovato salendo), altrimenti `dir`
+  ## (dove U3 lo avrebbe creato).
+  result = dir
+  if not dir.startsWith(tmpBase & "/"): return
+  var c = dir
+  var piuAlto = ""
+  while true:
+    if fileExists(c / "WORK_REGISTER.md"): piuAlto = c
+    if c.parentDir == tmpBase or c.parentDir.len <= tmpBase.len: break
+    c = c.parentDir
+  if piuAlto.len > 0: result = piuAlto
+
 proc nuovaSessione(): Sess =
   inc contaSess
   result.dir = tmpBase / ("s" & $contaSess)
@@ -387,8 +408,10 @@ block:
     writeFile(d / figlio, "#!/bin/sh\nprintf 'guasto di prova\\nseconda riga' >&2\nexit 3\n")
     setFilePermissions(d / figlio, {fpUserExec, fpUserRead, fpUserWrite})
     let r = senzaDisp(d / "bcdd-editor", @["--dir", d / "lavoro"], root)
-    rec("AC-186", nome & " bcdd finto che fallisce: stderr così com'è", r.code == 2 and
-      r.errout == "x.csc: guasto di prova\nseconda riga (codice 3)\n", cut(r.errout))
+    # un `check` che esce con un codice diverso da 0 e da 1 non ferma più l'avvio: il file è saltato e il caricamento continua (qui si ferma solo per il display
+    # che manca: prima l'editor usciva con il messaggio di bcdd, «x.csc: guasto di prova…»)
+    rec("AC-186", nome & " bcdd finto che fallisce (codice 3): il file è saltato (FS1), l'avvio prosegue e si ferma solo per il display", r.code == 2 and
+      r.errout.startsWith("bcdd-editor: non riesco ad aprire il display") and "guasto di prova" notin r.errout, cut(r.errout))
 
 # 080:6:0 AC-238: le forme della GRAMMATICA_F1 1.20 nel modello e nelle azioni: molteplicità di una parte, numeri con segno
 block:
@@ -1309,6 +1332,7 @@ else:
     # --- AC-219: Approva. L'oracolo è `bcdd_prova ratify` lanciato a mano su una copia: i file devono essere gli stessi.
     proc cartellaApprova(testo: string): string =
       result = newWd0()
+      regProva(result, [7, 9, 11, 12])
       writeFile(result / "Luce.csc", testo)
       writeFile(result / "Lampada.csc", lampadaC)
     proc oracolo(testo: string, chiamate: seq[seq[string]]): string =
@@ -1420,6 +1444,7 @@ else:
     # dopo «Scrivi le righe accettate» di Completa: lo stesso elenco, con la riga appena scritta (g2a) già scelta e le altre no
     block:
       let d = cartellaCompleta()
+      regProva(d, [5])
       var s = nuovaSessione()
       let clic = "#c-Luce|@b-completa|=c-testo-1:fra tre minuti circa|@c-avanti|@c-acc-p1|@c-sca-p2|@c-scrivi|!a-sel-g2a|!a-sel-g1|=a-num:D-5|@a-ok"
       s.avviaEditor(@["--dir", d, "Lampada"], root, ambienteFinto(s) & @[("BCDD_EDITOR_PROVA_CLIC", clic)])
@@ -2266,7 +2291,7 @@ block:
 let paginaDir = root / "editor" / "pagina"
 block:
   let html = readFile(paginaDir / "pagina.html")
-  const csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+  const csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
   rec("AC-196", "la pagina contiene la CSP così com'è", csp in html and html.count("Content-Security-Policy") == 1, "")
   rec("AC-196", "la pagina non ha script propri", "<script" notin html.toLowerAscii(), "")
   var urls: seq[string]
@@ -2331,9 +2356,12 @@ block:
     "campiEsatti" in fin and "messaggioValido" in fin and "nuova_entita" in fin and "connettore" in fin, "")
   var vietateEd: seq[string]
   for f in walkFiles(root / "editor" / "*.nim"):
-    let t = readFile(f)
+    var t = readFile(f)
+    # la scadenza del limite di un lancio di `bcdd` è una sorgente di GLib con scadenza nel contesto privato dell'attesa (`g_timeout_source_new`): non è un timer
+    # della finestra né un osservatore (non ripete, non gira nel ciclo della pagina); ogni altro `g_timeout` resta vietato
+    if f.extractFilename in ["edgtk.nim", "edgtkfin.nim"]: t = t.replace("g_timeout_source_new", "")
     for w in ["g_timeout", "g_idle", "setTimeout", "setInterval", "g_file_monitor", "inotify", "sleep(", "claude", "BCDD_LLM", "osproc", "startProcess"]:
-      if w in t: vietateEd.add f.extractFilename & ": " & w
+      if w in t and not (w == "g_idle" and f.extractFilename in ["edgtk.nim", "edgtkfin.nim"]): vietateEd.add f.extractFilename & ": " & w        # `g_idle_add` solo per il passo successivo del caricamento (una volta, senza ritardo: non è un timer)
   for w in ["setTimeout", "setInterval", "requestAnimationFrame"]:
     if w in js0: vietateEd.add "pagina.js: " & w
   rec("AC-214", "nei sorgenti di editor/ nessun timer, osservatore di file, refine, ratify, claude, osproc", vietateEd.len == 0, vietateEd.join(", "))
@@ -2481,6 +2509,7 @@ else:
         ("profilo", "#alb:@pro|#alb:@pro/Segnale|@b-approva-profilo|?scheda-approva|=a-num:D-10|@a-ok", "ratify Segnale.csc --dir . --csc Segnale D-10", ""),
         ("dettaglio di DEFINE", "#alb:@csc|#alb:@csc/Luce|@a-sel-K2|=a-num:D-11|@a-ok", "ratify Luce.csc --dir . --csc Luce K2 D-11", "")]:
       let d = copiaCartella(fixW12)
+      regProva(d, [9, 10, 11])
       let prima = fotografia(d)
       var s = sessAlbero(d, clic & "|@b-annulla|@f-ok|$", "sonda Q:$visibili")
       sleep(800)
@@ -2864,6 +2893,7 @@ block lingue:
       s.finisci()
     block:
       let d = copiaCartella(w12)
+      regProva(d, [11])
       var s = sessLingua(@["--lang", "it"], "#alb:@csc|#alb:@csc/Luce|@a-sel-K2|=a-num:D-11|@a-ok", @[], d)
       discard attendi(s.trace, "pagina 2", 30)
       sleep(500)
@@ -3222,11 +3252,11 @@ block:
       writeFile(f, testo)
     proc cscCon(intest, corpo: string): string =
       intest & "CSC Prova VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"" & corpo & "\"\nEND\n"
-    proc extFiles(dirCsc: string, files: seq[string]): JsonNode =
+    proc extFiles(dirCsc: string, files: seq[string], principale = ""): JsonNode =
       var fin: seq[FileIn]
       for f in files: fin.add (f, dirCsc, jsonDi(@["--dir", ".", f], dirCsc))
-      analisiRiferimenti(fin, paroleRiservate)[0]
-    proc extDi(dirCsc, file: string): JsonNode = extFiles(dirCsc, @[file])[file]
+      analisiRiferimenti(fin, paroleRiservate, principale = (if principale.len > 0: principale else: radiceW(dirCsc)))[0]
+    proc extDi(dirCsc, file: string, principale = ""): JsonNode = extFiles(dirCsc, @[file], principale)[file]
     proc voce(x: JsonNode, k: string): JsonNode = (if k in x["voci"]: x["voci"][k] else: newJNull())
     proc cod(x: JsonNode, k: string): string = (let v = voce(x, k); if v.kind == JObject and not v["ok"].getBool: v["cod"].getStr else: "")
     proc nRighe(v: JsonNode): int = (if v.kind == JObject and v.hasKey("testo"): v["testo"].getStr.splitLines.len else: -1)
@@ -3366,7 +3396,8 @@ block:
       if x[2].getStr == "d:378": inc n378
     rec("AC-412", "`RATIFIED BY D-378` in un commento: la parola BY non è un qualificatore (K2, scelta sulle parole del linguaggio)", n378 == 2, $xs["linee"]["1"])
     let fz = root / "editor" / "prove" / "w21" / "Progetto" / "subprojects" / "GruppoLicenze" / "csc"
-    let xf = extDi(fz, "TrasportoLicenza.csc")
+    let progettoW21 = root / "editor" / "prove" / "w21" / "Progetto"          # la principale della copia congelata è la cartella del progetto, sopra il gruppo
+    let xf = extDi(fz, "TrasportoLicenza.csc", progettoW21)
     rec("AC-403", "copia congelata di TrasportoLicenza.csc e dei due contract non modificati: i sei riferimenti mostrano i blocchi di §8 (11, 1, 10, 6, ·, 7 righe; RC-LI-8 è 10 righe ma 4208 caratteri: T5 ne mostra 9)",
       [nRighe(voce(xf, "e:C8-OP-4")), nRighe(voce(xf, "e:C8-RC-3")), nRighe(voce(xf, "e:RC-LI-6")), nRighe(voce(xf, "e:RC-LI-7")), nRighe(voce(xf, "e:RC-LI-9"))] == @[11, 1, 10, 6, 7] and
       nRighe(voce(xf, "e:RC-LI-8")) == 9 and voce(xf, "e:RC-LI-8")["oltre"].getInt == 36, $xf["voci"].getFields.keys.toSeq)
@@ -3457,7 +3488,7 @@ block:
         s.finisci()
         # la copia congelata del gruppo di licenze nella finestra: le righe che l'operatore proverà
         var s2 = nuovaSessione()
-        s2.avviaEditor(@["--lang", "it", "--dir", fz, "Impianto"], root,
+        s2.avviaEditor(@["--lang", "it", "--dir", progettoW21, "--dir", fz, "Impianto"], root,
           @[("BCDD_EDITOR_PROVA_CLIC", "#c-TrasportoLicenza|(e:RC-LI-9|(d:413|(e:C8-OP-4|)e:RC-LI-9|>rife-apri")])
         let pronto2 = attendi(s2.trace, "pagina 1", 40)
         sleep(900)
@@ -3487,8 +3518,8 @@ block:
         rec("AC-415", "il modulo Approva risponde a tutte le sonde", pronto3 and q3.len >= 5, $q3.len & " " & cut(leggiSe(s3.trace)))
         if q3.len >= 5:
           rec("AC-415", "il modulo mostra «Primo numero libero: D-426» accanto al campo e il campo resta vuoto (P3, D-185)", "Primo numero libero: D-426" in q3[0] and "Non è prenotato" in q3[0] and "valore=" in q3[1] and "valore=D" notin q3[1], q3[0] & " / " & q3[1])
-          rec("AC-415", "un numero già nel registro (D-419): se ne mostra la riga, come informazione; un numero che non c'è: niente; Approva non è bloccato",
-            "D-419 è già nel registro" in q3[2] and "quattrocentodiciannove" in q3[2] and "già nel registro" notin q3[3] and "a-ok" in q3[4], q3[2] & " / " & q3[3] & " / " & q3[4])
+          rec("AC-415", "un numero già nel registro (D-419): se ne mostra la riga, come informazione; un numero che non c'è: l'avviso di A2 e Approva spento (BCDD/W-35, D-435)",
+            "D-419 è già nel registro" in q3[2] and "quattrocentodiciannove" in q3[2] and "già nel registro" notin q3[3] and "a-ok spento" in q3[4], q3[2] & " / " & q3[3] & " / " & q3[4])
         s3.finisci()
 
 # 080:9:1 AC-443..AC-451: «Rinomina…» in bcdd-editor, sulla cartella sintetica di prove/rinomina (copia, mai i file vivi).
@@ -4340,6 +4371,7 @@ block:
       if m.isNil: "nil" else: m["livello"].getStr & " A=" & $m["A"].getInt & " D=" & $m["D"].getInt & " U=" & $m["U"].getInt & " F=" & $m["F"].getInt & " V=" & $m["V"].getInt & " X=" & $m["X"].getInt
     proc cartellaMat(sotto: string, extra: openArray[(string, string)] = []): string =
       result = copiaCartella(m25 / sotto)
+      regProva(result, [5])
       for (n, c) in extra: writeFile(result / n, c)
     proc contenuti(d: string): string =
       for f in sorted(toSeq(walkFiles(d / "*.csc"))): result.add readFile(f)
@@ -4547,14 +4579,14 @@ block w25reg:
     intestaz & "CSC Luce VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"La luce\"\n  EVENT IN accendi()\n  GUARANTEE g1: VERBAL \"La luce si accende\"\n                VERIFY BY INSPECTION \"il registro\"\n  GUARANTEE g2: VERBAL \"La luce si spegne\"\n                VERIFY BY INSPECTION \"il registro\"\nEND\n"
   proc finDi(dir: string, files: seq[string]): seq[FileIn] =
     for f in files: result.add (f, dir, jsonDi(@["--dir", ".", f], dir))
-  proc extDi(dir: string, files: seq[string]): JsonNode = (azzeraRif(); analisiRiferimenti(finDi(dir, files), paroleRiservate)[0])
-  proc regDi(dir: string, files: seq[string]): JsonNode = (azzeraRif(); analisiRiferimenti(finDi(dir, files), paroleRiservate)[1])
+  proc extDi(dir: string, files: seq[string]): JsonNode = (azzeraRif(); analisiRiferimenti(finDi(dir, files), paroleRiservate, principale = radiceW(dir))[0])
+  proc regDi(dir: string, files: seq[string]): JsonNode = (azzeraRif(); analisiRiferimenti(finDi(dir, files), paroleRiservate, principale = radiceW(dir))[1])
   proc nu(id: string, stato = "chiuso", rinvio = ""): Nuova =
     Nuova(id: id, data: "2026-11-29", chi: "operatore", cosa: "Luce.csc, Luce: g1", perche: "provata sul banco", stato: stato, rinvio: rinvio)
   proc riga426(id = "D-426", stato = "Chiuso", tipo = "decisione", prova = "registrata da bcdd-editor"): string =
     "| " & id & " | " & tipo & " | 2026-11-29, operatore: Luce.csc, Luce: g1 | " & stato & " | provata sul banco | " & prova & " | 2026-11-29 | 2026-11-29 |"
-  proc reg(fin: seq[FileIn], n: Nuova, lingEd = "it", file = "Luce.csc", atteso = "", g = Ganci()): EsitoReg =
-    registra(fin, file, n, "2026-11-29", paroleRiservate, lingEd, atteso, g)
+  proc reg(fin: seq[FileIn], n: Nuova, lingEd = "it", file = "Luce.csc", atteso = "", g = Ganci(), principale = ""): EsitoReg =
+    registra(fin, file, n, "2026-11-29", paroleRiservate, lingEd, atteso, g, principale = (if principale.len > 0: principale else: radiceW(fin[0].dir)))
   proc voce(x: JsonNode, k: string): JsonNode = (if k in x["voci"]: x["voci"][k] else: newJNull())
   proc cod(x: JsonNode, k: string): string = (let v = voce(x, k); if v.kind == JObject and not v["ok"].getBool: v["cod"].getStr else: "")
 
@@ -4563,7 +4595,7 @@ block w25reg:
     let d = newWd0()
     copyFile(regCong, d / "WORK_REGISTER.md")
     scrivi(d / "csc" / "A.csc", cscNudo("A", "D-424"))
-    let (x, regs) = analisiRiferimenti(finDi(d / "csc", @["A.csc"]), paroleRiservate)
+    let (x, regs) = analisiRiferimenti(finDi(d / "csc", @["A.csc"]), paroleRiservate, principale = d)
     let m = regs[x["A.csc"]["chiaveReg"].getStr]["menu"]
     proc voceN(n: int): JsonNode =
       for v in m:
@@ -4587,7 +4619,7 @@ block w25reg:
       "| D-2 | decisione | in lavorazione | Aperto | f | p | 2026 | 2026 |\n| D-3 | decisione | doppia uno | Chiuso | f | p | 2026 | 2026 |\n| D-3 | decisione | doppia due | Chiuso | f | p | 2026 | 2026 |\n" &
       "| D-4 | decisione | vecchia | Superato | f | p | 2026 | 2026 |\n")
     scrivi(d / "A.csc", cscNudo("A"))
-    let (x, regs) = analisiRiferimenti(finDi(d, @["A.csc"]), paroleRiservate)
+    let (x, regs) = analisiRiferimenti(finDi(d, @["A.csc"]), paroleRiservate, principale = d)
     let m = regs[x["A.csc"]["chiaveReg"].getStr]["menu"]
     proc voceN(n: int): JsonNode =
       for v in m:
@@ -4752,7 +4784,7 @@ block w25reg:
       "| D-1 | decision | one | Closed | f | p | 2026 | 2026 |\n| D-2 | decision | gone | Superseded | f | p | 2026 | 2026 |\n| D-3 | decision | working | Open | f | p | 2026 | 2026 |\n"
     scrivi(d / "WORK_REGISTER.md", en)
     scrivi(d / "csc" / "Luce.csc", cscLuce())
-    let (x, regs) = analisiRiferimenti(finDi(d / "csc", @["Luce.csc"]), paroleRiservate)
+    let (x, regs) = analisiRiferimenti(finDi(d / "csc", @["Luce.csc"]), paroleRiservate, principale = d)
     let m = regs[x["Luce.csc"]["chiaveReg"].getStr]["menu"]
     rec("AC-508", "registro inglese: la lingua è `en` (la terza colonna è `subject`), il menu non ha D-2 (`Superseded`), D-3 ha `(Open)` e il titolo dalla colonna `subject`",
       regs[x["Luce.csc"]["chiaveReg"].getStr]["lingua"].getStr == "en" and m.len == 2 and m[0]["n"].getInt == 3 and m[0]["stato"].getStr == "Open" and m[1]["titolo"].getStr == "one", $m)
@@ -4859,7 +4891,7 @@ block w25reg:
     scrivi(d8 / "b" / "WORK_REGISTER.md", "[Registro delle decisioni]: ../reg/WORK_REGISTER.md\n")
     scrivi(d8 / "a" / "A.csc", cscNudo("A"))
     scrivi(d8 / "b" / "B.csc", cscNudo("B", "D-31"))
-    let (xa, _) = analisiRiferimenti(finDi(d8 / "a", @["A.csc"]) & finDi(d8 / "b", @["B.csc"]), paroleRiservate)
+    let (xa, _) = analisiRiferimenti(finDi(d8 / "a", @["A.csc"]) & finDi(d8 / "b", @["B.csc"]), paroleRiservate, principale = d8 / "a")
     rec("AC-519", "due cartelle con rinvii allo stesso registro (massimo D-30) e `RATIFIED BY D-31` nella seconda: il primo libero è D-32 per tutte e due (V11)", xa["A.csc"]["libero"].getInt == 32 and xa["B.csc"]["libero"].getInt == 32, $xa["A.csc"]["libero"])
 
   # ---- AC-521 .. AC-523, AC-526, AC-531, AC-532, AC-534, AC-535: i percorsi del rinvio (funzioni pure sul sistema)
@@ -4992,8 +5024,8 @@ block w25reg:
     scrivi(d6 / "a" / "Luce.csc", cscLuce())
     scrivi(d6 / "b" / "Altra.csc", cscNudo("Altra"))
     let fin6 = finDi(d6 / "a", @["Luce.csc"]) & finDi(d6 / "b", @["Altra.csc"])
-    let e6 = reg(fin6, nu("D-1"))
-    rec("AC-499", "dopo la creazione in una cartella, un'altra cartella aperta che non trova il registro lo fa sapere (U6, S18)", e6.ok and e6.creato and altreSenzaRegistro(fin6, "Luce.csc", paroleRiservate), e6.errore)
+    let e6 = reg(fin6, nu("D-1"), principale = d6 / "a")
+    rec("AC-499", "dopo la creazione in una cartella, un'altra cartella aperta che non trova il registro lo fa sapere (U6, S18)", e6.ok and e6.creato and altreSenzaRegistro(fin6, "Luce.csc", paroleRiservate, principale = d6 / "a"), e6.errore)
   # i testi nuovi dell'editor ci sono nelle due lingue (pagina e Nim)
   block:
     let tj = readFile(root / "editor" / "pagina" / "testi.js")
@@ -5056,7 +5088,7 @@ block w25regfin:
         rec("AC-494", "nel campo di ricerca `419`: resta la voce col numero, l'altra è nascosta; poi `ventesima` (maiuscole diverse): solo D-420; campo vuoto: tutte",
           "a-voce-419 visibile" in q[2] and "a-voce-420 nascosto" in q[3] and "a-voce-419 nascosto" in q[4] and "a-voce-420 visibile" in q[5] and "a-voce-419 visibile" in q[6], cut(q.join(" / "), 700))
         rec("AC-495", "scegliere una voce scrive il suo numero nel campo e mostra la riga del registro (P4)", "valore=D-420" in q[7] and "D-420 è già nel registro" in q[8] and "Ventesima Decisione" in q[8], q[7] & " / " & q[8])
-        rec("AC-496", "un numero scritto a mano che non c'è nel registro: l'avviso di P4 e Approva non è bloccato", "D-500 non è nel registro: sceglilo dal menu o registralo con «Nuova decisione»" in q[9] and "acceso" in q[10], q[9] & " / " & q[10])
+        rec("AC-496", "un numero scritto a mano che non c'è nel registro: l'avviso di A2 con «Nuova decisione D-500» e Approva spento (D-435)", "D-500 non è nel registro: sceglilo dal menu o registralo con «Nuova decisione D-500»" in q[9] and "spento" in q[10], q[9] & " / " & q[10])
       s.finisci()
     # ---- AC-495: scegliere dal menu e approvare: `ratify` parte con quel numero e il registro non cambia
     block:
@@ -5376,6 +5408,7 @@ block:
     "  GUARANTEE s1 STATUS RATIFIED BY D-3: VERBAL \"Il sensore segnala\"\n    VERIFY BY INSPECTION \"la scheda tecnica\"\nEND\n"
   writeFile(d / "Sensore.csc", csc)
   writeFile(d / "Ospite.csc", "ENTITY Ospite VERSION 0.1\n  PURPOSE \"Ospita il sensore\"\n  OFFERS Sensore\nEND\n")
+  regProva(d, [9])
   let j = jsonDi(@["--dir", ".", "Sensore.csc"], d)
   var mdl: JsonNode = nil
   if j != nil:
@@ -5624,6 +5657,1153 @@ block:
         "Xb" in q[10] and "Yb" in q[11] and "Xa" in q[13] and "assente" in q[14], cut($q[10 .. 14], 500))
     rec("AC-587", "niente scritto (varianti)", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
     s.finisci()
+
+# ==== (AC-588..AC-603): il registro nella cartella del progetto, gli usi di una decisione, il registro candidato ====
+# Il modulo (edrif, edreg) si prova senza finestra con copie in cartelle temporanee; la finestra, il passaggio del mouse e «Registra e approva» sotto Xvfb.
+block w31reg:
+  const intest = "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n"
+  const oggiP = "2026-11-29"
+  proc scrivi(f, testo: string) =
+    createDir(f.parentDir)
+    writeFile(f, testo)
+  proc cscNudo(nome: string, ratif = ""): string =
+    "CSC " & nome & " VERSION 0.1\n  STATUS " & (if ratif.len == 0: "HYPOTHESIS" else: "RATIFIED BY " & ratif) & "\n  PURPOSE \"prova\"\nEND\n"
+  proc cscRighe(nome: string, testa: string, righe: openArray[(string, string)]): string =
+    ## una CSC con righe `GUARANTEE id [STATUS RATIFIED BY D-n]`; `testa` è HYPOTHESIS o il numero della decisione dell'intestazione
+    result = "CSC " & nome & " VERSION 0.1\n  STATUS " & (if testa == "HYPOTHESIS": testa else: "RATIFIED BY " & testa) & "\n  PURPOSE \"p\"\n  EVENT IN accendi()\n"
+    for (id, d) in righe:
+      result.add "  GUARANTEE " & id & (if d.len > 0: " STATUS RATIFIED BY " & d else: "") & ": VERBAL \"uno\"\n                VERIFY BY INSPECTION \"x\"\n"
+    result.add "END\n"
+  proc regCon(ns: openArray[int]): string =
+    result = intest
+    for n in ns: result.add "| D-" & $n & " | decisione | titolo " & $n & " | Chiuso | f | p | 2026 | 2026 |\n"
+  proc finM(l: openArray[(string, string)]): seq[FileIn] =
+    for (d, f) in l: result.add (f, d, jsonDi(@["--dir", ".", f], d))
+  proc extR(fin: seq[FileIn], principale: string): (JsonNode, JsonNode) =
+    azzeraRif()
+    analisiRiferimenti(fin, paroleRiservate, principale = principale)
+  proc nu(id: string, rinvio = ""): Nuova =
+    Nuova(id: id, data: oggiP, chi: "operatore", cosa: "Luce.csc, Luce: g1", perche: "provata sul banco", stato: "chiuso", rinvio: rinvio)
+  proc riga426(id: string): string =
+    "| " & id & " | decisione | 2026-11-29, operatore: Luce.csc, Luce: g1 | Chiuso | provata sul banco | registrata da bcdd-editor | 2026-11-29 | 2026-11-29 |"
+  proc regM(fin: seq[FileIn], n: Nuova, file: string, principale: string, lg = "it"): EsitoReg =
+    azzeraRif()
+    registra(fin, file, n, oggiP, paroleRiservate, lg, "", principale = principale)
+  proc testoU5(riga: string): string =
+    "# WORK_REGISTER — registro delle decisioni\n\nCreato da bcdd-editor il " & oggiP & ". Ogni riga che comincia con «| D-» è una decisione (BcddTool/DESIGN_RIFERIMENTI.md §6.4).\n\n" & intest & riga & "\n"
+  proc voce(x: JsonNode, k: string): JsonNode = (if k in x["voci"]: x["voci"][k] else: newJNull())
+  proc cod(x: JsonNode, k: string): string = (let v = voce(x, k); if v.kind == JObject and not v["ok"].getBool: v["cod"].getStr else: "")
+  proc menuDa(regs: JsonNode): JsonNode =
+    for k, v in regs: return v["menu"]
+    newJArray()
+
+  # ---- AC-588, AC-589: il registro nasce nella cartella principale (U3, U3a, U6)
+  block:
+    let d = newWd0()
+    let m = d / "m"
+    scrivi(m / "a" / "X.csc", cscNudo("X"))
+    scrivi(m / "b" / "Y.csc", "-- D-1\n" & cscNudo("Y"))
+    let fin = finM([(m / "a", "X.csc"), (m / "b", "Y.csc")])
+    let (x0, _) = extR(fin, m)
+    rec("AC-588", "senza registro, con la principale `m/` e il `.csc` in `m/a`: si crea in `m/WORK_REGISTER.md`, mostrato come `../WORK_REGISTER.md` (U3, U5)",
+      x0["X.csc"]["scrive"]["stato"].getStr == "crea" and x0["X.csc"]["scrive"]["mostra"].getStr == "../WORK_REGISTER.md" and x0["X.csc"]["scrive"]["dove"].getStr == m / "WORK_REGISTER.md", $x0["X.csc"]["scrive"])
+    let e = regM(fin, nu("D-1"), "X.csc", m)
+    rec("AC-588", "dopo la scrittura `m/WORK_REGISTER.md` è il testo di U5 con D-1 e nessun `WORK_REGISTER.md` in `m/a` né in `m/b`",
+      e.ok and e.creato and readFile(m / "WORK_REGISTER.md") == testoU5(riga426("D-1")) and not fileExists(m / "a" / "WORK_REGISTER.md") and not fileExists(m / "b" / "WORK_REGISTER.md"), e.errore)
+    let (x1, r1) = extR(fin, m)
+    var menuD1 = false
+    for v in menuDa(r1): (if v["n"].getInt == 1: menuD1 = true)
+    rec("AC-588", "il menu di `Y.csc` mostra D-1, l'anteprima dice «registro: ../WORK_REGISTER.md», il primo libero è D-2, nessun avviso U7",
+      menuD1 and cod(x1["Y.csc"], "d:1") == "" and x1["Y.csc"]["reg"].getStr == "../WORK_REGISTER.md" and x1["Y.csc"]["libero"].getInt == 2 and
+      not altreSenzaRegistro(fin, "X.csc", paroleRiservate, principale = m), $x1["Y.csc"]["libero"] & " " & x1["Y.csc"]["reg"].getStr)
+    # AC-589: un `RATIFIED BY ` scritto a mano in `Y.csc` prima della creazione
+    let d2 = newWd0()
+    let m2 = d2 / "m"
+    scrivi(m2 / "a" / "X.csc", cscNudo("X"))
+    scrivi(m2 / "b" / "Y.csc", cscNudo("Y", "D-4"))
+    let fin2 = finM([(m2 / "a", "X.csc"), (m2 / "b", "Y.csc")])
+    let (x2, _) = extR(fin2, m2)
+    let e2 = regM(fin2, nu("D-4"), "X.csc", m2)
+    rec("AC-589", "prima della creazione, `RATIFIED BY D-4` in `m/b/Y.csc`: l'ID iniziale su `X.csc` è D-5 e D-4 è rifiutato (U6, P2 sul registro da creare)",
+      x2["X.csc"]["libero"].getInt == 5 and not e2.ok and e2.libero == 5 and not fileExists(m2 / "WORK_REGISTER.md"), $x2["X.csc"]["libero"] & " " & e2.errore)
+
+  # ---- AC-590, AC-591: fuori dalla principale, o principale tolta o spostata
+  block:
+    let d = newWd0()
+    let p = d / "p"
+    let q = d / "q"
+    scrivi(p / "W.csc", cscNudo("W"))
+    scrivi(q / "Z.csc", cscNudo("Z"))
+    let fin = finM([(p, "W.csc"), (q, "Z.csc")])
+    let e1 = regM(fin, nu("D-1"), "Z.csc", p)
+    rec("AC-590", "`q/` aperta fuori dalla principale `p/`: il registro si crea in `q/` (U3a punto 3, come nella 0.7), non in `p/`",
+      e1.ok and fileExists(q / "WORK_REGISTER.md") and not fileExists(p / "WORK_REGISTER.md") and e1.mostra == "WORK_REGISTER.md", e1.errore)
+    removeFile(q / "WORK_REGISTER.md")
+    let e2 = regM(fin, nu("D-1"), "W.csc", p)
+    let avviso = altreSenzaRegistro(fin, "W.csc", paroleRiservate, principale = p)
+    let cart = cartellaDelRegistro(fin, "W.csc", principale = p)
+    rec("AC-590", "poi da `p/W.csc`: `p/WORK_REGISTER.md` creato, `q/` ancora senza registro, avviso U7 con CARTELLA = `.`",
+      e2.ok and fileExists(p / "WORK_REGISTER.md") and not fileExists(q / "WORK_REGISTER.md") and avviso and cart == ".", e2.errore & " " & cart)
+    let itT = tx(kRegAltreCartelle, cart)
+    lingua = lgEn
+    let enT = tx(kRegAltreCartelle, cart)
+    lingua = lgIt
+    rec("AC-590", "il testo di U7, in italiano e in inglese",
+      itT == "le cartelle aperte fuori da . non trovano questo registro: per usarlo anche lì scegli «Il registro è in un'altra cartella…» alla prossima Nuova decisione, o indica il registro con [Registro delle decisioni]" and
+      enT == "open folders outside . do not find this register: to use it there too, choose “The register is in another folder…” at the next New decision, or name the register with [Decision register]", itT & " / " & enT)
+    # AC-591
+    let d3 = newWd0()
+    let m3 = d3 / "m"
+    scrivi(m3 / "a" / "X.csc", cscNudo("X"))
+    let fin3 = finM([(m3 / "a", "X.csc")])
+    let e3 = regM(fin3, nu("D-1"), "X.csc", m3)        # la principale non è più nell'elenco ma c'è sul disco: vale lo stesso (la pagina passa la principale, non l'elenco)
+    rec("AC-591", "principale tolta dall'elenco ma presente sul disco: il registro si crea in `m/` (U3a punto 1)", e3.ok and fileExists(m3 / "WORK_REGISTER.md") and not fileExists(m3 / "a" / "WORK_REGISTER.md"), e3.errore)
+    let d4 = newWd0()
+    scrivi(d4 / "m" / "a" / "X.csc", cscNudo("X"))
+    let fin4 = finM([(d4 / "m" / "a", "X.csc")])
+    let e4 = regM(fin4, nu("D-1"), "X.csc", d4 / "m_vecchia")          # `m/` rinominata sul disco: la principale non c'è più
+    rec("AC-591", "principale rinominata sul disco: nella cartella del `.csc` (punto 3), senza errori", e4.ok and fileExists(d4 / "m" / "a" / "WORK_REGISTER.md") and not fileExists(d4 / "m_vecchia" / "WORK_REGISTER.md"), e4.errore)
+
+  # ---- AC-592, AC-593: un `WORK_REGISTER.md` di soli lavori nella principale, e il rinvio nella principale
+  block:
+    let lavori = "# lavori\n\n| id | tipo | oggetto |\n|---|---|---|\n| W-01 | work item | uno |\n"
+    let d = newWd0()
+    let m = d / "m"
+    scrivi(m / "WORK_REGISTER.md", lavori)
+    scrivi(m / "a" / "X.csc", "-- D-30\n" & cscNudo("X"))
+    scrivi(m / "b" / "Y.csc", "-- D-30\n" & cscNudo("Y"))
+    scrivi(d / "reg" / "WORK_REGISTER.md", regCon([30]))
+    let fin = finM([(m / "a", "X.csc"), (m / "b", "Y.csc")])
+    let (x0, _) = extR(fin, m)
+    let mot = x0["X.csc"]["scrive"]
+    rec("AC-592", "rifiuto U4 con il percorso di `m/WORK_REGISTER.md`, file non toccato, «Il registro è in un'altra cartella…» offerta",
+      mot["stato"].getStr == "rifiuto" and mot["motivo"]["cod"].getStr == "u4" and mot["motivo"]["a"].getStr == m / "WORK_REGISTER.md" and mot["offriRinvio"].getBool and readFile(m / "WORK_REGISTER.md") == lavori, $mot)
+    let e = regM(fin, nu("D-31", rinvio = d / "reg" / "WORK_REGISTER.md"), "X.csc", m)
+    let attesoR = lavori & "\nIl registro delle decisioni di questa cartella è ../reg/WORK_REGISTER.md (BcddTool/DESIGN_RIFERIMENTI.md §6.7).\n\n[Registro delle decisioni]: ../reg/WORK_REGISTER.md\n"
+    let (x1, _) = extR(fin, m)
+    rec("AC-592", "scelto `reg/WORK_REGISTER.md` (fratello di `m/`): le righe di V17 in fondo a `m/WORK_REGISTER.md` con `../reg/WORK_REGISTER.md`; `X.csc` e `Y.csc` si risolvono su `reg/`",
+      e.ok and readFile(m / "WORK_REGISTER.md") == attesoR and readFile(m / "WORK_REGISTER.md.prima") == lavori and cod(x1["X.csc"], "d:30") == "" and cod(x1["Y.csc"], "d:30") == "" and not fileExists(m / "a" / "WORK_REGISTER.md"), e.errore)
+    # AC-593: nessun registro, rinvio verso `reg/` fratello di `m/`
+    let d2 = newWd0()
+    let m2 = d2 / "m"
+    scrivi(m2 / "a" / "X.csc", cscNudo("X"))
+    scrivi(m2 / "b" / "Y.csc", "-- D-30\n" & cscNudo("Y"))
+    scrivi(d2 / "reg" / "WORK_REGISTER.md", regCon([30]))
+    let fin2 = finM([(m2 / "a", "X.csc"), (m2 / "b", "Y.csc")])
+    let e2 = regM(fin2, nu("D-31", rinvio = d2 / "reg" / "WORK_REGISTER.md"), "X.csc", m2)
+    let (x2, _) = extR(fin2, m2)
+    rec("AC-593", "file di rinvio nuovo in `m/` (non in `m/a`) con `../reg/WORK_REGISTER.md`",
+      e2.ok and e2.rinvioFatto and readFile(m2 / "WORK_REGISTER.md") == "# WORK_REGISTER — rinvio\n\nIl registro delle decisioni di questa cartella è ../reg/WORK_REGISTER.md (BcddTool/DESIGN_RIFERIMENTI.md §6.7).\n\n[Registro delle decisioni]: ../reg/WORK_REGISTER.md\n" and
+      not fileExists(m2 / "a" / "WORK_REGISTER.md") and not fileExists(m2 / "b" / "WORK_REGISTER.md"), e2.errore)
+    rec("AC-593", "`Y.csc` risolve su `reg/`: «registro: ../../reg/WORK_REGISTER.md (per il rinvio in ../WORK_REGISTER.md)»",
+      cod(x2["Y.csc"], "d:30") == "" and x2["Y.csc"]["reg"].getStr == "../../reg/WORK_REGISTER.md" and x2["Y.csc"]["rinvio"].getStr == "../WORK_REGISTER.md", $x2["Y.csc"]["reg"] & " " & $x2["Y.csc"]["rinvio"])
+
+  # ---- AC-594: i confini di «sta sotto»
+  block:
+    let d = newWd0()
+    createDir(d / "b")
+    createDir(d / "bc")
+    rec("AC-594", "principale `/…/b` e `.csc` in `/…/bc`: non sta sotto, vale la cartella del `.csc`", cartellaProgetto(d / "b", d / "bc") == d / "bc", cartellaProgetto(d / "b", d / "bc"))
+    createDir(d / "m" / "a" / "z")
+    createSymlink(d / "m", d / "link")
+    let viaLink = cartellaProgetto(d / "link", d / "m" / "a")
+    let viaLink2 = cartellaProgetto(d / "m", d / "link" / "a" / "z")
+    rec("AC-594", "principale raggiunta per un collegamento simbolico (e `.csc` raggiunto per il collegamento): la principale",
+      expandFilename(viaLink) == expandFilename(d / "m") and expandFilename(viaLink2) == expandFilename(d / "m"), viaLink & " " & viaLink2)
+    rec("AC-594", "la principale stessa; una cartella sopra la principale; una principale che non esiste: nell'ordine la principale, la cartella del `.csc`, la cartella del `.csc`",
+      cartellaProgetto(d / "m", d / "m") == d / "m" and cartellaProgetto(d / "m" / "a", d / "m") == d / "m" and cartellaProgetto(d / "assente", d / "m" / "a") == d / "m" / "a" and cartellaProgetto("", d / "m" / "a") == d / "m" / "a", "")
+    nonEsercitato("AC-594", "(Windows) principale `C:\\M`, `.csc` in `c:\\m\\a`: la principale (senza maiuscole)", "serve Windows: qui il confronto per componenti è provato su Linux")
+    # regressione: una cartella sola (la principale è la cartella del `.csc`): come prima
+    let d2 = newWd0()
+    scrivi(d2 / "csc" / "Luce.csc", cscNudo("Luce"))
+    let fin = finM([(d2 / "csc", "Luce.csc")])
+    let (x, _) = extR(fin, d2 / "csc")
+    let e = regM(fin, nu("D-1"), "Luce.csc", d2 / "csc")
+    rec("AC-594", "con una cartella sola, la principale uguale alla cartella del `.csc`: `WORK_REGISTER.md` nella cartella, mostrato `WORK_REGISTER.md` (esito di AC-499)",
+      x["Luce.csc"]["scrive"]["mostra"].getStr == "WORK_REGISTER.md" and e.ok and readFile(d2 / "csc" / "WORK_REGISTER.md") == testoU5(riga426("D-1")), e.errore)
+
+  # ---- AC-595, AC-596, AC-597, AC-598 (dati), AC-599 (dati): gli usi di una decisione (K5)
+  block:
+    let d = newWd0()
+    scrivi(d / "WORK_REGISTER.md", regCon([1, 2, 3]))
+    scrivi(d / "a.csc", cscRighe("A", "D-1", [("g1", ""), ("g2", "D-1")]))
+    scrivi(d / "b.csc", cscRighe("B", "HYPOTHESIS", [("g1", "D-1"), ("g3", "")]))
+    scrivi(d / "c.csc", cscNudo("C", "D-2"))
+    let fin = finM([(d, "a.csc"), (d, "b.csc"), (d, "c.csc")])
+    let prima = readFile(d / "WORK_REGISTER.md")
+    let cscPrima = readFile(d / "a.csc") & readFile(d / "b.csc") & readFile(d / "c.csc")
+    let (x, regs) = extR(fin, "")
+    var usi: JsonNode = newJObject()
+    for k, v in regs: usi = v["usi"]
+    rec("AC-595", "D-1: 3 righe in 2 file; `a.csc, A: intestazione, g2` (l'intestazione è \"\") e `b.csc, B: g1`, nell'ordine dei file",
+      usi.hasKey("1") and usi["1"]["righe"].getInt == 3 and usi["1"]["file"].getInt == 2 and $usi["1"]["elenco"] == """[["a.csc","A",["","g2"]],["b.csc","B",["g1"]]]""", $usi)
+    rec("AC-595", "D-2: 1 riga in 1 file (`c.csc, C: intestazione`)", usi.hasKey("2") and usi["2"]["righe"].getInt == 1 and usi["2"]["file"].getInt == 1 and $usi["2"]["elenco"] == """[["c.csc","C",[""]]]""", $usi)
+    var righeMenu: seq[string]
+    for v in menuDa(regs): righeMenu.add $v["n"].getInt & ":" & $v["righe"].getInt & "/" & $v["file"].getInt
+    rec("AC-596", "il menu porta il conteggio per voce (M10): D-3 senza usi, D-2 una riga in un file, D-1 tre righe in due file", righeMenu == @["3:0/0", "2:1/1", "1:3/2"], righeMenu.join(" "))
+    rec("AC-598", "il calcolo non scrive niente: registro e CSC uguali byte per byte, nessun `.prima`",
+      readFile(d / "WORK_REGISTER.md") == prima and readFile(d / "a.csc") & readFile(d / "b.csc") & readFile(d / "c.csc") == cscPrima and not fileExists(d / "WORK_REGISTER.md.prima"), "")
+    rec("AC-603", "il caricamento di un modello con usi non scrive niente (K5)", readFile(d / "WORK_REGISTER.md") == prima and x["a.csc"]["scrive"]["stato"].getStr == "ok", "")
+    # AC-597: i confini di K5
+    let d2 = newWd0()
+    scrivi(d2 / "r" / "WORK_REGISTER.md", regCon([1, 10]))
+    scrivi(d2 / "r" / "a.csc", cscRighe("A", "HYPOTHESIS", [("g1", "D-1")]))
+    scrivi(d2 / "r" / "r2.csc", cscNudo("R2", "D-01"))
+    scrivi(d2 / "r" / "r3.csc", cscNudo("R3", "D-10"))
+    scrivi(d2 / "r" / "r4.csc", cscRighe("R4", "D-1", [("g1", ""), ("g2", "")]))
+    scrivi(d2 / "s" / "WORK_REGISTER.md", regCon([1]))
+    scrivi(d2 / "s" / "s1.csc", cscNudo("S1", "D-1"))
+    scrivi(d2 / "fuori" / "WORK_REGISTER.md", regCon([1]))
+    scrivi(d2 / "fuori" / "f.csc", cscNudo("F", "D-1"))
+    let fin2 = finM([(d2 / "r", "a.csc"), (d2 / "r", "r2.csc"), (d2 / "r", "r3.csc"), (d2 / "r", "r4.csc"), (d2 / "s", "s1.csc")])
+    let (_, regs2) = extR(fin2, "")
+    var uR, uS: JsonNode = newJObject()
+    for k, v in regs2:
+      if v["nome"].getStr == "r": uR = v["usi"]
+      if v["nome"].getStr == "s": uS = v["usi"]
+    rec("AC-597", "contano solo `D-01` (K3) e le occorrenze scritte (`a.csc` g1, `r2.csc` intestazione, `r4.csc` intestazione); non contano l'altro registro (G2 di `s/`), il file fuori dalle cartelle aperte, `D-10`, la riga che eredita l'intestazione (`r4.csc` g1, g2)",
+      uR.hasKey("1") and uR["1"]["righe"].getInt == 3 and uR["1"]["file"].getInt == 3 and $uR["1"]["elenco"] == """[["a.csc","A",["g1"]],["r2.csc","R2",[""]],["r4.csc","R4",[""]]]""" and
+      uR.hasKey("10") and uR["10"]["righe"].getInt == 1 and uS.hasKey("1") and uS["1"]["righe"].getInt == 1 and uS["1"]["file"].getInt == 1, $uR & " | " & $uS)
+    # AC-599: 60 file citano (dati)
+    let d3 = newWd0()
+    scrivi(d3 / "WORK_REGISTER.md", regCon([1]))
+    var l60: seq[(string, string)]
+    for i in 1 .. 60:
+      let nome = "f" & align($i, 2, '0')
+      scrivi(d3 / (nome & ".csc"), cscNudo("F" & align($i, 2, '0'), "D-1"))
+      l60.add (d3, nome & ".csc")
+    let (_, regs3) = extR(finM(l60), "")
+    var u3: JsonNode = newJObject()
+    for k, v in regs3: u3 = v["usi"]
+    rec("AC-599", "60 file citano D-1: il modello dice 60 righe in 60 file, con l'elenco intero (la pagina lo tronca a T5)", u3.hasKey("1") and u3["1"]["righe"].getInt == 60 and u3["1"]["file"].getInt == 60 and u3["1"]["elenco"].len == 60, $u3["1"]["righe"])
+
+  # ---- AC-600, AC-601, AC-602 (dati): il registro candidato (V19-V22)
+  block:
+    let d = newWd0()
+    let m = d / "m"
+    let q = d / "q"
+    scrivi(m / "WORK_REGISTER.md", regCon([1, 2, 3]))
+    scrivi(m / "W.csc", cscNudo("W"))
+    scrivi(q / "Z.csc", cscNudo("Z"))
+    let fin = finM([(m, "W.csc"), (q, "Z.csc")])
+    let (x, _) = extR(fin, m)
+    let c = x["Z.csc"]["scrive"]{"candidato"}
+    rec("AC-600", "`q/` fuori dalla principale `m/`, senza registro: candidato = il registro di `m/`, mostrato `../m/WORK_REGISTER.md`, primo libero D-4",
+      c != nil and c["percorso"].getStr == m / "WORK_REGISTER.md" and c["mostra"].getStr == "../m/WORK_REGISTER.md" and c["libero"].getInt == 4, $x["Z.csc"]["scrive"])
+    rec("AC-600", "per `W.csc` (registro presente) nessun candidato", x["W.csc"]["scrive"]{"candidato"} == nil, "")
+    let prima = readFile(m / "WORK_REGISTER.md")
+    let e = regM(fin, nu("D-4", rinvio = c["percorso"].getStr), "Z.csc", m)
+    rec("AC-600", "«Registra e approva» col candidato: `q/WORK_REGISTER.md` è un rinvio a `../m/WORK_REGISTER.md` (V16), D-4 è nel registro di `m/`, nessun registro nuovo",
+      e.ok and e.rinvioFatto and readFile(q / "WORK_REGISTER.md") == "# WORK_REGISTER — rinvio\n\nIl registro delle decisioni di questa cartella è ../m/WORK_REGISTER.md (BcddTool/DESIGN_RIFERIMENTI.md §6.7).\n\n[Registro delle decisioni]: ../m/WORK_REGISTER.md\n" and
+      readFile(m / "WORK_REGISTER.md") == prima & riga426("D-4") & "\n", e.errore)
+    # AC-601: creare resta possibile (nessun blocco), ID dal registro da creare
+    let d2 = newWd0()
+    scrivi(d2 / "m" / "WORK_REGISTER.md", regCon([1, 2, 3]))
+    scrivi(d2 / "m" / "W.csc", cscNudo("W"))
+    scrivi(d2 / "q" / "Z.csc", cscNudo("Z"))
+    let fin2 = finM([(d2 / "m", "W.csc"), (d2 / "q", "Z.csc")])
+    let (x2, _) = extR(fin2, d2 / "m")
+    let e2 = regM(fin2, nu("D-1"), "Z.csc", d2 / "m")
+    rec("AC-601", "scelta «lo creo in WORK_REGISTER.md» col candidato presente: il primo libero della creazione è D-1 (`libero`), `q/WORK_REGISTER.md` è creato con U5 e D-1, il registro di `m/` non cambia",
+      x2["Z.csc"]["libero"].getInt == 1 and e2.ok and e2.creato and readFile(d2 / "q" / "WORK_REGISTER.md") == testoU5(riga426("D-1")) and readFile(d2 / "m" / "WORK_REGISTER.md") == regCon([1, 2, 3]), e2.errore)
+    # AC-602: dove non c'è preselezione
+    let d3 = newWd0()
+    scrivi(d3 / "p" / "P.csc", cscNudo("P"))
+    scrivi(d3 / "q" / "Z.csc", cscNudo("Z"))
+    let (x3, _) = extR(finM([(d3 / "p", "P.csc"), (d3 / "q", "Z.csc")]), d3 / "p")
+    rec("AC-602", "nessun registro nelle altre cartelle aperte: nessun candidato", x3["Z.csc"]["scrive"]{"candidato"} == nil and x3["P.csc"]["scrive"]{"candidato"} == nil, "")
+    let d4 = newWd0()
+    scrivi(d4 / "a" / "WORK_REGISTER.md", "[Registro delle decisioni]: manca.md\n")
+    scrivi(d4 / "a" / "A.csc", cscNudo("A"))
+    scrivi(d4 / "q" / "Z.csc", cscNudo("Z"))
+    let (x4, _) = extR(finM([(d4 / "a", "A.csc"), (d4 / "q", "Z.csc")]), d4 / "q")
+    rec("AC-602", "solo un rinvio sbagliato (RF-11) in un'altra cartella: nessun candidato (e A non ne offre)", x4["Z.csc"]["scrive"]{"candidato"} == nil and x4["A.csc"]["scrive"]["stato"].getStr == "rifiuto", $x4["Z.csc"]["scrive"])
+    let d5 = newWd0()
+    let lavori = "# lavori\n\n| id | tipo |\n|---|---|\n| W-01 | work item |\n"
+    scrivi(d5 / "m" / "WORK_REGISTER.md", lavori)
+    scrivi(d5 / "m" / "X.csc", cscNudo("X"))
+    scrivi(d5 / "r" / "WORK_REGISTER.md", regCon([1]))
+    scrivi(d5 / "r" / "R.csc", cscNudo("R"))
+    let (x5, _) = extR(finM([(d5 / "m", "X.csc"), (d5 / "r", "R.csc")]), d5 / "m")
+    rec("AC-602", "`WORK_REGISTER.md` di soli lavori nella cartella del progetto (U4): rifiuto di U4, nessuna preselezione (resta la scelta a mano)", x5["X.csc"]["scrive"]["stato"].getStr == "rifiuto" and x5["X.csc"]["scrive"]{"candidato"} == nil, $x5["X.csc"]["scrive"])
+    let d6 = newWd0()
+    scrivi(d6 / "q" / "Z.csc", cscNudo("Z"))
+    scrivi(d6 / "p1" / "WORK_REGISTER.md", regCon([1, 2]))
+    scrivi(d6 / "p1" / "P1.csc", cscNudo("P1"))
+    scrivi(d6 / "p2" / "WORK_REGISTER.md", regCon([50]))
+    scrivi(d6 / "p2" / "P2.csc", cscNudo("P2"))
+    let (x6, _) = extR(finM([(d6 / "q", "Z.csc"), (d6 / "p1", "P1.csc"), (d6 / "p2", "P2.csc")]), d6 / "q")
+    let c6 = x6["Z.csc"]["scrive"]{"candidato"}
+    rec("AC-602", "due cartelle con due registri diversi: si preseleziona il registro della prima cartella dell'elenco (V20)", c6 != nil and c6["percorso"].getStr == d6 / "p1" / "WORK_REGISTER.md" and c6["libero"].getInt == 3, $x6["Z.csc"]["scrive"])
+    # AC-602: il registro candidato è il finale, mai il file di rinvio che vi porta (V20)
+    let d7 = newWd0()
+    scrivi(d7 / "reg" / "WORK_REGISTER.md", regCon([7]))
+    scrivi(d7 / "a" / "WORK_REGISTER.md", "[Registro delle decisioni]: ../reg/WORK_REGISTER.md\n")
+    scrivi(d7 / "a" / "A.csc", cscNudo("A"))
+    scrivi(d7 / "q" / "Z.csc", cscNudo("Z"))
+    let (x7, _) = extR(finM([(d7 / "q", "Z.csc"), (d7 / "a", "A.csc")]), d7 / "q")
+    let c7 = x7["Z.csc"]["scrive"]{"candidato"}
+    rec("AC-602", "se l'altra cartella ha un rinvio, il candidato è il registro finale, mai il file di rinvio", c7 != nil and c7["percorso"].getStr == d7 / "reg" / "WORK_REGISTER.md" and c7["libero"].getInt == 8, $x7["Z.csc"]["scrive"])
+
+  # ---- AC-603: testi nuovi in due lingue
+  block:
+    let tj = readFile(root / "editor" / "pagina" / "testi.js")
+    var mancano = ""
+    for k in ["usi_riga_1", "usi_riga_n", "usi_file_1", "usi_file_n", "usi_approva", "usi_nessuna", "usi_intestazione", "usi_altri", "usi_voce", "usi_voce_nessuna", "nd_candidato", "usi_altro_1", "avvio_licenze", "avvio_file"]:
+      if tj.count("\"" & k & "\"") != 2: mancano.add k & " "
+    rec("AC-603", "i testi di K6, M10 e V21 ci sono in italiano e in inglese", mancano.len == 0, mancano)
+    rec("AC-603", "il calcolo degli usi e il candidato non usano timer né rete", "g_timeout" notin readFile(root / "editor" / "edrif.nim") and not readFile(root / "editor" / "edrif.nim").contains("httpclient"), "")
+
+# ---- la finestra: l'anteprima, il menu e il modulo con gli usi; «Nuova decisione» con il registro nella principale e con il candidato (sotto Xvfb)
+block w31fin:
+  const intest = "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n"
+  let oggi = now().format("yyyy-MM-dd")
+  proc scrivi(f, testo: string) =
+    createDir(f.parentDir)
+    writeFile(f, testo)
+  proc cscNudo(nome: string, ratif = ""): string =
+    "CSC " & nome & " VERSION 0.1\n  STATUS " & (if ratif.len == 0: "HYPOTHESIS" else: "RATIFIED BY " & ratif) & "\n  PURPOSE \"prova\"\nEND\n"
+  proc cscRighe(nome: string, testa: string, righe: openArray[(string, string)]): string =
+    result = "CSC " & nome & " VERSION 0.1\n  STATUS " & (if testa == "HYPOTHESIS": testa else: "RATIFIED BY " & testa) & "\n  PURPOSE \"p\"\n  EVENT IN accendi()\n"
+    for (id, d) in righe:
+      result.add "  GUARANTEE " & id & (if d.len > 0: " STATUS RATIFIED BY " & d else: "") & ": VERBAL \"uno\"\n                VERIFY BY INSPECTION \"x\"\n"
+    result.add "END\n"
+  proc regCon(ns: openArray[int]): string =
+    result = intest
+    for n in ns: result.add "| D-" & $n & " | decisione | titolo " & $n & " | Chiuso | f | p | 2026 | 2026 |\n"
+  proc entita(nome, offre: string): string = "ENTITY " & nome & " VERSION 0.1\n  PURPOSE \"e\"\n  OFFERS " & offre & "\nEND\n"
+  proc sess(dirs: seq[string], clic: string, lang = "it"): (Sess, seq[string]) =
+    var s = nuovaSessione()
+    var args = @["--lang", lang]
+    for x in dirs: args.add @["--dir", x]
+    s.avviaEditor(args, root, @[("BCDD_EDITOR_PROVA_CLIC", clic & "|?FINE")])
+    discard attendi(s.trace, "sonda Q:FINE", 60)
+    sleep(300)
+    raccogli(s)
+    result = (s, sondeDi(s))
+  proc cartellaUsi(): string =
+    ## registro..; `Altra` e `Terza` con intestazioni approvate (e); `Luce` con g1 e g2 approvate con e g3 da approvare; `Lampada` offre Luce
+    result = newWd0()
+    scrivi(result / "WORK_REGISTER.md", regCon([1, 2, 3]))
+    scrivi(result / "Luce.csc", cscRighe("Luce", "HYPOTHESIS", [("g1", "D-1"), ("g2", "D-1"), ("g3", "")]))
+    scrivi(result / "Lampada.csc", entita("Lampada", "Luce"))
+    scrivi(result / "Altra.csc", cscNudo("Altra", "D-1"))
+    scrivi(result / "Terza.csc", cscNudo("Terza", "D-2"))
+  if not xvfbOk:
+    for ac in ["AC-588", "AC-595", "AC-596", "AC-598", "AC-599", "AC-600", "AC-601"]: senzaXvfb(ac, "sessione con Xvfb")
+  else:
+    # ---- AC-595: l'anteprima di (italiano e inglese)
+    for lg in ["it", "en"]:
+      let d = cartellaUsi()
+      var (s, q) = sess(@[d], "#c-Luce|(d:1", lg)
+      rec("AC-595", "(" & lg & ") la pagina risponde alla sonda dell'anteprima", q.len >= 1, $q)
+      if q.len >= 1:
+        if lg == "it":
+          rec("AC-595", "(it) l'anteprima di D-1: riga del registro, «approva 3 righe in 2 file delle cartelle aperte», `Altra.csc, Altra: intestazione`, `Luce.csc, Luce: g1, g2`",
+            "approva 3 righe in 2 file delle cartelle aperte" in q[0] and "Altra.csc, Altra: intestazione" in q[0] and "Luce.csc, Luce: g1, g2" in q[0] and "titolo 1" in q[0], q[0])
+        else:
+          rec("AC-595", "(en) «approves 3 lines in 2 files of the open folders» e `header`",
+            "approves 3 lines in 2 files of the open folders" in q[0] and "Altra.csc, Altra: header" in q[0] and "Luce.csc, Luce: g1, g2" in q[0], q[0])
+      s.finisci()
+    # ---- AC-596: la voce del menu con il conteggio; il filtro non cerca nel conteggio
+    for lg in ["it", "en"]:
+      let d = cartellaUsi()
+      var (s, q) = sess(@[d], "#c-Luce|@b-approva-intero|?a-menu|=a-menu-cerca:" & (if lg == "it": "riga" else: "line") & "|?a-voce-1|=a-menu-cerca:titolo 1|?a-voce-1", lg)
+      rec("AC-596", "(" & lg & ") la pagina risponde alle sonde del menu", q.len >= 3, $q)
+      if q.len >= 3:
+        let atteso = if lg == "it": @["titolo 3 · nessuna riga", "titolo 2 · 1 riga in 1 file", "titolo 1 · 3 righe in 2 file"]
+                     else: @["titolo 3 · no lines", "titolo 2 · 1 line in 1 file", "titolo 1 · 3 lines in 2 files"]
+        rec("AC-596", "(" & lg & ") le tre voci col conteggio, D-3 sopra D-1", atteso.allIt(it in q[0]) and q[0].find("D-3") < q[0].find("D-1"), q[0])
+        rec("AC-596", "(" & lg & ") cercando `" & (if lg == "it": "riga" else: "line") & "` nessuna voce resta; cercando `titolo 1` D-1 resta", "a-voce-1 nascosto" in q[1] and "a-voce-1 visibile" in q[2], q[1] & " / " & q[2])
+      s.finisci()
+    # ---- AC-598: scelta dal menu e approvazione: gli usi nel modulo, poi aggiornati senza Ricarica; il registro non cambia
+    block:
+      let d = cartellaUsi()
+      let regPrima = readFile(d / "WORK_REGISTER.md")
+      var (s, q) = sess(@[d], "#c-Luce|@b-approva-intero|@a-voce-1|?a-num-usi|@a-ok|(d:1")
+      rec("AC-598", "la pagina risponde alle sonde", q.len >= 2, $q)
+      if q.len >= 2:
+        rec("AC-598", "nel modulo, sotto la riga di P4, D-1 dice «approva 3 righe in 2 file delle cartelle aperte» con i due file", "approva 3 righe in 2 file delle cartelle aperte" in q[0] and "Luce.csc, Luce: g1, g2" in q[0], q[0])
+        var n = 0
+        for f in ["Luce.csc", "Altra.csc", "Terza.csc"]:
+          for l in readFile(d / f).splitLines:
+            if "RATIFIED BY D-1" in l: inc n
+        rec("AC-598", "dopo `ratify`, senza Ricarica, il conteggio è quello dei file (" & $n & " righe)", n > 3 and ("approva " & $n & " righe in 2 file delle cartelle aperte") in q[1], $n & " " & q[1])
+      rec("AC-598", "`ratify` è partito con D-1; il registro è uguale byte per byte e non c'è `.prima` nuovo (D-432)",
+        righe(s.lanci).anyIt(it.startsWith("ratify") and it.endsWith("D-1")) and readFile(d / "WORK_REGISTER.md") == regPrima and not fileExists(d / "WORK_REGISTER.md.prima"), cut(leggiSe(s.lanci)))
+      s.finisci()
+    # ---- AC-599: 60 file citano: l'anteprima resta dentro T5
+    block:
+      let d = newWd0()
+      scrivi(d / "WORK_REGISTER.md", regCon([1]))
+      scrivi(d / "Lampada.csc", entita("Lampada", "F01"))
+      for i in 1 .. 60:
+        let nome = "F" & align($i, 2, '0')
+        scrivi(d / (nome & ".csc"), cscNudo(nome, "D-1"))
+      var (s, q) = sess(@[d], "#c-F01|(d:1|*#rif-tip .rif-riga")
+      rec("AC-599", "la pagina risponde alle sonde", q.len >= 2, cut($q, 300))
+      if q.len >= 2:
+        rec("AC-599", "il conteggio dice «60 righe in 60 file»; con la riga del registro e il conteggio le righe sono 40 al più (39 `.rif-riga` + il conteggio), e l'ultima è «… e altri 23 file» (K esatto)",
+          "approva 60 righe in 60 file delle cartelle aperte" in q[0] and q[1].startsWith("*#rif-tip .rif-riga 39 |") and q[1].strip.endsWith("… e altri 23 file =>"), cut(q[1], 200) & " ... " & q[1][max(0, q[1].len - 80) .. ^1])
+      s.finisci()
+    # ---- AC-588: «Nuova decisione» con la principale sopra il `.csc`
+    block:
+      let d = newWd0()
+      let m = d / "m"
+      scrivi(m / "a" / "X.csc", cscRighe("X", "HYPOTHESIS", [("g1", "")]))
+      scrivi(m / "a" / "EX.csc", entita("EX", "X"))
+      scrivi(m / "b" / "Y.csc", cscNudo("Y"))
+      var (s, q) = sess(@[m], "#c-X|@b-approva-intero|@a-nuova|?nd-dove|!nd-id|=nd-chi:operatore|=nd-perche:provata sul banco|@nd-ok")
+      rec("AC-588", "la finestra dice «Il registro non c'è: lo creo in ../WORK_REGISTER.md» e propone D-1", q.len >= 2 and "lo creo in ../WORK_REGISTER.md" in q[0] and "valore=D-1" in q[1], $q)
+      rec("AC-588", "dopo: `m/WORK_REGISTER.md` con il testo di U5 e D-1, nessun `WORK_REGISTER.md` in `m/a` né in `m/b`; la CSC è approvata",
+        fileExists(m / "WORK_REGISTER.md") and readFile(m / "WORK_REGISTER.md").startsWith("# WORK_REGISTER — registro delle decisioni") and "| D-1 |" in readFile(m / "WORK_REGISTER.md") and
+        not fileExists(m / "a" / "WORK_REGISTER.md") and not fileExists(m / "b" / "WORK_REGISTER.md") and "RATIFIED BY D-1" in readFile(m / "a" / "X.csc"), cut(leggiSe(m / "WORK_REGISTER.md"), 300))
+      s.finisci()
+    # ---- AC-600: il registro di `m/` è già aperto, `q/` no: preselezione, avviso, ID dal candidato; «Registra e approva»
+    for lg in ["it", "en"]:
+      let d = newWd0()
+      let m = d / "m"
+      let qd = d / "q"
+      scrivi(m / "WORK_REGISTER.md", regCon([1, 2, 3]))
+      scrivi(m / "W.csc", cscNudo("W"))
+      scrivi(qd / "Z.csc", cscRighe("Z", "HYPOTHESIS", [("g1", "")]))
+      scrivi(qd / "EZ.csc", entita("EZ", "Z"))
+      let regPrima = readFile(m / "WORK_REGISTER.md")
+      var (s, q) = sess(@[m, qd], "#c-Z|@b-approva-intero|@a-nuova|?nd-scelto|?nd-candidato|!nd-id|=nd-chi:operatore|=nd-perche:provata sul banco|!nd-ok|@nd-ok", lg)
+      rec("AC-600", "(" & lg & ") la pagina risponde alle sonde della finestra", q.len >= 4, $q)
+      if q.len >= 4:
+        rec("AC-600", "(" & lg & ") «Il registro è in un'altra cartella…» è selezionata col registro di `m/`, senza finestra di scelta; l'avviso di V21 con `../m/WORK_REGISTER.md`; ID D-4",
+          (m / "WORK_REGISTER.md") in q[0] and "nessun file" notin q[0].toLowerAscii and "no file" notin q[0].toLowerAscii and (
+            if lg == "it": "nelle cartelle aperte c'è già il registro ../m/WORK_REGISTER.md: un registro nuovo ricomincerebbe da D-1" in q[1]
+            else: "the open folders already have the register ../m/WORK_REGISTER.md: a new register would start again from D-1" in q[1]) and "valore=D-4" in q[2] and "acceso" in q[3], $q)
+      rec("AC-600", "(" & lg & ") dopo: `q/WORK_REGISTER.md` è un rinvio a `../m/WORK_REGISTER.md`, D-4 è nel registro di `m/`, la CSC è approvata, nessun registro nuovo",
+        (if lg == "it": "[Registro delle decisioni]: ../m/WORK_REGISTER.md" else: "[Decision register]: ../m/WORK_REGISTER.md") in leggiSe(qd / "WORK_REGISTER.md") and "| D-4 |" in readFile(m / "WORK_REGISTER.md") and
+        readFile(m / "WORK_REGISTER.md").startsWith(regPrima) and "RATIFIED BY D-4" in readFile(qd / "Z.csc") and not fileExists(qd / "WORK_REGISTER.md.prima"), cut(leggiSe(qd / "WORK_REGISTER.md"), 300))
+      s.finisci()
+    # ---- AC-601: dalla preselezione a «lo creo in …»: ID ricalcolato, avviso ancora visibile; con un ID scritto a mano resta
+    block:
+      let d = newWd0()
+      let m = d / "m"
+      let qd = d / "q"
+      scrivi(m / "WORK_REGISTER.md", regCon([1, 2, 3]))
+      scrivi(m / "W.csc", cscNudo("W"))
+      scrivi(qd / "Z.csc", cscRighe("Z", "HYPOTHESIS", [("g1", "")]))
+      scrivi(qd / "EZ.csc", entita("EZ", "Z"))
+      var (s, q) = sess(@[m, qd], "#c-Z|@b-approva-intero|@a-nuova|!nd-id|@nd-modo-crea|!nd-id|?nd-candidato|?nd-dove|=nd-chi:operatore|=nd-perche:provata sul banco|@nd-ok")
+      rec("AC-601", "la pagina risponde alle sonde", q.len >= 4, $q)
+      if q.len >= 4:
+        rec("AC-601", "dopo la scelta «lo creo in WORK_REGISTER.md»: ID ricalcolato D-1, avviso ancora visibile, il dove dice «lo creo in WORK_REGISTER.md»",
+          "valore=D-4" in q[0] and "valore=D-1" in q[1] and "ricomincerebbe da D-1" in q[2] and "lo creo in WORK_REGISTER.md" in q[3], $q)
+      rec("AC-601", "`q/WORK_REGISTER.md` è creato con U5 e D-1 (nessun blocco); il registro di `m/` non cambia",
+        readFile(qd / "WORK_REGISTER.md").startsWith("# WORK_REGISTER — registro delle decisioni") and "| D-1 |" in readFile(qd / "WORK_REGISTER.md") and readFile(m / "WORK_REGISTER.md") == regCon([1, 2, 3]), cut(leggiSe(qd / "WORK_REGISTER.md"), 300))
+      s.finisci()
+      let d2 = newWd0()
+      scrivi(d2 / "m" / "WORK_REGISTER.md", regCon([1, 2, 3]))
+      scrivi(d2 / "m" / "W.csc", cscNudo("W"))
+      scrivi(d2 / "q" / "Z.csc", cscRighe("Z", "HYPOTHESIS", [("g1", "")]))
+      scrivi(d2 / "q" / "EZ.csc", entita("EZ", "Z"))
+      var (s2, q2) = sess(@[d2 / "m", d2 / "q"], "#c-Z|@b-approva-intero|@a-nuova|=nd-id:D-9|@nd-modo-crea|!nd-id|@nd-modo-rinvio|!nd-id")
+      rec("AC-601", "con l'ID scritto a mano (D-9) il cambio di scelta non lo tocca (V22), in tutte e due le direzioni", q2.len >= 2 and "valore=D-9" in q2[0] and "valore=D-9" in q2[1], $q2)
+      s2.finisci()
+    # ---- AC-602: senza candidato la finestra è quella di prima (creazione selezionata, nessun avviso)
+    block:
+      let d = newWd0()
+      scrivi(d / "q" / "Z.csc", cscRighe("Z", "HYPOTHESIS", [("g1", "")]))
+      scrivi(d / "q" / "EZ.csc", entita("EZ", "Z"))
+      var (s, q) = sess(@[d / "q"], "#c-Z|@b-approva-intero|@a-nuova|?nd-dove|?nd-candidato|!nd-id")
+      rec("AC-602", "senza altre cartelle con registro: «Il registro non c'è: lo creo in WORK_REGISTER.md», nessun avviso, ID D-1", q.len >= 3 and "lo creo in WORK_REGISTER.md" in q[0] and "nd-candidato assente" in q[1] and "valore=D-1" in q[2], $q)
+      s.finisci()
+
+# ==== (richiesta dell'operatore 2026-11-30): la schermata di avvio con il logo, i dati del programma e la barra di avanzamento; AC-604..AC-608 ====
+# La barra avanza per passi veri (un file letto, poi il controllo torna al ciclo degli eventi): si misura con due catture sotto Xvfb durante un caricamento lungo.
+block w34avvio:
+  let cattureDir = getHomeDir() / "bcdd-work" / "W-34"
+  proc scrivi(f, testo: string) =
+    createDir(f.parentDir)
+    writeFile(f, testo)
+  proc cscNudo(nome: string, ratif = ""): string =
+    "CSC " & nome & " VERSION 0.1\n  STATUS " & (if ratif.len == 0: "HYPOTHESIS" else: "RATIFIED BY " & ratif) & "\n  PURPOSE \"prova\"\nEND\n"
+  proc pixelBlu(f: string): int =
+    ## i pixel del colore della barra (azzurro sfumato: blu forte, rosso basso, verde medio): il logo e lo sfondo sono uguali in tutte le catture
+    let (o, _) = execCmdEx("convert " & quoteShell(f) & " -fx \"(b>0.68&&r<0.45&&g>0.28&&g<0.72)?1:0\" -format \"%[fx:mean*w*h]\" info:")
+    try: result = int(parseFloat(o.strip.splitLines[^1].strip))
+    except ValueError: result = -1
+  # ---- AC-604: la pagina ha la schermata di avvio, con le sue parole nelle due lingue
+  block:
+    let html = readFile(root / "editor" / "pagina" / "pagina.html")
+    let tj = readFile(root / "editor" / "pagina" / "testi.js")
+    rec("AC-604", "la pagina ha la schermata di avvio: logo come immagine `data:`, nome «BCDD Editor», versione, «© 2026 Noli Paolo», barra e conto",
+      "id=\"avvio\"" in html and "src=\"data:image/png;base64,/*LOGO*/\"" in html and "BCDD Editor" in html and "/*VERSIONE*/" in html and "&copy; 2026 Noli Paolo" in html and "id=\"avvio-riempi\"" in html and "id=\"avvio-conto\"" in html, "")
+    rec("AC-604", "il logo è l'icona dell'editor (una PNG ricavata da `windows/edicona.ico`) e la CSP aggiunge solo `img-src data:`",
+      fileExists(root / "editor" / "pagina" / "logo.png") and readFile(root / "editor" / "pagina" / "logo.png").startsWith("\x89PNG") and "img-src data:" in html and "img-src data:;" notin html, "")
+    rec("AC-604", "licenze e conto in italiano e in inglese: «programma: BSD-3-Clause · documentazione: CC BY 4.0», «{1} di {2} file», e le forme inglesi",
+      "\"avvio_licenze\": \"programma: BSD-3-Clause · documentazione: CC BY 4.0\"" in tj and "\"avvio_licenze\": \"program: BSD-3-Clause · documentation: CC BY 4.0\"" in tj and
+      "\"avvio_file\": \"{1} di {2} file\"" in tj and "\"avvio_file\": \"{1} of {2} files\"" in tj, "")
+    let css = readFile(root / "editor" / "pagina" / "pagina.css")
+    let a = css.find("la schermata di avvio. Niente animazioni")   # non il marcatore: l'export pubblico lo toglie dai commenti
+    let cssAvvio = if a >= 0: css[a .. ^1] else: ""
+    rec("AC-604", "la barra è azzurra sfumata e senza animazioni né transizioni (l'inoltro X di SSH ridisegna a ogni passo)", "linear-gradient" in cssAvvio and "animation" notin cssAvvio.replace("animazioni", "") and "transition" notin cssAvvio, "")
+    let ed = readFile(root / "editor" / "edfinestra.nim")
+    rec("AC-604", "il caricamento è a passi: `passoAvvio` legge un file e chiede `prossimoPasso` (nessun timer), e ogni piattaforma lo offre",
+      "prossimoPasso(passoAvvio)" in ed and "g_timeout" notin ed and "proc prossimoPasso*" in readFile(root / "editor" / "edgtkfin.nim") and "proc prossimoPasso*" in readFile(root / "editor" / "edwebview2.nim"), "")
+  if not xvfbOk:
+    for ac in ["AC-605", "AC-606", "AC-608"]: senzaXvfb(ac, "sessione con Xvfb")
+  else:
+    # ---- AC-605: la barra avanza durante un caricamento lungo (70 file, 150 ms di attesa per passo nella versione di prova): due catture, due posizioni
+    block:
+      let d = newWd0()
+      for i in 1 .. 70: scrivi(d / ("F" & align($i, 2, '0') & ".csc"), cscNudo("F" & align($i, 2, '0')))
+      createDir(cattureDir)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_RALLENTA", "150"), ("BCDD_EDITOR_PROVA_CLIC", "?avvio|!avvio-conto|?FINE")])
+      let k1 = attendi(s.trace, "avvio 8/70", 60)
+      sleep(600)
+      let f1 = cattureDir / "cattura-1.xwd"
+      discard execCmdEx("xwd -display " & display & " -root -silent -out " & quoteShell(f1))
+      let k2 = attendi(s.trace, "avvio 40/70", 60)
+      sleep(600)
+      let f2 = cattureDir / "cattura-2.xwd"
+      discard execCmdEx("xwd -display " & display & " -root -silent -out " & quoteShell(f2))
+      discard attendi(s.trace, "sonda Q:FINE", 90)
+      sleep(300)
+      let q = sondeDi(s)
+      for (f, n) in [(f1, "cattura-1"), (f2, "cattura-2")]:
+        discard execCmdEx("convert " & quoteShell(f) & " " & quoteShell(cattureDir / (n & ".png")))
+      let p1 = pixelBlu(f1)
+      let p2 = pixelBlu(f2)
+      removeFile(f1)
+      removeFile(f2)
+      rec("AC-605", "la finestra è viva a metà caricamento (le tracce «avvio 8/70» e «avvio 40/70» arrivano) e le due catture sono state fatte", k1 and k2, "")
+      rec("AC-605", "la barra è in due posizioni diverse: i pixel della barra nella cattura a 8 file (" & $p1 & ") sono meno di quelli a 40 file (" & $p2 & "), almeno il 40 % in più",
+        p1 >= 0 and p2 > p1 and p2 * 10 >= p1 * 14 + 1, $p1 & " " & $p2)
+      rec("AC-605", "a caricamento finito la schermata è sparita (nessun tempo minimo) e il conto finale era N di N", q.len >= 1 and "avvio nascosto" in q[0], $q)
+      rec("AC-605", "la traccia ha un passo per file: da «avvio 1/70» (il primo file si legge prima della finestra) a «avvio 70/70», prima del primo disegno",
+        (block:
+          let t = leggiSe(s.trace)
+          t.find("avvio 1/70") >= 0 and t.find("avvio 70/70") > t.find("avvio 1/70") and t.find("avvio 70/70") < t.find(" disegno 1 ") and t.count("/70") == 70), $(leggiSe(s.trace).count("avvio ")) & " " & $(leggiSe(s.trace).find(" disegno 1 ")))
+      s.finisci()
+    # ---- AC-606: il testo della schermata a metà caricamento, nelle due lingue
+    for lg in ["it", "en"]:
+      let d = newWd0()
+      for i in 1 .. 30: scrivi(d / ("F" & align($i, 2, '0') & ".csc"), cscNudo("F" & align($i, 2, '0')))
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", lg, "--dir", d], root, @[("BCDD_EDITOR_PROVA_RALLENTA", "200"), ("BCDD_EDITOR_PROVA_CLIC", "?FINE")])
+      discard attendi(s.trace, "avvio 6/30", 60)
+      sleep(700)
+      let f = cattureDir / ("testo-" & lg & ".xwd")
+      createDir(cattureDir)
+      discard execCmdEx("xwd -display " & display & " -root -silent -out " & quoteShell(f))
+      discard execCmdEx("convert " & quoteShell(f) & " " & quoteShell(cattureDir / ("testo-" & lg & ".png")))
+      removeFile(f)
+      discard attendi(s.trace, "sonda Q:FINE", 90)
+      s.finisci()
+      rec("AC-606", "(" & lg & ") cattura a 6 file su 30 salvata: " & ("testo-" & lg & ".png"), fileExists(cattureDir / ("testo-" & lg & ".png")), "")
+    # ---- AC-608: K = 1 nell'anteprima degli usi: «… e un altro file» / «… and 1 more file»
+    for lg in ["it", "en"]:
+      let d = newWd0()
+      scrivi(d / "WORK_REGISTER.md", "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n| D-1 | decisione | titolo 1 | Chiuso | f | p | 2026 | 2026 |\n")
+      for i in 1 .. 36: scrivi(d / ("F" & align($i, 2, '0') & ".csc"), cscNudo("F" & align($i, 2, '0'), "D-1"))
+      scrivi(d / "G.csc", cscNudo("G1", "D-1") & cscNudo("G2", "D-1") & cscNudo("G3", "D-1"))
+      scrivi(d / "Lampada.csc", "ENTITY Lampada VERSION 0.1\n  PURPOSE \"e\"\n  OFFERS F01\nEND\n")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", lg, "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "#c-F01|(d:1|*#rif-tip .rif-riga|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 60)
+      sleep(300)
+      let q = sondeDi(s)
+      s.finisci()
+      rec("AC-608", "(" & lg & ") con un solo file nascosto: l'ultima riga è «" & (if lg == "it": "… e un altro file" else: "… and 1 more file") & "» (non «… e altri 1 file»)",
+        q.len >= 2 and q[1].strip.endsWith((if lg == "it": "… e un altro file" else: "… and 1 more file") & " =>") and "1 file" notin q[1].split(" | ")[^1], cut($q, 300))
+  # ---- AC-607: Windows
+  block:
+    let (o, c) = execCmdEx("nim check --os:windows --hints:off --verbosity:0 --nimcache:" & quoteShell(tmpBase / "ncw") & " " & quoteShell(root / "editor" / "bcddeditor.nim"))
+    rec("AC-607", "il livello Windows compila con `prossimoPasso` (nim check --os:windows)", c == 0, cut(o, 300))
+    nonEsercitato("AC-607", "la schermata di avvio su Windows (WebView2: `webview_dispatch` per il passo successivo)", "serve Windows: qui la compilazione per Windows e la prova su Linux, che condivide pagina e logica")
+
+
+# ==== (x §17, AC-620..AC-652): il registro dentro il limite (G5, G6, A1-A8), il tempo massimo dei comandi (TM),
+# i file non controllati (FS), le azioni a più scritture (RS), il tema ricordato (TE), il file cambiato fuori (CF) ====
+# Il modello (edrif) si prova senza finestra; il resto sotto Xvfb con `tests/bcdd_prova` e un `bcdd` finto che aspetta, rifiuta o risponde male (script nella sessione: `bcdd` non cambia).
+# BCDD_EDITOR_PROVA_VECCHIO_W35 = un editor di prova di 4d1eeda5: le «Sonda» devono cambiare esito.
+block w35:
+  const intest = "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n"
+  let vecchioW35 = getEnv("BCDD_EDITOR_PROVA_VECCHIO_W35")
+  if vecchioW35.len > 0: edProvaCorrente = vecchioW35
+  proc scrivi(f, testo: string) =
+    createDir(f.parentDir)
+    writeFile(f, testo)
+  proc cscNudo(nome: string, ratif = ""): string =
+    "CSC " & nome & " VERSION 0.1\n  STATUS " & (if ratif.len == 0: "HYPOTHESIS" else: "RATIFIED BY " & ratif) & "\n  PURPOSE \"prova\"\nEND\n"
+  proc entNudo(nome: string, righe = ""): string =
+    "ENTITY " & nome & " VERSION 0.1\n  PURPOSE \"prova\"\n" & righe & "END\n"
+  proc regCon(ns: openArray[int]): string =
+    result = intest
+    for n in ns: result.add "| D-" & $n & " | decisione | titolo " & $n & " | Chiuso | f | p | 2026 | 2026 |\n"
+  proc finM(l: openArray[(string, string)]): seq[FileIn] =
+    for (d, f) in l: result.add (f, d, jsonDi(@["--dir", ".", f], d))
+  proc extR(fin: seq[FileIn], principale: string): (JsonNode, JsonNode) =
+    azzeraRif()
+    analisiRiferimenti(fin, paroleRiservate, principale = principale)
+  proc voce(x: JsonNode, k: string): JsonNode = (if k in x["voci"]: x["voci"][k] else: newJNull())
+  proc cod(x: JsonNode, k: string): string = (let v = voce(x, k); if v.kind == JObject and not v["ok"].getBool: v["cod"].getStr else: "")
+
+  # ---- AC-620..AC-626: il limite della ricerca (G5) e il registro illeggibile (G6), senza finestra
+  block:
+    # AC-620: un registro sopra la principale non si trova più; la creazione è dove la cerca G2
+    let d = newWd0()
+    let p = d / "p"
+    scrivi(p / "WORK_REGISTER.md", regCon([1]))
+    scrivi(p / "m" / "s" / "a.csc", "-- D-1\n" & cscNudo("A"))
+    let prima = readFile(p / "WORK_REGISTER.md")
+    let fin = finM([(p / "m" / "s", "a.csc")])
+    let (x, regs) = extR(fin, p / "m")
+    let v = voce(x["a.csc"], "d:1")
+    rec("AC-620", "principale `p/m/`, `a.csc` in `p/m/s`, registro solo in `p/` (sopra la principale): D-1 è RF-8 «per a.csc (cercato fino a ..)»",
+      cod(x["a.csc"], "d:1") == "RF-8" and v["a"].getStr == "a.csc" and v["b"].getStr == "..", $v)
+    rec("AC-620", "nessun registro nel modello (il menu è spento); «Nuova decisione» propone di creare `../WORK_REGISTER.md` in `p/m/`",
+      regs.len == 0 and x["a.csc"]["chiaveReg"].getStr == "" and x["a.csc"]["scrive"]["stato"].getStr == "crea" and x["a.csc"]["scrive"]["dove"].getStr == p / "m" / "WORK_REGISTER.md" and
+      x["a.csc"]["scrive"]["mostra"].getStr == "../WORK_REGISTER.md", $x["a.csc"]["scrive"])
+    rec("AC-620", "`p/WORK_REGISTER.md` uguale byte per byte", readFile(p / "WORK_REGISTER.md") == prima, "")
+    let tj = readFile(root / "editor" / "pagina" / "testi.js")
+    rec("AC-620", "il testo di RF-8 ha il limite, in italiano e in inglese", "\"rf8\": \"nessun registro delle decisioni trovato per {1} (cercato fino a {2})\"" in tj and
+      "\"rf8\": \"no decision register found for {1} (searched up to {2})\"" in tj, "")
+  block:
+    # AC-621: il registro dentro il limite si trova
+    let d = newWd0()
+    let p = d / "p"
+    scrivi(p / "WORK_REGISTER.md", regCon([1]))
+    scrivi(p / "m" / "WORK_REGISTER.md", regCon([1, 2]))
+    scrivi(p / "m" / "s" / "a.csc", "-- D-2\n" & cscNudo("A"))
+    let fin = finM([(p / "m" / "s", "a.csc")])
+    let (x, _) = extR(fin, p / "m")
+    rec("AC-621", "da `p/m/s/a.csc` il registro è `../WORK_REGISTER.md` (dentro il limite): D-2 si trova, la creazione (U6) è invariata",
+      x["a.csc"]["reg"].getStr == "../WORK_REGISTER.md" and cod(x["a.csc"], "d:2") == "" and x["a.csc"]["scrive"]["stato"].getStr == "ok", $x["a.csc"]["reg"] & " " & $voce(x["a.csc"], "d:2"))
+  block:
+    # AC-622: file fuori dalla principale: solo la cartella del `.csc`
+    let d = newWd0()
+    let m = d / "m"
+    let q = d / "q"
+    scrivi(m / "Y.csc", cscNudo("Y"))
+    scrivi(q / "Z.csc", "-- D-1\n" & cscNudo("Z"))
+    scrivi(d / "WORK_REGISTER.md", regCon([1]))
+    let fin = finM([(m, "Y.csc"), (q, "Z.csc")])
+    let (x, _) = extR(fin, m)
+    let v = voce(x["Z.csc"], "d:1")
+    rec("AC-622", "`q/` fuori dalla principale, registro solo in `parent(q)/`: RF-8 «(cercato fino a .)»", cod(x["Z.csc"], "d:1") == "RF-8" and v["b"].getStr == ".", $v)
+    scrivi(q / "WORK_REGISTER.md", regCon([2]))
+    scrivi(q / "Z.csc", "-- D-2\n" & cscNudo("Z"))
+    let fin2 = finM([(m, "Y.csc"), (q, "Z.csc")])
+    let (x2, _) = extR(fin2, m)
+    rec("AC-622", "con `q/WORK_REGISTER.md` (D-2): trovato", cod(x2["Z.csc"], "d:2") == "" and x2["Z.csc"]["reg"].getStr == "WORK_REGISTER.md", $voce(x2["Z.csc"], "d:2"))
+  block:
+    # AC-623: un registro fuori dal limite si raggiunge di proposito: rinvio dentro il limite, o G1 nel `.csc`
+    let d = newWd0()
+    let p = d / "p"
+    scrivi(p / "WORK_REGISTER.md", regCon([1]))
+    scrivi(p / "m" / "WORK_REGISTER.md", "[Registro delle decisioni]: ../WORK_REGISTER.md\n")
+    scrivi(p / "m" / "s" / "a.csc", "-- D-1\n" & cscNudo("A"))
+    let (xa, _) = extR(finM([(p / "m" / "s", "a.csc")]), p / "m")
+    rec("AC-623", "(a) rinvio in `p/m/WORK_REGISTER.md` verso `../WORK_REGISTER.md`: il registro è `p/WORK_REGISTER.md`, G4 dice il rinvio",
+      cod(xa["a.csc"], "d:1") == "" and xa["a.csc"]["chiaveReg"].getStr.endsWith("p/WORK_REGISTER.md") and xa["a.csc"]["rinvio"].getStr.endsWith("WORK_REGISTER.md"), $xa["a.csc"]["reg"] & " " & $xa["a.csc"]["rinvio"])
+    removeFile(p / "m" / "WORK_REGISTER.md")
+    scrivi(p / "m" / "s" / "a.csc", "-- [Registro delle decisioni]: ../../WORK_REGISTER.md\n-- D-1\n" & cscNudo("A"))
+    let (xb, _) = extR(finM([(p / "m" / "s", "a.csc")]), p / "m")
+    rec("AC-623", "(b) G1 in `a.csc` verso `../../WORK_REGISTER.md`: lo stesso registro, senza rinvio",
+      cod(xb["a.csc"], "d:1") == "" and xb["a.csc"]["chiaveReg"].getStr.endsWith("p/WORK_REGISTER.md") and xb["a.csc"]["rinvio"].getStr == "", $xb["a.csc"]["reg"])
+  block:
+    # AC-624: la principale ricordata non esiste più
+    let d = newWd0()
+    let q = d / "q"
+    scrivi(d / "WORK_REGISTER.md", regCon([1]))
+    scrivi(q / "a.csc", "-- D-1\n" & cscNudo("A"))
+    let (x, _) = extR(finM([(q, "a.csc")]), d / "sparita")
+    rec("AC-624", "principale che non c'è più: G2 guarda solo `q/`, il registro in `parent(q)/` non si trova (RF-8, fino a .)",
+      cod(x["a.csc"], "d:1") == "RF-8" and voce(x["a.csc"], "d:1")["b"].getStr == ".", $voce(x["a.csc"], "d:1"))
+  block:
+    # AC-625: V19 col limite: il registro sopra la principale non è un candidato
+    let d = newWd0()
+    let p = d / "p"
+    scrivi(p / "WORK_REGISTER.md", regCon([1, 2, 3]))
+    scrivi(p / "m" / "a.csc", cscNudo("A"))
+    let (x, _) = extR(finM([(p / "m", "a.csc")]), p / "m")
+    let sc = x["a.csc"]["scrive"]
+    rec("AC-625", "nessuna preselezione (il registro sopra la principale non è un candidato): si crea in `p/m/WORK_REGISTER.md` con ID D-1",
+      sc["stato"].getStr == "crea" and not sc.hasKey("candidato") and sc["dove"].getStr == p / "m" / "WORK_REGISTER.md" and x["a.csc"]["libero"].getInt == 1, $sc)
+  block:
+    # AC-626: registro illeggibile su G2: RF-13, nessun ricadere
+    for (variante, contenuto) in [("5 MB", "x".repeat(5 * 1024 * 1024 + 1)), ("non UTF-8", "\xff\xfe\x00 D-1 non utf8\n")]:
+      let d = newWd0()
+      let p = d / "p"
+      scrivi(p / "m" / "WORK_REGISTER.md", regCon([1]))
+      scrivi(p / "m" / "s" / "WORK_REGISTER.md", contenuto)
+      scrivi(p / "m" / "s" / "a.csc", "-- D-1\n" & cscNudo("A"))
+      let (x, _) = extR(finM([(p / "m" / "s", "a.csc")]), p / "m")
+      let v = voce(x["a.csc"], "d:1")
+      rec("AC-626", "(" & variante & ") `p/m/s/WORK_REGISTER.md` illeggibile: RF-13 col motivo, nessun ricadere su `p/m/WORK_REGISTER.md`",
+        cod(x["a.csc"], "d:1") == "RF-13" and v["b"].getStr == (if variante == "5 MB": "grande" else: "utf8") and x["a.csc"].hasKey("regErrore") and x["a.csc"]["chiaveReg"].getStr == "", $v)
+    let tj = readFile(root / "editor" / "pagina" / "testi.js")
+    rec("AC-626", "i testi di RF-13 e dei suoi motivi in italiano e in inglese", tj.count("\"rf13\"") == 2 and tj.count("\"rf13_grande\"") == 2 and tj.count("\"rf13_utf8\"") == 2 and tj.count("\"rf13_lettura\"") == 2, "")
+
+  if not xvfbOk:
+    for ac in ["AC-627", "AC-628", "AC-629", "AC-630", "AC-631", "AC-632", "AC-633", "AC-635", "AC-636", "AC-637", "AC-638", "AC-639", "AC-640", "AC-641", "AC-643", "AC-645", "AC-646", "AC-647", "AC-648", "AC-650", "AC-651"]:
+      senzaXvfb(ac, "sessione con Xvfb")
+  else:
+    let luce = "CSC Luce VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"La luce\"\n  EVENT IN accendi()\n  GUARANTEE g1: VERBAL \"La luce si accende\"\n                VERIFY BY INSPECTION \"il registro\"\n  GUARANTEE g2: VERBAL \"La luce si spegne\"\n                VERIFY BY INSPECTION \"il registro\"\nEND\n"
+    let lampada = "ENTITY Lampada VERSION 0.1\n  PURPOSE \"La lampada\"\n  OFFERS Luce\nEND\n"
+    proc cartellaReg(registro: string, lucePrefisso = ""): string =
+      result = newWd0()
+      if registro.len > 0: scrivi(result / "WORK_REGISTER.md", registro)
+      scrivi(result / "Luce.csc", lucePrefisso & luce)
+      scrivi(result / "Lampada.csc", lampada)
+    proc sessReg(d: string, clic: string, extra: seq[(string, string)] = @[], lang = "it"): (Sess, seq[string]) =
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", lang, "--dir", d, "Lampada"], root, extra & @[("BCDD_EDITOR_PROVA_CLIC", clic & "|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      raccogli(s)
+      result = (s, sondeDi(s))
+
+    # ---- AC-627: un numero scritto a mano che non c'è nel registro: Approva spento, «Nuova decisione » con l'ID
+    for lg in ["it", "en"]:
+      let d = cartellaReg(regCon([1, 2, 3]))
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-9|?a-num-reg|!a-ok|?a-nuova-num|@a-nuova-num|!nd-id|=nd-chi:operatore|=nd-perche:provata sul banco|@nd-ok", lang = lg)
+      rec("AC-627", "(" & lg & ") `D-9` assente da un registro con D-1..D-3: il testo, Approva spento, il bottone «" & (if lg == "it": "Nuova decisione D-9" else: "New decision D-9") & "»",
+        q.len >= 3 and (if lg == "it": "D-9 non è nel registro: sceglilo dal menu o registralo con «Nuova decisione D-9». Se l'hai appena scritto nel registro a mano, premi Ricarica." in q[0]
+                        else: "D-9 is not in the register: choose it from the menu or record it with “New decision D-9”. If you have just written it in the register by hand, press Reload." in q[0]) and
+        "spento" in q[1] and "visibile" in q[2] and (if lg == "it": "Nuova decisione D-9" in q[2] else: "New decision D-9" in q[2]), cut($q, 500))
+      rec("AC-627", "(" & lg & ") la finestra si apre con l'ID `D-9` (non D-4); «Registra e approva» scrive la riga D-9 e approva",
+        q.len >= 4 and "valore=D-9" in q[3] and "| D-9 |" in readFile(d / "WORK_REGISTER.md") and "RATIFIED BY D-9" in readFile(d / "Luce.csc"), cut($q, 300) & " " & cut(readFile(d / "WORK_REGISTER.md"), 200))
+      s.finisci()
+    block:
+      # V22: cambiando scelta del registro l'ID scritto da «Nuova decisione D-n» resta (senza registro, con la scelta «Il registro è in un'altra cartella…»)
+      let d = cartellaReg("")
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-9|@a-nuova-num|!nd-id|@nd-modo-rinvio|!nd-id|@nd-modo-crea|!nd-id")
+      rec("AC-627", "cambiando la scelta del registro (V22) l'ID resta `D-9`", q.len >= 3 and "valore=D-9" in q[0] and "valore=D-9" in q[1] and "valore=D-9" in q[2], cut($q, 300))
+      s.finisci()
+
+    # ---- AC-628: A1: ` ` (come scritto), una voce del menu, una decisione `Superato` scritta a mano
+    block:
+      let reg = intest & "| D-7 | decisione | sette | Chiuso | f | p | 2026 | 2026 |\n| D-2 | decisione | due | Superato | f | p | 2026 | 2026 |\n"
+      let d = cartellaReg(reg)
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-07|!a-ok|=a-menu-cerca:|@a-voce-7|!a-num|!a-ok|=a-num:D-2|?a-num-reg|!a-ok")
+      rec("AC-628", "registro con D-7 e D-2 (`Superato`): `D-07` scritto a mano, la voce D-7 del menu, `D-2` scritto a mano: Approva è acceso nei tre casi (A8)",
+        q.len >= 5 and "acceso" in q[0] and "valore=D-7" in q[1] and "acceso" in q[2] and "D-2 è già nel registro" in q[3] and "acceso" in q[4], cut($q, 500))
+      s.finisci()
+      let d2 = cartellaReg(reg)
+      var (s2, q2) = sessReg(d2, "#c-Luce|@b-approva-intero|=a-num:D-07|@a-ok")
+      raccogli(s2)
+      rec("AC-628", "`ratify` riceve `D-07` come è scritto nel campo", righe(s2.lanci).anyIt(it.startsWith("ratify") and it.endsWith(" D-07")), $righe(s2.lanci))
+      s2.finisci()
+
+    # ---- AC-629: A4: nessun registro
+    block:
+      let d = cartellaReg("")
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|?a-num-reg|!a-ok|!a-menu-cerca|?a-nuova-num|?a-nuova|=a-num:D-1|?a-num-reg|!a-ok|?a-nuova-num|@a-nuova-num|!nd-id")
+      rec("AC-629", "senza registro e campo vuoto: il testo `ap_senza_registro`, Approva spento, menu spento, solo «Nuova decisione» (nessuna «Nuova decisione D-n»)",
+        q.len >= 5 and "Nessun registro delle decisioni: per approvare, registra la decisione con «Nuova decisione»." in q[0] and "spento" in q[1] and "spento" in q[2] and "nascosto" in q[3] and "visibile" in q[4], cut($q, 500))
+      rec("AC-629", "con `D-1` nel campo: Approva spento, si offre «Nuova decisione D-1» e la finestra si apre con l'ID `D-1`",
+        q.len >= 9 and "spento" in q[6] and "visibile" in q[7] and "Nuova decisione D-1" in q[7] and "valore=D-1" in q[8], cut($q, 500))
+      s.finisci()
+
+    # ---- AC-630: A5: un registro che non si può usare; Approva spento, nessun «Nuova decisione D-n», nessun file scritto
+    block:
+      let casi: seq[(string, string, string)] = @[
+        ("rinvio sbagliato (RF-11)", "RINVIO", "[Registro delle decisioni]: non_esiste.md\n"),
+        ("rinvio a rinvio (RF-12)", "RINVIO2", ""),
+        ("G1 con due destinazioni diverse", "G1DUE", ""),
+        ("registro illeggibile (RF-13)", "ILLEGGIBILE", ""),
+        ("G1 verso una cartella che non c'è (U2)", "G1DIR", "")]
+      for (nome, tipo, rinvio) in casi:
+        let d = newWd0()
+        var prefisso = ""
+        case tipo
+        of "RINVIO": scrivi(d / "WORK_REGISTER.md", rinvio)
+        of "RINVIO2":
+          scrivi(d / "WORK_REGISTER.md", "[Registro delle decisioni]: altro.md\n")
+          scrivi(d / "altro.md", "[Registro delle decisioni]: ancora.md\n")
+        of "G1DUE": prefisso = "-- [Registro delle decisioni]: a.md\n-- [Registro delle decisioni]: b.md\n"
+        of "ILLEGGIBILE": scrivi(d / "WORK_REGISTER.md", "\xff\xfe\x00 D-1\n")
+        else: prefisso = "-- [Registro delle decisioni]: manca/WORK_REGISTER.md\n"
+        scrivi(d / "Luce.csc", prefisso & luce)
+        scrivi(d / "Lampada.csc", lampada)
+        let prima = fotografia(d)
+        var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-1|?a-num-reg|!a-ok|?a-nuova-num")
+        rec("AC-630", nome & ": Approva spento con `ap_registro_errore`, nessun «Nuova decisione D-n», nessun file scritto",
+          q.len >= 3 and "Il registro delle decisioni non si può usare (" in q[0] and "Approva resta spento finché non viene corretto." in q[0] and "spento" in q[1] and "nascosto" in q[2] and
+          fotografia(d) == prima, cut($q, 500))
+        s.finisci()
+
+    # ---- AC-631: A3: un numero già usato e mai registrato
+    block:
+      let d = cartellaReg(regCon([1]))
+      scrivi(d / "B.csc", cscNudo("B", "D-5"))
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-5|?a-num-reg|!a-ok|?a-nuova-num")
+      rec("AC-631", "`D-5` usato in `B.csc` ma non nel registro: Approva spento, `ap_usato_non_registrato` con `B.csc`, nessun «Nuova decisione D-5»",
+        q.len >= 3 and "D-5 è già usato in B.csc ma non è nel registro" in q[0] and "spento" in q[1] and "nascosto" in q[2], cut($q, 500))
+      s.finisci()
+
+    # ---- AC-632: A6: il controllo al clic rilegge il registro dal disco. Sonda: con la 0.9 la stessa sequenza approva
+    block:
+      let d = cartellaReg(regCon([1, 5]))
+      var (s, q) = sessReg(d, "#c-Luce|@b-approva-intero|=a-num:D-5|!a-ok|@a-ok|?esito", @[("BCDD_EDITOR_PROVA_PRIMA", (d / "WORK_REGISTER.md") & "|" & regCon([1]).replace("\n", "\\n"))])
+      raccogli(s)
+      rec("AC-632", "il registro perde D-5 dopo il caricamento: risposta `ap_non_piu_nel_registro`, `ratify` non lanciato, la CSC uguale byte per byte",
+        q.len >= 2 and "acceso" in q[0] and "D-5 non è più nel registro WORK_REGISTER.md: non approvo. Premi Ricarica." in q[1] and not righe(s.lanci).anyIt(it.startsWith("ratify")) and readFile(d / "Luce.csc") == luce,
+        cut($q, 400) & " " & $righe(s.lanci))
+      s.finisci()
+
+    # ---- AC-633: A1 sulle forme di Approva (righe scelte, una riga, connettore intero) con assente; le forme concrete e il profilo usano lo stesso campo
+    block:
+      let d = cartellaReg(regCon([1, 2, 3]))
+      var (s, q) = sessReg(d, "#c-Luce|@a-sel-g1|=a-num:D-9|?a-num-reg|!a-ok|?a-nuova-num|@b-approva-intero|=a-num:D-9|?a-num-reg|!a-ok|?a-nuova-num")
+      rec("AC-633", "righe scelte e connettore intero con `D-9` assente: lo stesso testo, Approva spento, lo stesso bottone",
+        q.len >= 6 and "D-9 non è nel registro" in q[0] and "spento" in q[1] and "visibile" in q[2] and "D-9 non è nel registro" in q[3] and "spento" in q[4] and "visibile" in q[5], cut($q, 500))
+      s.finisci()
+      let pj = readFile(root / "editor" / "pagina" / "pagina.js")
+      rec("AC-633", "ogni forma di Approva (righe, intero, forme concrete, profilo) accende il bottone solo con `numeroApprovabile()` e passa dal campo del numero comune",
+        pj.count("ok.disabled = !numeroApprovabile()") >= 2 and pj.count("rn = campoNumero(box, aggiorna") >= 2 and "function numeroApprovabile()" in pj, "")
+
+    # ---- AC-635..AC-641: il tempo massimo dei comandi (TM)
+    proc wrapper(s: Sess, corpo: string) =
+      ## sostituisce `bcdd_prova` della sessione: registra il lancio, poi `corpo` (aspetta, rifiuta, risponde male), poi esegue `tests/bcdd_prova`. L'attesa non tiene aperte le pipe.
+      writeFile(s.bin / "bcdd_prova", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" & s.lanci & ".completi'\nif [ \"$1\" = \"--lang\" ]; then A=\"$2\"; shift 2; fi\nprintf '%s\\n' \"$*\" >> '" & s.lanci & "'\n" &
+        corpo & "\nexec '" & bcddProva & "' ${A:+--lang \"$A\"} \"$@\"\n")
+      setFilePermissions(s.bin / "bcdd_prova", {fpUserExec, fpUserRead, fpUserWrite})
+    const dorme = " >/dev/null 2>&1 </dev/null"
+    proc nProcessi(s: Sess): int =
+      ## i processi vivi che sono lo script `bcdd_prova` di questa sessione
+      let (o, _) = execCmdEx("ps -eo args")
+      for l in o.splitLines():
+        if (s.bin / "bcdd_prova") in l: inc result
+    proc cartellaTre(): string =
+      result = newWd0()
+      for n in ["F01", "F02", "F03"]: scrivi(result / (n & ".csc"), entNudo(n))
+    for lg in ["it", "en"]:
+      let d = cartellaTre()
+      var s = nuovaSessione()
+      wrapper(s, "case \"$1\" in check) sleep 10" & dorme & ";; esac")
+      let t0 = epochTime()
+      s.avviaEditor(@["--lang", lg, "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I")])
+      let comparsa = attendi(s.trace, "attesa finestra", 15)
+      let tComparsa = epochTime() - t0
+      let codice = s.p.waitForExit(20000)
+      let tFine = epochTime() - t0
+      let tr = leggiSe(s.trace)
+      let err = leggiSe(s.dir / "errori")
+      rec("AC-635", "(" & lg & ") all'apertura, con `check` lento e limite di 1 s: la finestra compare dopo circa 1 s con il testo e «bcdd check F01.csc»",
+        comparsa and tComparsa < 6.0 and (if lg == "it": "bcdd non risponde | Il comando «bcdd check F01.csc» non ha risposto entro 1 secondi. / Riprova: aspetto altri 1 secondi. / Interrompi: fermo il comando e chiudo l'editor." in tr
+          else: "bcdd is not responding | The command “bcdd check F01.csc” did not respond within 1 seconds. / Retry: I wait another 1 seconds. / Stop: I stop the command and close the editor." in tr), cut(tr, 500) & " " & $tComparsa)
+      rec("AC-635", "(" & lg & ") l'editor esce con codice 2 e `kAvvioInterrotto` sullo standard error, senza aspettare i 10 s del comando; nessun processo `bcdd` vivo",
+        codice == 2 and tFine < 9.0 and (if lg == "it": "bcdd-editor: avvio interrotto: «bcdd check F01.csc» non ha risposto entro 1 secondi" in err else: "bcdd-editor: start-up stopped: “bcdd check F01.csc” did not respond within 1 seconds" in err) and nProcessi(s) == 0,
+        $codice & " " & $tFine & " " & cut(err, 200) & " " & $nProcessi(s))
+      s.finisci()
+    block:
+      # AC-636: «Riprova» aspetta lo stesso processo, senza rilanciarlo
+      let d = cartellaTre()
+      var s = nuovaSessione()
+      wrapper(s, "if [ \"$1\" = check ]; then n=$(cat '" & s.dir / "cnt" & "' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '" & s.dir / "cnt" & "'; [ $n -eq 2 ] && sleep 1.5" & dorme & "; fi")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "R"), ("BCDD_EDITOR_PROVA_CLIC", "?albero|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let tr = leggiSe(s.trace)
+      let q = sondeDi(s)
+      rec("AC-636", "`check` di 1,5 s con limite 1 s e «Riprova»: una sola finestra, poi il modello si apre con i tre file",
+        tr.count("attesa finestra") == 1 and tr.count("attesa riprova") == 1 and q.len >= 1 and "F01" in q[0] and "F02" in q[0] and "F03" in q[0], cut(tr, 500) & " " & $q)
+      rec("AC-636", "un solo processo `bcdd check` per file: il comando non è rilanciato", righe(s.lanci).countIt(it.startsWith("check")) == 3, $righe(s.lanci))
+      s.finisci()
+    block:
+      # AC-637: un'azione di una scrittura con `save` lento e «Interrompi»: kComandoInterrotto, il file com'era, le cartelle rilette
+      let d = newWd0()
+      scrivi(d / "A.csc", entNudo("A"))
+      scrivi(d / "Luce.csc", cscNudo("Luce"))
+      let prima = readFile(d / "A.csc")
+      var s = nuovaSessione()
+      wrapper(s, "case \"$1\" in save) sleep 10" & dorme & ";; esac")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I"),
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"pubblico\",\"entita\":\"A\",\"csc\":\"Luce\",\"lato\":\"OFFERS\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-637", "`pubblico` con `save` lento e «Interrompi»: il messaggio «Ho interrotto «bcdd save A.csc», che non rispondeva: l'azione non è completata.»",
+        q.len >= 1 and "Ho interrotto «bcdd save A.csc», che non rispondeva: l'azione non è completata." in q[0], cut($q, 400))
+      rec("AC-637", "`A.csc` è uguale byte per byte a prima (mai a metà), le cartelle sono state rilette (due disegni), nessun processo vivo",
+        readFile(d / "A.csc") == prima and nDisegni(s) >= 2 and nProcessi(s) == 0, $nDisegni(s) & " " & $nProcessi(s))
+      s.finisci()
+    block:
+      # AC-638: Nuovo connettore fra due parti, il secondo `save` lento: la prima entità rimessa, X.csc resta
+      let d = newWd0()
+      scrivi(d / "E.csc", "ENTITY E VERSION 0.1\n  PURPOSE \"e\"\n  COMPOSED OF\n    pa : A\n    pb : B\nEND\n")
+      scrivi(d / "A.csc", entNudo("A"))
+      scrivi(d / "B.csc", entNudo("B"))
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      wrapper(s, "if [ \"$1\" = save ] && [ \"$2\" = B.csc ]; then sleep 10" & dorme & "; fi")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I"),
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-638", "`A.csc` uguale byte per byte a prima; `B.csc` mai toccato; il messaggio ha l'interruzione, «Ho rimesso com'erano i file già scritti» e che X.csc resta",
+        readFile(d / "A.csc") == prima["A.csc"][0] and readFile(d / "B.csc") == prima["B.csc"][0] and q.len >= 1 and "Ho interrotto «bcdd save B.csc»" in q[0] and "Ho rimesso com'erano i file già scritti" in q[0] and "il file X.csc resta" in q[0], cut($q, 500))
+      rec("AC-638", "`X.csc`, creata dall'azione, resta (un `.csc` non si cancella)", fileExists(d / "X.csc"), "")
+      s.finisci()
+    block:
+      # AC-639: `refine` oltre il limite di prova: nessuna finestra
+      let d = newWd0()
+      scrivi(d / "A.csc", entNudo("A"))
+      var s = nuovaSessione()
+      wrapper(s, "case \"$1\" in refine) sleep 3" & dorme & ";; esac")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I"),
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"completa_chiudi\",\"tipo\":\"entita\",\"nome\":\"A\"}|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      raccogli(s)
+      rec("AC-639", "`refine` lento (3 s, limite di prova 1 s): nessuna finestra del tempo massimo, il comando è partito e finito", "attesa finestra" notin leggiSe(s.trace) and "refine" in azioniLanci(s), cut(leggiSe(s.trace), 400) & $azioniLanci(s))
+      s.finisci()
+    block:
+      # AC-640: durante la finestra un messaggio della pagina non si esegue, e non parte un secondo `bcdd`
+      let d = cartellaTre()
+      var s = nuovaSessione()
+      wrapper(s, "if [ \"$1\" = check ]; then n=$(cat '" & s.dir / "cnt" & "' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '" & s.dir / "cnt" & "'; [ $n -eq 2 ] && sleep 1.5" & dorme & "; fi")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "R"), ("BCDD_EDITOR_PROVA_MSG_ATTESA", "{\"azione\":\"ricarica\"}"), ("BCDD_EDITOR_PROVA_CLIC", "?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let tr = leggiSe(s.trace)
+      rec("AC-640", "il messaggio `ricarica` consegnato con la finestra aperta è nella traccia come ignorato; nessun secondo `bcdd check` lanciato nell'attesa (tre in tutto)",
+        "attesa messaggio consegnato" in tr and "messaggio_ignorato_attesa ricarica" in tr and righe(s.lanci).countIt(it.startsWith("check")) == 3, cut(tr, 500) & $righe(s.lanci))
+      s.finisci()
+    block:
+      # AC-641: un `bcdd` che ignora SIGINT: SIGKILL dopo 5 s, l'editor non resta fermo oltre circa 8 s
+      let d = cartellaTre()
+      var s = nuovaSessione()
+      wrapper(s, "case \"$1\" in check) trap '' INT; sleep 20" & dorme & ";; esac")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I")])
+      discard attendi(s.trace, "attesa risposta", 15)
+      let t0 = epochTime()
+      let codice = s.p.waitForExit(20000)
+      let dopo = epochTime() - t0
+      let tr = leggiSe(s.trace)
+      rec("AC-641", "`trap '' INT`: dopo l'interruzione il processo è terminato (SIGKILL) entro circa 5 s e l'editor è fermo non oltre circa 8 s; nessun processo vivo",
+        codice == 2 and "interruzione: SIGKILL" in tr and "abbandonato" notin tr and dopo >= 4.0 and dopo < 8.5 and nProcessi(s) == 0, $codice & " " & $dopo & " " & cut(tr, 300))
+      s.finisci()
+    nonEsercitato("AC-642", "i bottoni «Riprova» e «Interrompi» di TaskDialogIndirect su Windows con una cartella di rete staccata", "serve Windows: qui la compilazione per Windows (nim check --os:windows)")
+    rec("AC-642", "il livello Windows ha la finestra con bottoni propri (TaskDialogIndirect) e l'attesa con limite e interruzione",
+      "TaskDialogIndirect" in readFile(root / "editor" / "edprocwin.nim") and "aspettaFino" in readFile(root / "editor" / "edwebview2.nim") and "TerminateProcess" in readFile(root / "editor" / "edwebview2.nim").replace("termina()", "TerminateProcess") and
+      "interrompi(l.pid" in readFile(root / "editor" / "edwebview2.nim"), "")
+
+    # ---- AC-643..AC-645: i file che bcdd non controlla non fermano l'avvio (FS)
+    block:
+      let d = newWd0()
+      scrivi(d / "F01.csc", entNudo("F01"))
+      scrivi(d / "F02.csc", entNudo("F02"))
+      scrivi(d / "Guasto.csc", "\xff\xfe\x00 non utf8\n")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "?saltati-box|?saltati-elenco|?albero|@saltati-chiudi|@b-cartelle|*.car-file|?FINE")])
+      let ok = attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-643", "tre file, uno non UTF-8: l'editor si apre (non esce con 2), la finestra «File non controllati» elenca `Guasto.csc — ` e la prima riga dell'errore",
+        ok and s.p.running and q.len >= 4 and "visibile" in q[0] and "Guasto.csc — " in q[1] and q[1].find("Guasto.csc — ") + 14 < q[1].len, cut($q, 500) & " " & cut(leggiSe(s.dir / "errori"), 200))
+      rec("AC-643", "il modello ha due file (F01 e F02, non Guasto); nel riquadro «Cartelle» il file ha «non controllato» e l'errore nel `title`",
+        q.len >= 4 and "F01" in q[2] and "F02" in q[2] and "Guasto" notin q[2] and "Guasto.csc — non controllato => " in q[3], cut($q, 500))
+      s.finisci()
+    block:
+      # AC-644: `bcdd` che risponde 0 con un JSON di forma diversa: il comportamento di prima (avvio fermato, nessun file saltato)
+      let d = cartellaTre()
+      var s = nuovaSessione()
+      wrapper(s, "case \"$1\" in check) echo '{\"x\":1}'; exit 0;; esac")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[])
+      let codice = s.p.waitForExit(20000)
+      rec("AC-644", "uscita 0 con un JSON di forma sbagliata: l'avvio si ferma con il messaggio (codice 2), nessuna pagina, non è un file saltato",
+        codice == 2 and "pagina 1" notin leggiSe(s.trace) and leggiSe(s.dir / "errori").len > 0 and "saltat" notin leggiSe(s.dir / "errori"), $codice & " " & cut(leggiSe(s.dir / "errori"), 200))
+      s.finisci()
+    block:
+      # AC-645: Ricarica senza cambiare niente: nessuna finestra; il file corretto rientra; un secondo file guastato: la finestra col solo file nuovo
+      let d = newWd0()
+      scrivi(d / "F01.csc", entNudo("F01"))
+      scrivi(d / "F02.csc", entNudo("F02"))
+      scrivi(d / "Guasto.csc", "\xff\xfe\x00 non utf8\n")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "?saltati-box|@saltati-chiudi|@b-ricarica|?saltati-box|~|?saltati-box|?albero|~|?saltati-box|?saltati-elenco|@saltati-chiudi|@b-ricarica|?saltati-box|?FINE")])
+      var w = ""
+      let p1 = attendi(s.trace, "attesa_fuoco", 40)
+      if p1:
+        w = trovaFinestra(display, "BCDD editor")
+        writeFile(d / "Guasto.csc", entNudo("Guasto"))
+        focusAltrove(display, w)
+      proc pause(n: int): bool =
+        let fine = epochTime() + 40
+        while epochTime() < fine:
+          if righe(s.trace).countIt("attesa_fuoco" in it) >= n: return true
+          sleep(100)
+      let p2 = p1 and pause(2)
+      if p2:
+        writeFile(d / "F02.csc", "\xff\xfe\x00 guasto dopo\n")
+        focusAltrove(display, w)
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-645", "Ricarica senza cambiare niente: nessuna finestra (`Guasto.csc` resta saltato)", p1 and q.len >= 2 and "visibile" in q[0] and "visibile" notin q[1], cut($q, 400))
+      rec("AC-645", "il file corretto (`Guasto.csc`) rientra nel modello senza finestre", q.len >= 4 and "visibile" notin q[2] and "Guasto" in q[3], cut($q, 400))
+      rec("AC-645", "un secondo file guastato (`F02.csc`): la finestra ricompare con il file nuovo (non con `Guasto.csc`, tornato buono)",
+        q.len >= 6 and "visibile" in q[4] and "F02.csc — " in q[5] and "Guasto" notin q[5], cut($q, 500))
+      rec("AC-645", "poi Ricarica senza cambiare niente: nessuna finestra nuova", q.len >= 7 and "visibile" notin q[6], cut($q, 500))
+      s.finisci()
+
+    # ---- AC-646, AC-647, AC-651: le azioni a più scritture rimettono i file già scritti (RS)
+    proc rifiutaSave(s: Sess, file: string) =
+      wrapper(s, "if [ \"$1\" = save ] && [ \"$2\" = " & file & " ]; then echo 'rifiutato dal bcdd di prova' >&2; exit 1; fi")
+    block:
+      let d = newWd0()
+      scrivi(d / "E1.csc", entNudo("E1", "  OFFERS Altro\n"))
+      scrivi(d / "E2.csc", entNudo("E2"))
+      scrivi(d / "X.csc", cscNudo("X"))
+      scrivi(d / "Altro.csc", cscNudo("Altro"))
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      rifiutaSave(s, "E2.csc")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"collega\",\"entita\":\"E1\",\"altra\":\"E2\",\"csc\":\"X\",\"offre\":\"E1\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-646", "Collega con due righe: la seconda `save` è rifiutata; `E1.csc` è uguale byte per byte a prima e il messaggio finisce con «Ho rimesso com'erano i file già scritti.»",
+        readFile(d / "E1.csc") == prima["E1.csc"][0] and q.len >= 1 and "rifiutato dal bcdd di prova" in q[0] and "Ho rimesso com'erano i file già scritti." in q[0], cut($q, 500))
+      s.finisci()
+    block:
+      let d = newWd0()
+      scrivi(d / "E.csc", "ENTITY E VERSION 0.1\n  PURPOSE \"e\"\n  COMPOSED OF\n    pa : A\n    pb : B\nEND\n")
+      scrivi(d / "A.csc", entNudo("A", "  OFFERS X\n"))
+      scrivi(d / "B.csc", entNudo("B", "  USES X\n"))
+      scrivi(d / "X.csc", cscNudo("X"))
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      rifiutaSave(s, "B.csc")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"scollega_accoppiamento\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-646", "Scollega fra due parti con la seconda scrittura rifiutata: `A.csc` uguale byte per byte a prima e il messaggio finisce con «Ho rimesso com'erano i file già scritti.»",
+        readFile(d / "A.csc") == prima["A.csc"][0] and q.len >= 1 and "rifiutato dal bcdd di prova" in q[0] and "Ho rimesso com'erano i file già scritti." in q[0], cut($q, 500))
+      s.finisci()
+    block:
+      # AC-647: Torna indietro dopo una rimessa riguarda l'azione riuscita di prima
+      let d = newWd0()
+      scrivi(d / "E1.csc", entNudo("E1", "  OFFERS Altro\n"))
+      scrivi(d / "E2.csc", entNudo("E2"))
+      scrivi(d / "E3.csc", entNudo("E3"))
+      scrivi(d / "X.csc", cscNudo("X"))
+      scrivi(d / "Altro.csc", cscNudo("Altro"))
+      let prima = fotografia(d)
+      var s = nuovaSessione()
+      rifiutaSave(s, "E2.csc")
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"scheda_scopo\",\"tipo\":\"entita\",\"nome\":\"E3\",\"frase\":\"un altro scopo\"}|" &
+        "`{\"azione\":\"collega\",\"entita\":\"E1\",\"altra\":\"E2\",\"csc\":\"X\",\"offre\":\"E1\"}|!b-annulla|@b-annulla|@f-ok|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      rec("AC-647", "dopo l'azione riuscita (scopo di E3) e Collega rimesso, «Torna indietro» è acceso e riporta E3 com'era; E1 e E2 intatti",
+        q.len >= 1 and "acceso" in q[0] and readFile(d / "E3.csc") == prima["E3.csc"][0] and readFile(d / "E1.csc") == prima["E1.csc"][0] and readFile(d / "E2.csc") == prima["E2.csc"][0], cut($q, 400) & " " & readFile(d / "E3.csc"))
+      s.finisci()
+    block:
+      # AC-651: Nuovo connettore fra due parti: il gancio cambia la seconda entità: la seconda non si scrive, la prima è rimessa
+      let d = newWd0()
+      scrivi(d / "E.csc", "ENTITY E VERSION 0.1\n  PURPOSE \"e\"\n  COMPOSED OF\n    pa : A\n    pb : B\nEND\n")
+      scrivi(d / "A.csc", entNudo("A"))
+      scrivi(d / "B.csc", entNudo("B"))
+      scrivi(d / "X.csc", cscNudo("X"))
+      let prima = fotografia(d)
+      let cambiato = prima["B.csc"][0] & "-- cambiato fuori\n"
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_PRIMA", (d / "B.csc") & "|" & cambiato.replace("\n", "\\n")),
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      raccogli(s)
+      rec("AC-651", "la seconda entità non si scrive (`B.csc` com'è dopo il cambiamento fuori), la prima è rimessa (`A.csc` byte per byte a prima), il messaggio ha le due frasi",
+        readFile(d / "B.csc") == cambiato and readFile(d / "A.csc") == prima["A.csc"][0] and q.len >= 1 and "B.csc è cambiato dopo che l'hai letto" in q[0] and "Ho rimesso com'erano i file già scritti." in q[0], cut($q, 500))
+      s.finisci()
+
+    # ---- AC-648: il tema si ricorda (TE)
+    block:
+      let d = newWd0()
+      scrivi(d / "F01.csc", entNudo("F01"))
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "@b-tema|`{\"azione\":\"tema\",\"tema\":\"xyz\"}|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(500)
+      let fTema = s.dir / "xdg_config" / "bcdd-editor" / "tema"
+      rec("AC-648", "clic sull'interruttore (giorno): il file `tema` è `giorno` + LF; il valore `xyz` è rifiutato come un messaggio malformato (il file non cambia)", fileExists(fTema) and readFile(fTema) == "giorno\n", leggiSe(fTema))
+      s.finisci()
+      # un nuovo avvio con quella configurazione: il primo fotogramma della schermata di avvio ha il fondo del giorno (#F1F2EE), mai quello della notte
+      let d2 = newWd0()
+      for i in 1 .. 40: scrivi(d2 / ("F" & align($i, 2, '0') & ".csc"), entNudo("F" & align($i, 2, '0')))
+      var s2 = nuovaSessione()
+      createDir(s2.dir / "xdg_config" / "bcdd-editor")
+      if fileExists(fTema): copyFile(fTema, s2.dir / "xdg_config" / "bcdd-editor" / "tema")
+      else: writeFile(s2.dir / "xdg_config" / "bcdd-editor" / "tema", "giorno\n")         # (un editor che non ricorda il tema: la sonda guarda comunque cosa ne fa)
+      let cattureDir = tmpBase / ("tema" & $contaSess)
+      createDir(cattureDir)
+      s2.avviaEditor(@["--lang", "it", "--dir", d2], root, @[("BCDD_EDITOR_PROVA_RALLENTA", "250"), ("BCDD_EDITOR_PROVA_CLIC", "?FINE")])
+      var frame: seq[string]
+      for i in 1 .. 14:
+        let f = cattureDir / ("f" & $i & ".xwd")
+        discard execCmdEx("xwd -display " & display & " -root -silent -out " & quoteShell(f))
+        frame.add f
+        sleep(150)
+      proc mediaCentro(f: string): seq[int] =
+        # il colore medio di un riquadro al centro dello schermo (la finestra è 1200x800 in 1280x900)
+        let (o, _) = execCmdEx("convert " & quoteShell(f) & " -crop 300x120+80+60 +repage -scale 1x1! -depth 8 -format '%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]' info:")
+        for x in o.strip(chars = {'\'', ' ', '\n'}).split(','):
+          try: result.add parseInt(x) except ValueError: discard
+      var giorno, notte = 0
+      var visti: seq[seq[int]]
+      for f in frame:
+        let m = mediaCentro(f)
+        visti.add m
+        if m.len == 3:
+          if m[0] > 225 and m[1] > 225 and m[2] > 220: inc giorno
+          elif m[2] > 10 and m[0] < 40 and m[1] < 45: inc notte
+      s2.finisci()
+      rec("AC-648", "al nuovo avvio con `tema` = `giorno`, tra le catture della schermata di avvio quelle col fondo `#F1F2EE` ci sono e nessuna ha il fondo della notte (`#0D1117`)",
+        giorno >= 1 and notte == 0, $visti)
+    block:
+      let cfg = tmpBase / "cfgtema"
+      createDir(cfg / "bcdd-editor")
+      putEnv("XDG_CONFIG_HOME", cfg)
+      rec("AC-648", "senza file `tema` il tema è `notte`; `giorno` si ricorda; `xyz` o un file illeggibile valgono `notte`; `ricordaTema` rifiuta ogni altro valore",
+        leggiTema() == "notte" and ricordaTema("giorno") and leggiTema() == "giorno" and not ricordaTema("xyz") and (writeFile(cfg / "bcdd-editor" / "tema", "xyz\n"); leggiTema() == "notte"), "")
+      delEnv("XDG_CONFIG_HOME")
+    rec("AC-648", "il fondo della vista prima del disegno segue il tema: `#F1F2EE` (giorno) o `#0D1117` (notte) su Linux e su Windows",
+      "241.0 / 255, green: 242.0 / 255, blue: 238.0 / 255" in readFile(root / "editor" / "edgtkfin.nim") and "bcdd_wv2_sfondo" in readFile(root / "editor" / "edwebview2.nim") and "0xF1" in readFile(root / "editor" / "windows" / "edwv2.cc"), "")
+    block:
+      let pj = readFile(root / "editor" / "pagina" / "pagina.js")
+      rec("AC-649", "`pagina.js` non usa `localStorage` per il tema (né altrove): il tema lo ricorda il programma", "localStorage" notin pj and "sessionStorage" notin pj and "bcdd-tema" notin pj, "")
+
+    # ---- AC-650: il file cambiato fuori non si scrive (CF). Sonda: con la 0.9 la riga si aggiunge al file cambiato
+    block:
+      let d = newWd0()
+      scrivi(d / "A.csc", entNudo("A"))
+      let cambiato = readFile(d / "A.csc") & "-- cambiato fuori\n"
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_PRIMA", (d / "A.csc") & "|" & cambiato.replace("\n", "\\n")),
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"scheda_aggiungi\",\"tipo\":\"entita\",\"nome\":\"A\",\"genere\":\"promessa\",\"riga\":\"\",\"vecchio\":\"\",\"frase\":\"Il pulsante risponde subito\",\"come\":\"INSPECTION\",\"chi\":\"l'operatore\",\"nomeD\":\"\",\"verso\":\"\",\"tipoD\":\"\",\"valore\":\"\",\"unita\":\"\"}|?esito|?FINE")])
+      discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(300)
+      let q = sondeDi(s)
+      raccogli(s)
+      rec("AC-650", "`scheda_aggiungi` su un file cambiato dopo che la pagina l'ha mostrato: risposta «A.csc è cambiato dopo che l'hai letto…», nessuna `save`, il file uguale al contenuto del gancio, la pagina ridisegnata",
+        q.len >= 1 and "A.csc è cambiato dopo che l'hai letto: guarda com'è adesso e riprova" in q[0] and "save" notin azioniLanci(s) and readFile(d / "A.csc") == cambiato and nDisegni(s) >= 2, cut($q, 400) & $azioniLanci(s))
+      s.finisci()
+
+  # ---- AC-652: la regressione è la suite stessa; qui le sole tracce statiche di W-35 che non hanno un criterio proprio
+  block:
+    let ed = readFile(root / "editor" / "edfinestra.nim")
+    rec("AC-652", "il limite si applica a ogni lancio di `bcdd` tranne `refine` (TM1) e il livello di piattaforma lo riceve dal programma", "args[0] != \"refine\"" in ed and "lanciaSincrono(v, input, descr" in ed, "")
+    rec("AC-652", "nessun timer nella pagina per il limite (e-8): la scadenza sta nel programma (`g_timeout_source_new` in un contesto privato)", "setTimeout" notin readFile(root / "editor" / "pagina" / "pagina.js") and "g_timeout_source_new" in readFile(root / "editor" / "edgtkfin.nim"), "")
+    let (o, c) = execCmdEx("nim check --os:windows --hints:off --verbosity:0 --nimcache:" & quoteShell(tmpBase / "ncw35") & " " & quoteShell(root / "editor" / "bcddeditor.nim"))
+    rec("AC-652", "il livello Windows compila con il limite, la finestra di dialogo e il tema (nim check --os:windows)", c == 0, cut(o, 400))
+    nonEsercitato("AC-652", "il limite, la finestra di dialogo, il fondo e il tema su Windows (WebView2, TaskDialogIndirect)", "serve Windows: qui la compilazione per Windows, e la prova su Linux che condivide pagina e logica")
+
 
 spegni(xvfb)
 removeDir(tmpBase)
