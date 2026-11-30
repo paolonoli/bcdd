@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /* Copyright (c) 2026, Noli Paolo */
-.tema-notte{--bg:#0D1117;--surface:#161B22;--border:#30363D;--border2:#444C56;--text:#E6EDF3;--muted:#9DA7B3;--well:#0F141A;--wellb:#262C34;--dot:#252B33;--code:#0F141A;--offer:#58A6FF;--use:#F0883E;--onacc:#0D1117;--frame:#6E7681;--box:#010409;--boxb:#444C56;--boxt:#E6EDF3;--boxmuted:#8B949E;--ipo:#3A3110;--ipob:#9E8A2C;--ok:#11321E;--okb:#2E8B4E;--okt:#7EE2A0;--bad:#F85149;--badbg:#3A1714;--badt:#FFA198;--badb:#8E2A23;--chip:#262C34;--chipt:#C9D1D9;color-scheme:dark}
-.tema-giorno{--bg:#F1F2EE;--surface:#FFFFFF;--border:#D6D9D1;--border2:#C9CDC4;--text:#1C2128;--muted:#4A535E;--well:#F7F8F5;--wellb:#E3E5DF;--dot:#D3D6CE;--code:#FAFAF7;--offer:#2563A8;--use:#C2620E;--onacc:#FFFFFF;--frame:#8A939C;--box:#1C2128;--boxb:#1C2128;--boxt:#FFFFFF;--boxmuted:#AEB6BF;--ipo:#FFF1B8;--ipob:#E2C64F;--ok:#DDF2E3;--okb:#5DA874;--okt:#135C2E;--bad:#B42318;--badbg:#FDE8E6;--badt:#8F1B12;--badb:#E9A39B;--chip:#E6E8E3;--chipt:#343B44;color-scheme:light}
+.tema-notte{--bg:#0D1117;--surface:#161B22;--border:#30363D;--border2:#444C56;--text:#E6EDF3;--muted:#9DA7B3;--well:#0F141A;--wellb:#262C34;--dot:#252B33;--code:#0F141A;--offer:#58A6FF;--use:#F0883E;--onacc:#0D1117;--frame:#6E7681;--box:#010409;--boxb:#444C56;--boxt:#E6EDF3;--boxmuted:#8B949E;--ipo:#3A3110;--ipob:#9E8A2C;--ok:#11321E;--okb:#2E8B4E;--okt:#7EE2A0;--bad:#F85149;--badbg:#3A1714;--badt:#FFA198;--badb:#8E2A23;--chip:#262C34;--chipt:#C9D1D9;--nota-forte:#C4A1FF;--nota-su:#0D1117;--nota-debole:#9DA7B3;color-scheme:dark}
+.tema-giorno{--bg:#F1F2EE;--surface:#FFFFFF;--border:#D6D9D1;--border2:#C9CDC4;--text:#1C2128;--muted:#4A535E;--well:#F7F8F5;--wellb:#E3E5DF;--dot:#D3D6CE;--code:#FAFAF7;--offer:#2563A8;--use:#C2620E;--onacc:#FFFFFF;--frame:#8A939C;--box:#1C2128;--boxb:#1C2128;--boxt:#FFFFFF;--boxmuted:#AEB6BF;--ipo:#FFF1B8;--ipob:#E2C64F;--ok:#DDF2E3;--okb:#5DA874;--okt:#135C2E;--bad:#B42318;--badbg:#FDE8E6;--badt:#8F1B12;--badb:#E9A39B;--chip:#E6E8E3;--chipt:#343B44;--nota-forte:#8A2BB0;--nota-su:#FFFFFF;--nota-debole:#4A535E;color-scheme:light}
 .tema-notte{--qb:#1F4A7A;--qbg:#0F2136;--qt:#79C0FF;--qbtn:#2F5E94;--pb:#6E3F14;--pbg:#24170B;--pt:#FFA657;--new:#3D2614;--newb:#B5652A;--donebg:#10261A;--doneb:#2E6B43}
 .tema-giorno{--qb:#C9D6E6;--qbg:#F2F6FB;--qt:#1A4778;--qbtn:#9DB4D1;--pb:#E8B98A;--pbg:#FFF8F1;--pt:#8A4308;--new:#FFE2C4;--newb:#E08A3C;--donebg:#EEF6F0;--doneb:#B9DCC4}
 /* variabili nuove, per tema (gli altri colori sono quelli di prima) */
@@ -408,3 +408,24 @@ mark.rin-nome { background: var(--ipo); color: inherit; padding: 0 2px; border-r
 
 /* un file che bcdd non ha controllato resta nell'elenco della cartella, spento e senza apertura */
 .car-file.saltato { opacity: .65; cursor: default; font-style: italic; }
+
+/* le note di riscontro. Né rosso, né giallo, né verde, né --offer: il viola; la nota non cambia mai lo sfondo della riga */
+.codice div.nota-bordo { border-right: 3px solid var(--nota-forte); }
+.codice .et.nota-et { font-weight: 600; cursor: pointer; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r); color: var(--nota-debole); }
+.codice .et.nota-et.n-smentita { background: var(--nota-forte); color: var(--nota-su); border-color: var(--nota-forte); }
+.codice .et.nota-et.n-incompleta { color: var(--nota-forte); border: 1px solid var(--nota-forte); }
+.codice .et.nota-et.n-prova_non_trovata, .codice .et.nota-et.n-superata { color: var(--nota-debole); border: 1px dashed var(--nota-debole); font-weight: 500; }
+.codice .et.nota-et.n-non_verificabile, .codice .et.nota-et.n-confermata { color: var(--nota-debole); font-weight: 500; }
+body:not(.remoto) .codice .et.nota-et:hover { outline: 1px solid var(--nota-debole); }
+.notec { color: var(--nota-forte); text-decoration: underline; }
+.riq.riq-note .riq-titolo { color: var(--muted); }
+.riq-voce .nota-eti { margin-right: var(--sp-2); font-weight: 600; color: var(--nota-debole); }
+.riq-voce .nota-eti.n-smentita, .riq-voce .nota-eti.n-incompleta { color: var(--nota-forte); }
+.riq-sotto { font-size: var(--t-s); color: var(--muted); margin-top: var(--sp-2); }
+.nota-ctx { font-family: var(--mono); font-size: var(--t-s); background: var(--code); border: 1px solid var(--wellb); border-radius: var(--r); padding: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+.nota-ctx div { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.nota-ctx div.evid { outline: 1px solid var(--nota-forte); outline-offset: -1px; font-weight: 700; }
+.rif-voce .nota-cod { font-family: var(--mono, monospace); }
+.car-file .car-note { color: var(--muted); font-size: var(--t-s); margin-left: var(--sp-2); }
+.rif-tip.nota-tip { width: min(520px, 90vw); box-sizing: border-box; }
+.riq-note .riq-voce.riq-clic { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

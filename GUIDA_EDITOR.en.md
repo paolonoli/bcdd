@@ -36,7 +36,7 @@ bcdd-editor --lang it --dir FOLDER
 - `--dir` is repeated to open several folders together; the same folder twice is incorrect usage.
 - The name of an entity at the end of the command, if present, opens that entity; without a name the Workbench shows
   the entities of the folder.
-- `--lang it` or `--lang en` chooses the language (section 9).
+- `--lang it` or `--lang en` chooses the language (section 10).
 
 After the folders are chosen, while the files are loading, the start screen appears: the logo, the name and the version
 of the program, a progress bar with the number of files loaded (for example “12 of 30 files”), the copyright and the
@@ -101,6 +101,10 @@ connectors (those that the entity shows to the outside): the filled dot marks a 
 the public connectors assigned to a part. A connector without a connection is a red circle. The meaning of entity,
 part and closure is in chapters 12 and 13.
 
+When the drawing is larger than the Workbench area, it is scrolled with the scroll bars. Choosing an element (a part, a line,
+a connector) keeps the scroll position of the Workbench; changing entity or view (“Outside view”, “Inside view”) makes the new
+drawing start from the top.
+
 The chosen connector, in the tree or on the Workbench, is highlighted in blue: lines, labels and dots. The lines of the
 other connectors are dimmed.
 
@@ -158,7 +162,7 @@ Parts can also be managed from the tree: dragging an entity onto another one put
 an entity there are “Put inside…”, “Move to…” and “Move to top level…” (the last one brings it back to the top level).
 
 Three actions remove a file, always with confirmation and through `bcdd save`, which leaves the `.prima` file next to
-it (section 9):
+it (section 10):
 
 - “Remove the entity…”, in the Card of an entity: it lists the parts in which the entity is used, removes them together
   with the file of the entity and leaves the connectors;
@@ -192,13 +196,13 @@ editor, with the prefix of the guarantees already present and the first free num
 as a field is not valid “Save” does not write.
 
 A click on a yellow line opens its form already filled in, with “Save”, “Remove” and “Cancel”; for guarantees and
-assumptions also “Approve” (section 7) and “Rename the identifier…” (section 8). The lines that no form handles (the
+assumptions also “Approve” (section 8) and “Rename the identifier…” (section 9). The lines that no form handles (the
 header, `COMPOSED OF`, formulas, comments, unrecognised lines) open a text box with the text as it is in the file:
 “Write” replaces only those lines; if the text box is empty, the lines are removed. The `OFFERS` and `USES` lines are changed from the Workbench. In the
 text box a text with errors is written anyway, and the lines turn red with the message of `bcdd` (section 5).
 
 An approved line opens neither a form nor a text box: it is a contract. To change it, a new version is prepared with
-“New version” (section 7).
+“New version” (section 8).
 
 The forms of the Card and the Workbench buttons write a file only if it is still as it was when the window showed it.
 If another program has changed it in the meantime, the editor does not write it and says so (“NAME changed after you read
@@ -224,7 +228,7 @@ The result appears in three places:
 - in the tree, the colour of the indicator.
 
 The messages are those of `bcdd`, without the error codes. An error does not prevent writing or continuing the work;
-it prevents approval (section 7) and the use of “Complete”. “Closed” and the absence of errors hold only for what `bcdd check` checks: when the
+it prevents approval (section 8) and the use of “Complete”. “Closed” and the absence of errors hold only for what `bcdd check` checks: when the
 file contains formulas on scenarios (`SCENARIO`), which `bcdd check` does not evaluate, the status says “No errors; formulas not
 evaluated” and the section “Checks that bcdd does not execute” lists the lines concerned. The checks of `bcdd check` are
 listed in appendix B.
@@ -320,18 +324,92 @@ decisions, usually in the folder of the `.csc` files, that states where the regi
 destination is a `.md` file with decision rows. It is given with a path relative to the folder of the pointer or with
 an absolute path. It cannot itself be a pointer. A wrong pointer is an unresolved reference, and the search does not
 continue towards a register higher up. The preview says which register it used and, if there is one, the pointer. A
-pointer can be created from the “New decision” window (section 7).
+pointer can be created from the “New decision” window (section 8).
 
 ![The Card of Lampada with the preview of the reference REQ-2 open on the comment: the path IMPIANTO.md#REQ-2, the text of the requirement and the “Open the file” button](immagini/editor-06-riferimento-en.png)
 
-## 7. Approving
+## 7. Code review notes
+
+A code review note records the comparison between a line of a CSC and the code of the system that the CSC describes:
+it states whether the code confirms the line, contradicts it or leaves it incomplete, and cites the point of the code
+from which this follows. The notes of a file `NAME.csc` are in the file `NAME.csc.notes.json`, next to the `.csc`;
+“Code review notes” is also the name of the box that lists them in the Card.
+
+The file is written by a program or a person outside the editor. The editor reads it and shows it; it does not write
+it, create it or delete it. It does not write the cited source files either. The format of the file, the statuses and
+the `bcdd notes` command, which performs the same check from the command line, are in section 16 of the grammar
+(`GRAMMATICA_F1.en.md`) and are not repeated here.
+
+Example. `Luce.csc` contains the guarantees `g2` (“The light switches itself off after a while”) and `g3` (“Shortly
+before switching off, the light gives a warning to the person on the stairs”). The code is in `luce.c`, and line 17 is
+`lampada_spegni();`. The file `Luce.csc.notes.json` contains two notes: `g2` confirmed by line 16, `g3` contradicted by
+line 17, with the reason “the lamp switches off without any warning beforehand”. The `sorgenti` field of the file
+(`../src`) says where to look for `luce.c`. In the Card of Luce the guarantee `g3` shows the label “contradicted by the
+code” and the purple border.
+
+**On the lines of the Card.** At the end of the first line of a guarantee that has a note, a label with the status of
+the note appears. The statuses are listed from the most important to the least important:
+
+- “contradicted by the code”: a filled label and, on the right side of the lines of the guarantee, a purple border;
+- “incomplete”: a label with a purple outline only and the same border;
+- “evidence not found” and “note outdated: the line has changed”: a dashed, dimmed label, without a border. These are
+  the two statuses to review: the cited evidence is not found where the note says, or the line of the CSC has changed
+  since the note;
+- “not verifiable” and “confirmed by the code”: a label with dimmed text, without an outline and without a border.
+
+If the line has several notes, the label shows the most important status, according to the order just listed, and the
+number of the others. The background of the line never changes: it stays yellow (pending approval), green (approved)
+or red (with an error), because it depends on the approval and on the check, not on the notes. Labels appear only in
+the Card, not in the tree or on the Workbench.
+
+**Preview.** When the mouse passes over the label a preview appears; a click keeps it open, as for references
+(section 6). For each note (at most four; for the others “… and N more notes: see the list”) the preview shows the
+status and, if different, the outcome declared by the note (“(the note says: contradicted)”), the source and the
+date, the reason and the proposal (“Proposal: …”). For each item of evidence it shows the file and line cited and the
+lines of the source around the point found (“text found at line M”); if the evidence is not found, it gives the reason.
+
+At the bottom the preview shows “Check done at the last load: after changing the code, press Reload”. For a note that
+does not record the text of the line it adds “the note does not record the text of the line: it cannot be told whether
+the line has changed since the note”.
+
+The “Open the file” button opens the source with the default application of the system, without moving to the line.
+
+**Notes box.** In the Card of an entity or of a connector with notes, the box “Code review notes (N)” appears below
+the lines. It lists the notes of the entity or of the connector, one per line, from the most important to the least
+important according to the status. Each line shows the status, the identifier of the line (or “header”), the reason,
+the source and the date. A click on a note highlights the line and opens its preview. Under the name in the Card,
+next to the counter of unresolved references, there is a counter of the form “notes: 1 contradicted, 1 to review”,
+which leads to the box. In the Card of the first element of each file (the first entity or the first connector) the
+group “Notes to review in the file (K)” also appears, for the notes that have no line and for the problems of the
+notes file:
+
+- an invalid note or one with a missing field (“invalid note”);
+- a note whose entity, connector or identifier does not exist in the `.csc` (“note without a line (orphan)”), for
+  example after a rename: `bcdd rename` does not update the notes;
+- a notes file that cannot be used, or with too many notes: the group gives the reason.
+
+In the “Folders” box (section 1), next to each file with notes, the number of notes appears (“1 note”, “2 notes”)
+and, if there are any, that of the contradicted ones (“(1 contradicted)”).
+
+**When the editor reads again.** The notes are read and checked at every load of the folders. If the notes file
+changes, the editor sees it when the window becomes active again, as for a changed `.csc` file (section 2), and
+reloads automatically. The cited sources are not watched: after changing the code “Reload” is needed, and the preview
+reminds that the check was done at the last load.
+
+Notes are warnings only. They do not block “Approve”, saving, “Rename” or the other actions of the editor, and they do
+not change the status of the entity (“Closed”, “Not closed”…) or the colour of the indicator in the tree. Notes do
+not enter “Complete” and are not sent to the LLM.
+
+## 8. Approving
 
 Approving turns a line that is pending approval into a contract, with a reference to a decision in the register
 (chapter 7 of the manual).
 The approval is performed by `bcdd ratify`; the editor prepares the command and shows the outcome.
 
 - In the Card of an entity or of a connector with yellow lines the list “Pending approval” appears, with one checkbox
-  per line, and the “Approve the chosen lines” button.
+  per line, and the “Approve the chosen lines” button. At the top of the “Pending approval” list the “Collapse” button collapses it to one line, with the
+  sentence “Approval collapsed: reopen it to decide”. “Reopen” puts it back as it was. The list stays collapsed while
+  the window is open; when the program is reopened it is expanded again.
 - The form of a guarantee or of an assumption pending approval has the “Approve” button, for that line alone.
 - In the Card of a connector, “Approve the whole connector” first shows the list of the lines that become a contract
   (“These will be approved:”) and of those that remain pending approval one by one, then asks for the reference. In an
@@ -403,7 +481,7 @@ connector and the chosen lines. These lines are changed and approved again like 
 
 ![The form “Approve the whole connector: Comando” with the list “These will be approved:”, the decision register WORK_REGISTER.md with the menu “Choose a decision from the register” and the “New decision” button, the “Decision reference” field with D-3, the notice that D-3 is not in the register with the “New decision D-3” button, “Approve” disabled and “Cancel”](immagini/editor-07-approva-en.png)
 
-## 8. Renaming
+## 9. Renaming
 
 A name is changed in all the files of the open folders with a single command, `bcdd rename`, after a preview. There
 are three buttons:
@@ -427,7 +505,7 @@ chosen, which puts the files back as they were. The complete rules are in sectio
 
 ![The preview of the rename of the connector Comando to ComandoLampada: the renamed file, the lines changed in Comando.csc, Lampada.csc and Pulsante.csc, the comment of LuceScale with the checkbox and the “Rename” button](immagini/editor-08-rinomina-en.png)
 
-## 9. Language, theme and files
+## 10. Language, theme and files
 
 **Language.** The “English” and “Italiano” buttons of the top bar change the language of the interface and of the
 messages of `bcdd`; the choice is remembered. At start-up the following apply, in order: `--lang`, the remembered
@@ -439,7 +517,7 @@ default, to the light theme and back; the choice is remembered and also applies 
 included.
 
 **What the editor writes.** The `.csc` files are written only through `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). The editor writes directly only the decision register and the pointers (sections 6 and 7). Next to the
+`refine`). The editor writes directly only the decision register and the pointers (sections 6 and 8). Next to the
 files the following may appear:
 
 | File | Who writes it and why |
@@ -458,7 +536,7 @@ existing ones and without changing the status of a decision.
 **Configuration.** The editor remembers its settings in the `bcdd-editor` folder, in `$XDG_CONFIG_HOME` or `~/.config`
 on Linux and in `%APPDATA%` on Windows, never in the project folder. The files are `lingua` (the language), `tema` (the
 theme, `notte` or `giorno`), `cartella` (the folders of the last opening), `cartelle-memoria` (the set of folders for
-each main folder, section 1) and `chi` (the last value of “Who decides”, section 7).
+each main folder, section 1) and `chi` (the last value of “Who decides”, section 8).
 
 **Network.** The editor does not use the network. Only “Complete”, through `bcdd refine` and Claude Code, sends data
 to the language model; the data sent is described on the “About this site” page.

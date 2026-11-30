@@ -6,7 +6,7 @@
 **BCDD** = *Behavioural Contract-Driven Design* · **CSC** = *Capability State Contract*
 
 **Status**: version 1.0-beta. It describes the form of the `.csc` files that the program `bcdd` reads, the errors it
-reports, the report of `bcdd check` and the use of the commands `check`, `new`, `ratify` and `rename`.
+reports, the report of `bcdd check` and the use of the commands `check`, `new`, `ratify`, `rename` and `notes`.
 
 ## Contents of the document
 
@@ -19,7 +19,8 @@ names and types, 4.14 the use of extensions); section 8 lists the errors; sectio
 report of `bcdd check`, character by character (9.4 entities and citations, 9.5 compositions, 9.6
 concrete forms and the verification plan, 9.7 the entries to be judged and the checks not executed); sections 10, 11 and
 12 describe the commands `check`, `new` and `ratify`; section 13 describes the dialogue file; section 14 lists
-what `bcdd` does not check; section 15 describes the command `rename`.
+what `bcdd` does not check; section 15 describes the command `rename`;
+section 16 describes code review notes and the command `notes`, which are not part of the grammar of CSCs.
 
 The language, with its examples, is presented in *The BCDD manual*; this document uses its terms (the
 glossary is Appendix C of the manual). `bcdd` reads all the forms of the language described in the manual: the
@@ -2449,7 +2450,7 @@ Properties that `check` respects:
 For an unknown command and for `bcdd` without arguments: nothing on standard output, and on standard error
 
 ```
-usage: bcdd [--lang it|en] COMMAND; commands: new NAME | check [--strict] [--json] [--dir FOLDER]... FILE | refine FILE [--csc NAME] | ratify FILE [--csc NAME] [--dir FOLDER]... [ID | --all] D-number | rename FILE [--csc NAME] [--dir FOLDER]... (--dry-run | --expect FINGERPRINT) csc|entity|part|id OLD NEW | rename --recover FOLDER
+usage: bcdd [--lang it|en] COMMAND; commands: new NAME | check [--strict] [--json] [--dir FOLDER]... FILE | refine FILE [--csc NAME] | ratify FILE [--csc NAME] [--dir FOLDER]... [ID | --all] D-number | rename FILE [--csc NAME] [--dir FOLDER]... (--dry-run | --expect FINGERPRINT) csc|entity|part|id OLD NEW | rename --recover FOLDER | notes [--strict] [--json] FILE
 ```
 
 on a single line, with a final LF; code 2.
@@ -3116,3 +3117,348 @@ that folder. `bcdd check` does not examine it: its report stays the same, byte f
 - The check is made after the checks with code 2 on the arguments and on the file, before any other check with code
   1 and, for `refine`, before any call to the language model. `ratify`, `refine` and `save` repeat it immediately
   before writing: if the journal has appeared in the meantime, they write nothing, with the same message.
+
+---
+
+## 16. Code review notes and the `bcdd notes` command
+
+A **code review note** records the comparison between a line of a CSC and the code of the system that the CSC
+describes: whoever compares (a person or a program) states whether the code confirms the line, contradicts it or
+leaves it incomplete, and cites the point of the code from which this follows. The notes of a `.csc` file are in a
+**notes file** next to it. `bcdd notes` checks that the notes find their line in the CSC and that the cited text
+exists in the code, at the point given.
+
+**Notes are not part of the grammar of CSCs.** The notes file is a format of `bcdd`, separate from the `.csc` file,
+and sections 1-9 do not concern it: no keyword, no rule, no error and no field of `check --json` depends on the
+notes. `bcdd check`, `new`, `ratify`, `refine` and `rename` do not read the notes file: report, outcome and exit
+codes stay the same with or without notes. `bcdd rename` does not update the notes: after a rename, a note that
+gives the old name becomes an orphan (section 16.5).
+
+A note is not a formal proof. The check establishes only that the cited text **exists** where the note says and that
+the line of the CSC has not changed since the note; it does not establish that the reasoning of whoever wrote it is
+correct.
+
+### 16.1 An example
+
+The file `csc/Luce.csc` contains two guarantees:
+
+```
+-- The stairway light, as seen by whoever is on the stairs.
+
+CSC Luce VERSION 0.1
+  STATUS HYPOTHESIS
+  PURPOSE "Whoever is on the stairs sees the light on for the time needed to go up or down"
+
+  STATE      accesa : Boolean INITIAL false
+
+  GUARANTEE g2: VERBAL "The light switches off by itself after a while"
+                VERIFY BY JUDGEMENT "a person with a watch"
+  GUARANTEE g3: VERBAL "Shortly before switching off, the light gives a warning to whoever is on the stairs"
+                VERIFY BY JUDGEMENT "a person on the stairs who waits for the switch-off"
+END
+```
+
+The code that realises the light is in `src/luce.c`; lines 14-20 are:
+
+```
+void passo(long adesso)
+{
+    if (accesa && adesso - ultima_pressione >= 90) {
+        lampada_spegni();
+        accesa = 0;
+    }
+}
+```
+
+Whoever compares the two guarantees with the code writes the file `csc/Luce.csc.notes.json` next to the `.csc`:
+
+```json
+{
+  "forma": "bcdd-note",
+  "versione": 1,
+  "sorgenti": "../src",
+  "note": [
+    {
+      "blocco": "Luce",
+      "id": "g2",
+      "esito": "confermata",
+      "testo_csc": "GUARANTEE g2: VERBAL \"The light switches off by itself after a while\"\nVERIFY BY JUDGEMENT \"a person with a watch\"",
+      "prove": [ { "file": "luce.c", "riga": 16, "testo": "if (accesa && adesso - ultima_pressione >= 90) {" } ],
+      "motivo": "at every step, 90 s after the last press, the lamp switches off",
+      "fonte": "reviewer",
+      "data": "2026-11-30"
+    },
+    {
+      "blocco": "Luce",
+      "id": "g3",
+      "esito": "smentita",
+      "testo_csc": "GUARANTEE g3: VERBAL \"Shortly before switching off, the light gives a warning to whoever is on the stairs\"\nVERIFY BY JUDGEMENT \"a person on the stairs who waits for the switch-off\"",
+      "prove": [ { "file": "luce.c", "riga": 17, "testo": "lampada_spegni();" } ],
+      "motivo": "the lamp switches off with no warning before",
+      "proposta": "add the warning to the code, or remove g3",
+      "fonte": "reviewer",
+      "data": "2026-11-30"
+    }
+  ]
+}
+```
+
+`sorgenti` is `../src`: the paths of the evidence start from the folder `src`, next to the folder `csc`.
+From the folder `csc`, run:
+
+```
+$ bcdd --lang en notes Luce.csc
+bcdd notes: Luce.csc.notes.json: 2 notes
+note 1  g2 (Luce): confirmed
+note 2  g3 (Luce): contradicted
+outcome: 1 contradicted, 0 incomplete, 0 not verifiable, 1 confirmed; 0 to review
+```
+
+The exit code is 0; with `--strict` it is 3, because a note states that g3 is contradicted (section 16.6).
+
+What happens if:
+- **the cited text is not there** near the line given (invented evidence, or changed code). With
+  `"testo": "lampada_avvisa();"` in the second note the output line becomes
+  `note 2  g3 (Luce): evidence not found: luce.c:17: text not found between lines 7 and 20`: the note does not count
+  as contradicted, and the exit code is 1;
+- **the text is there, but far from the line given.** With `"riga": 3` the output line becomes
+  `note 2  g3 (Luce): evidence not found: luce.c:3: text not found between lines 1 and 13; it appears at line 17`;
+  code 1. The note must be corrected (section 16.4);
+- **g3 is corrected in the `.csc`** (for example `VERBAL "The light switches off without a warning"`): `testo_csc`
+  no longer matches the line of the CSC, and the output line becomes
+  `note 2  g3 (Luce): note outdated: the line has changed`; code 1;
+- **g3 is renamed or removed**: `note 2  g3 (Luce): orphan: g3 not found in Luce`; code 1;
+- **the notes file is not there**: `no notes file: Luce.csc.notes.json`; code 0.
+
+### 16.2 The notes file
+
+- **Name and place.** The name of the `.csc` file followed by `.notes.json`, in the same folder: `Luce.csc` →
+  `Luce.csc.notes.json`. A single notes file per `.csc` file, valid for all the blocks of the file. The notes of
+  several authors are in the same file, each with its own `fonte`.
+- **Encoding.** JSON (RFC 8259) in UTF-8; an initial UTF-8 BOM is ignored; line ends LF or CRLF. At most 4 MB and at
+  most 64 levels of nesting.
+- The notes file is not a `.csc` file: `check`, `ratify` and `rename` read only the files whose name ends with
+  `.csc`.
+- The names of the fields and the enumerated values are in Italian and do not change with the language of the texts
+  (section 10).
+
+**The object.**
+
+| Field | Required | Value |
+|---|---|---|
+| `forma` | yes | exactly `"bcdd-note"` |
+| `versione` | yes | integer; this section describes version `1` |
+| `sorgenti` | no (default `"."`) | folder of the sources, relative to the folder of the notes file, according to the rules on paths (section 16.3) |
+| `note` | yes | list of the notes, possibly empty |
+
+**The note.**
+
+| Field | Required | Value |
+|---|---|---|
+| `blocco` | yes | name of the CSC or of the entity, as written after `CSC` or `ENTITY` in the file |
+| `versione` | no | version of the block, as written after `VERSION`; needed when the file contains several blocks with the same name |
+| `id` | no | short name of a guarantee or of an assumption (`g3`), or name of a declaration (`accesa`); absent or `null`: the note concerns the whole block and is bound to the header line |
+| `tipo` | no | keyword of the declaration: `GUARANTEE`, `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE`, `TYPE` or `SCENARIO`; needed when the same `id` gives two declarations of the block |
+| `esito` | yes | `smentita`, `incompleta`, `non_verificabile` or `confermata` (table below) |
+| `testo_csc` | no, recommended | the text of the declaration in the `.csc` at the time of the note, lines joined by `\n`; it makes it possible to establish whether the line has changed since (section 16.4) |
+| `prove` | yes, except for `non_verificabile` | list of 1 to 10 items of evidence; for `non_verificabile` 0 to 10, or absent |
+| `motivo` | yes | text of 1 to 2000 characters |
+| `proposta` | no | text of at most 2000 characters: what to change in the CSC or in the code |
+| `fonte` | yes | who wrote the note (a person or a program), 1 to 200 characters |
+| `data` | yes | `YYYY-MM-DD`, a date that exists |
+
+**The evidence.**
+
+| Field | Value |
+|---|---|
+| `file` | path of the source file, relative to `sorgenti` |
+| `riga` | integer of 1 or more: the line of the source file where the cited text is |
+| `testo` | the cited text, on a single line (without LF or CR), 8 to 300 characters after normalisation (section 16.4) |
+
+Fields of the object, of the note and of the evidence that are not listed are ignored. Several notes on the same line
+of the CSC are allowed. The order of the notes in the file does not matter; in messages a note is given by its
+position in the file, counted from 1 (`note 2`). Characters are counted as Unicode characters, not as bytes.
+
+**The declared outcomes.**
+
+| Outcome | Meaning |
+|---|---|
+| `smentita` | the code does something different from what the line says |
+| `incompleta` | the line is true, but does not mention a case that the code provides for |
+| `non_verificabile` | the code does not make it possible to establish whether the line is true (for example because it depends on an external system) |
+| `confermata` | the code does what the line says, at the cited point |
+
+### 16.3 Paths
+
+The full path of an item of evidence is: folder of the notes file, then `sorgenti`, then `file`.
+- The separator is only `/`, on every system. `.` and `..` are allowed.
+- Not allowed: absolute paths (starting with `/`), `\`, `:` (prefixes such as `file:` and drive letters such as
+  `C:`), empty components (`a//b`, a final `/`). `file` cannot be empty.
+- The name of every component must match the one on disk, upper and lower case included, on every system.
+- A symbolic link is followed.
+
+An absolute path would make the note verifiable on a single machine; a relative path makes it verifiable wherever
+the notes file and the sources are in the same position relative to each other.
+
+### 16.4 The check
+
+**Normalisation.** Before every comparison, a final CR is removed from every line; every sequence of spaces and tabs
+becomes a single space; initial and final spaces are removed. No other transformation: upper and lower case are
+distinct (`Return` is not `return`), and no Unicode normalisation is applied.
+
+**The evidence exists.** For every item of evidence, in order; the first check that fails gives the reason:
+
+| No. | Check | Reason if it fails |
+|---|---|---|
+| 1 | `sorgenti` and `file` follow the rules on paths (section 16.3) | `invalid path: PATH (CAUSE)` |
+| 2 | the file exists and is a regular file | `the file does not exist: PATH`, `not a file: PATH` |
+| 3 | the file is at most 4 MB, is UTF-8 and can be read | `file larger than 4 MB: PATH`, `the file is not UTF-8: PATH`, `the file cannot be read: PATH` |
+| 4 | `riga` does not exceed the number of lines of the file | `the file has N lines` |
+| 5 | the cited text, normalised, is contained in a normalised line between `riga` − 10 and `riga` + 10 (the window), limited to the first and the last line of the file | `text not found between lines A and B`. If the text appears elsewhere in the file, `; it appears at line M` is added, with M the occurrence closest to `riga` (on a tie, the earlier one) |
+
+The window of 10 lines above and below allows a few lines added or removed above the cited point. Text found outside
+the window does not make the evidence valid: `it appears at line M` serves only to correct `riga`.
+
+**The note finds its line.**
+- **The block**: the search covers the `CSC` and `ENTITY` blocks of the file that have a valid header and the same
+  name as `blocco` (upper and lower case distinct) and, if the note gives `versione`, the same version. None:
+  `block NAME not found`. More than one: `several blocks named NAME: write the version in the note`.
+- **The declaration**, if the note gives `id`: in the block found, the guarantees and the assumptions with that short
+  name and the declarations (`CAPABILITY`, `EVENT`, `STATE`, `DEFINE`, `TYPE`, `SCENARIO`) with that name; if the
+  note gives `tipo`, only those with that keyword. None: `ID not found in NAME`. More than one:
+  `ID refers to several declarations in NAME: write the type`.
+- **The lines the note refers to**: all the lines of the declaration, from the first to the last (in the example, the
+  two lines of g3); without `id`, only the header line of the block.
+- **Has the line changed?** The lines the note refers to, taken from the current `.csc`, normalised, without the empty
+  lines and joined with LF, are compared with `testo_csc` normalised in the same way, line by line. If they differ,
+  the note is outdated. A note without `testo_csc` cannot turn out outdated.
+
+The note is bound to the CSC by block and name, not by line number: lines added above do not move it. A block with an
+invalid header is not found, and its notes are orphans. The errors of `check` in the `.csc` do not change the check of
+the notes.
+
+**When the notes file cannot be used.** The notes file cannot be used if:
+- it is larger than 4 MB;
+- it is not UTF-8;
+- it cannot be read;
+- it is not valid JSON, or it is nested beyond 64 levels;
+- the root is not an object;
+- `forma` is different from `bcdd-note`;
+- `versione` is missing, is not an integer or is different from 1;
+- `sorgenti` is not a string;
+- `note` is missing or is not a list.
+
+In these cases no note of the file is used. If there are more than 1000 notes, the first 1000 are used, with a
+warning.
+
+### 16.5 States
+
+Every note receives a **state**: the first case of the table that applies.
+
+| Order | State | When | To review |
+|---|---|---|---|
+| 1 | `non_valida` | the note does not follow section 16.2: a required field is missing or has the wrong type, unknown `esito` or `tipo`, number of items of evidence outside the limits, `testo` on several lines or outside 8-300 characters, `riga` less than 1, invalid `data`, text beyond the limits | yes |
+| 2 | `orfana` | the note does not find exactly one block or one declaration (none, or more than one; section 16.4) | yes |
+| 3 | `superata` | the line of the CSC has changed since the note | yes |
+| 4 | `prova_non_trovata` | at least one item of evidence does not pass the check of section 16.4 | yes |
+| 5 | the declared outcome | `smentita`, `incompleta`, `non_verificabile` or `confermata` | no |
+
+`superata` comes before `prova_non_trovata`: if the line has changed, the note concerns a line that no longer exists,
+and its evidence does not count. This is the normal case after a correction: a note states that a line is
+contradicted, the line is corrected, the note becomes outdated until it is rewritten or removed.
+
+### 16.6 The `bcdd notes` command
+
+Form: `bcdd notes [--strict] [--json] FILE`.
+- `FILE` is the `.csc` file; the notes file is `FILE.notes.json`. The options are written before or after `FILE`,
+  each only once.
+- The `.csc` is read with the rules and the messages of `check` for a missing, non-regular, unreadable or non-UTF-8
+  file (for example `bcdd notes: file not found: Assente.csc`, code 2). The cited CSCs are not searched for: `notes`
+  has no `--dir`.
+- `bcdd notes` writes nothing: neither the `.csc`, nor the notes file, nor the sources. The same `.csc`, the same
+  notes file and the same sources produce the same output, byte for byte.
+- Usage line (code 2, nothing on standard output), for missing or extra arguments, repeated `--strict` or `--json`,
+  or any other option starting with `-`:
+
+```
+usage: bcdd notes [--strict] [--json] FILE
+```
+
+**The text output**, on standard output:
+- the first line is `bcdd notes: PATH: N notes` (`1 note` with a single note), with `PATH` the notes file written as
+  `FILE` plus `.notes.json`; without a notes file the output is the single line `no notes file: FILENAME`;
+- if the file has more than 1000 notes, the line `the file has N notes: I use the first 1000` follows;
+- one line per note, in the order of the file: `note K  ID (BLOCK): STATE`, with `header` in place of `ID` for a
+  note without `id`. `STATE` is:
+
+| State | Text |
+|---|---|
+| `smentita`, `incompleta`, `non_verificabile`, `confermata` | `contradicted`, `incomplete`, `not verifiable`, `confirmed` |
+| `prova_non_trovata` | `evidence not found: FILE:LINE: REASON`, for the first item of evidence not found (section 16.4) |
+| `superata` | `note outdated: the line has changed` |
+| `orfana` | `orphan: REASON` |
+| `non_valida` | `invalid: REASON` (for example `invalid: the field motivo is missing`) |
+
+- the last line is `outcome: S contradicted, I incomplete, V not verifiable, C confirmed; R to review`, with the
+  four declared outcomes and, in `R`, the notes to review; zero counts are written. A count equal to 1 is written the
+  same way: `1 contradicted`, `1 incomplete`, `1 not verifiable`, `1 confirmed`.
+
+If the notes file cannot be used, standard output stays empty and a line appears on standard error, for
+example `bcdd notes: notes file not used: Luce.csc.notes.json: invalid JSON at line 2`, or, for an unknown version:
+
+```
+bcdd notes: notes file of version 2: this version of bcdd knows versions up to 1
+```
+
+**The JSON output.** With `--json`, a single object on standard output. For the example of section 16.1:
+
+```json
+{
+  "forma": "bcdd-notes",
+  "versione": 1,
+  "lingua": "en",
+  "file": "Luce.csc",
+  "note_file": "Luce.csc.notes.json",
+  "presente": true,
+  "avviso_file": null,
+  "avviso_note": null,
+  "note": [
+    {"indice": 1, "blocco": "Luce", "id": "g2", "esito": "confermata", "stato": "confermata", "motivo_stato": null, "da": 9, "a": 10, "prove": [{"file": "luce.c", "riga": 16, "trovata": true, "riga_trovata": 16, "altrove": null, "motivo": null}]},
+    {"indice": 2, "blocco": "Luce", "id": "g3", "esito": "smentita", "stato": "smentita", "motivo_stato": null, "da": 11, "a": 12, "prove": [{"file": "luce.c", "riga": 17, "trovata": true, "riga_trovata": 17, "altrove": null, "motivo": null}]}
+  ],
+  "conteggi": {"smentita": 1, "incompleta": 0, "non_verificabile": 0, "confermata": 1, "prova_non_trovata": 0, "superata": 0, "orfana": 0, "non_valida": 0},
+  "esito": {"codice": 0, "riga": "outcome: 1 contradicted, 0 incomplete, 0 not verifiable, 1 confirmed; 0 to review"}
+}
+```
+
+- `file` and `note_file` are the names of the files, without folder; `presente` is `false` if there is no notes
+  file.
+- `avviso_file` is the reason why the notes file is not used, otherwise `null`; in that case the code is 2,
+  `note` is empty and the object is written all the same. `avviso_note` is the warning beyond 1000 notes, otherwise
+  `null`.
+- In every note: `stato` is the code of section 16.5; `motivo_stato` is the reason for `orfana`, `non_valida`,
+  `superata` and `prova_non_trovata`, otherwise `null`; `da` and `a` are the first and the last line of the note in
+  the `.csc`, `null` for an orphan or invalid note. In every item of evidence: `trovata`, `riga_trovata` (the line
+  where the text is, the first in the window if more than one), `altrove` (the number `M` of section 16.4) and
+  `motivo`.
+- `conteggi` gives the number of notes for each of the eight states; `esito.codice` is the exit code and
+  `esito.riga` the last line of the text output.
+- As for `check --json`: keys, codes and enumerated values do not change with the language; only the text fields
+  change (`motivo_stato`, `motivo`, `avviso_file`, `avviso_note`, `esito.riga`). A new field can be added without
+  changing the version; whoever uses the output ignores the fields they do not know.
+
+**Exit codes**, in decreasing precedence 2, 1, 3, 0, as in `check`:
+
+| Case | Code |
+|---|---|
+| the `.csc` cannot be read; the notes file is there but cannot be used; incorrect usage | 2 |
+| at least one note to review (`non_valida`, `orfana`, `superata`, `prova_non_trovata`) | 1 |
+| with `--strict`, no note to review and at least one `smentita` or `incompleta` | 3 |
+| no notes file; or all notes in a state of order 5 of table 16.5: without `--strict` with any declared outcome, with `--strict` only `non_verificabile` or `confermata` | 0 |
+
+### 16.7 Versions of the format
+
+- Adding an optional field to the notes file does not change the `versione`: whoever reads the file in a known
+  version ignores the fields they do not know.
+- Removing a field, making a new one required, changing a meaning or an enumerated value leads to `versione` 2.
+- A notes file with a `versione` higher than those known is not used (section 16.6). `bcdd` 1.0-beta knows version 1.

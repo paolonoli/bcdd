@@ -37,7 +37,7 @@ bcdd-editor --lang it --dir CARTELLA
 - `--dir` si ripete per aprire più cartelle insieme; la stessa cartella due volte è un errore d'uso.
 - L'eventuale nome di un'entità in fondo al comando apre quell'entità; senza nome il Banco mostra le entità della
   cartella.
-- `--lang it` o `--lang en` sceglie la lingua (sezione 9).
+- `--lang it` o `--lang en` sceglie la lingua (sezione 10).
 
 Dopo la scelta delle cartelle, mentre i file si caricano, compare la schermata di avvio: il logo, il nome e la versione
 del programma, una barra di avanzamento con il numero dei file caricati (per esempio «12 di 30 file»), il copyright e
@@ -102,6 +102,10 @@ connettori pubblici (quelli che l'entità mostra all'esterno): la pallina piena 
 connettori pubblici affidati a una parte. Un connettore senza collegamento è un cerchio rosso. Il significato di
 entità, parte e chiusura è nei capitoli 12 e 13.
 
+Quando il disegno è più grande della zona del Banco, si scorre con le barre di scorrimento. Scegliendo un elemento (una parte, una linea, un
+connettore) il Banco mantiene la posizione di scorrimento; cambiando entità o vista («Vista da fuori», «Vista da dentro»)
+il disegno nuovo riparte dall'alto.
+
 Il connettore scelto, nell'albero o sul Banco, è evidenziato in blu: linee, etichette e palline. Le linee degli altri
 connettori si attenuano.
 
@@ -158,7 +162,7 @@ riuscita, «Torna indietro di un'azione» annulla l'ultima azione riuscita prima
 Le parti si gestiscono anche dall'albero: trascinare un'entità su un'altra la mette dentro come parte; nella Scheda di
 un'entità ci sono «Metti dentro…», «Sposta in…» e «Porta fuori…» (quest'ultimo la riporta al primo livello).
 
-Tre azioni tolgono un file, sempre con conferma e tramite `bcdd save`, che lascia accanto il file `.prima` (sezione 9):
+Tre azioni tolgono un file, sempre con conferma e tramite `bcdd save`, che lascia accanto il file `.prima` (sezione 10):
 
 - «Togli l'entità…», nella Scheda di un'entità: elenca le parti in cui l'entità è usata, le toglie insieme al file
   dell'entità e lascia i connettori;
@@ -192,14 +196,14 @@ ciò che la grammatica non ammette, per esempio le virgolette dentro una frase, 
 «Salva» non scrive.
 
 Un clic su una riga gialla apre il suo modulo già compilato, con «Salva», «Togli» e «Annulla»; per promesse e
-presupposti anche «Approva» (sezione 7) e «Rinomina l'identificativo…» (sezione 8). Le righe che nessun
+presupposti anche «Approva» (sezione 8) e «Rinomina l'identificativo…» (sezione 9). Le righe che nessun
 modulo conosce (l'intestazione, `COMPOSED OF`, le formule, i commenti, le righe non riconosciute) aprono una casella
 con il testo com'è nel file: «Scrivi» sostituisce solo quelle righe; se la casella è vuota, le righe vengono tolte. Le righe `OFFERS` e
 `USES` si cambiano dal Banco. Nella casella un testo con errori si scrive comunque, e le righe diventano rosse con il messaggio di
 `bcdd` (sezione 5).
 
 Una riga approvata non apre né modulo né casella: fa parte del contratto. Per cambiarla si prepara una versione nuova con
-«Nuova versione» (sezione 7).
+«Nuova versione» (sezione 8).
 
 I moduli della Scheda e i bottoni del Banco scrivono un file solo se è ancora com'era quando la finestra lo ha mostrato.
 Se nel frattempo un altro programma lo ha cambiato, l'editor non lo scrive e lo dice («NOME è cambiato dopo che l'hai
@@ -225,7 +229,7 @@ all'apertura, dopo ogni scrittura e a ogni «Ricarica». A `bcdd` passa tutte le
 - nell'albero, il colore dell'indicatore.
 
 I messaggi sono quelli di `bcdd`, senza i codici d'errore. Un errore non impedisce di scrivere né di continuare il
-lavoro; impedisce l'approvazione (sezione 7) e l'uso di «Completa». «Chiusa» e l'assenza di errori valgono solo per ciò che `bcdd check`
+lavoro; impedisce l'approvazione (sezione 8) e l'uso di «Completa». «Chiusa» e l'assenza di errori valgono solo per ciò che `bcdd check`
 controlla: quando il file contiene formule sulle storie (`SCENARIO`), che `bcdd check` non valuta, lo stato dice «Nessun errore;
 formule non valutate» e il riquadro «Controlli che bcdd non esegue» elenca le righe interessate. I controlli di
 `bcdd check` sono elencati nell'appendice B.
@@ -320,17 +324,88 @@ senza decisioni, di solito nella cartella dei file `.csc`, che indica dove sta i
 destinazione è un file `.md` con righe di decisione. Si indica con un percorso relativo alla cartella del rinvio o con
 un percorso assoluto. Non può essere a sua volta un rinvio. Un rinvio sbagliato è un riferimento non risolto, e la
 ricerca non prosegue verso un registro più in alto. L'anteprima dice quale registro ha usato e, se c'è, il rinvio. Un
-rinvio si può creare dalla finestra «Nuova decisione» (sezione 7).
+rinvio si può creare dalla finestra «Nuova decisione» (sezione 8).
 
 ![La Scheda di Lampada con l'anteprima del riferimento REQ-2 aperta sul commento: il percorso IMPIANTO.md#REQ-2, il testo del requisito e il bottone «Apri il file»](immagini/editor-06-riferimento-it.png)
 
-## 7. Approvare
+## 7. Note di riscontro
+
+Una nota di riscontro registra il confronto fra una riga di una CSC e il codice del sistema che la CSC descrive: dichiara
+se il codice conferma la riga, la smentisce o la lascia incompleta, e cita il punto del codice da cui lo ricava. Le
+note di un file `NOME.csc` stanno nel file `NOME.csc.notes.json`, accanto al `.csc`; «Note di riscontro» è anche il
+nome del riquadro che le elenca nella Scheda.
+
+Il file è scritto da un programma o da una persona esterni all'editor. L'editor lo legge e lo mostra; non lo scrive,
+non lo crea e non lo cancella. Non scrive nemmeno i file sorgenti citati. Il formato del file, gli stati e il comando
+`bcdd notes`, che fa lo stesso controllo da riga di comando, sono nella sezione 16 della grammatica
+(`GRAMMATICA_F1.md`) e non sono ripetuti qui.
+
+Esempio. `Luce.csc` contiene le promesse `g2` («La luce si spegne da sola dopo un po'») e `g3` («Poco prima di spegnersi,
+la luce dà un avviso a chi sta sulle scale»). Il codice è in `luce.c`, e alla riga 17 c'è `lampada_spegni();`. Il file
+`Luce.csc.notes.json` contiene due note: `g2` confermata dalla riga 16, `g3` smentita dalla riga 17, con il motivo
+«la lampada si spegne senza alcun avviso prima». Il campo `sorgenti` del file (`../src`) indica dove cercare `luce.c`.
+Nella Scheda di Luce la promessa `g3` mostra l'etichetta «smentita dal codice» e il bordo viola.
+
+**Sulle righe della Scheda.** Alla fine della prima riga di una promessa che ha una nota compare un'etichetta con lo
+stato della nota. Gli stati sono elencati dal più importante al meno importante:
+
+- «smentita dal codice»: etichetta piena e, sul lato destro delle righe della promessa, un bordo viola;
+- «incompleta»: etichetta con il solo contorno viola e lo stesso bordo;
+- «prova non trovata» e «nota superata: la riga è cambiata»: etichetta tratteggiata e attenuata, senza bordo. Sono i due
+  stati da rivedere: la prova citata non si trova dove la nota dice, oppure la riga della CSC è cambiata dopo la nota;
+- «non verificabile» e «confermata dal codice»: etichetta con il testo attenuato, senza contorno e senza bordo.
+
+Se la riga ha più note, l'etichetta mostra lo stato più importante, secondo l'ordine appena elencato, e il numero delle
+altre. Lo sfondo della riga non cambia mai: resta giallo (da approvare), verde (approvata) o rosso (con un errore),
+perché dipende dall'approvazione e dal controllo, non dalle note. Le etichette compaiono solo nella Scheda, non
+nell'albero né sul Banco.
+
+**Anteprima.** Al passaggio del mouse sull'etichetta compare un'anteprima; un clic la tiene aperta, come per i
+riferimenti (sezione 6). Per ogni nota (al più quattro; per le altre «… e altre N note: vedi l'elenco») l'anteprima
+mostra lo stato e, se diverso, l'esito dichiarato dalla nota («(la nota dice: smentita)»), la fonte e la data, il
+motivo e la proposta («Proposta: …»). Per ogni prova mostra il file e la riga citati e le righe del sorgente attorno al
+punto trovato («testo trovato alla riga M»); se la prova non si trova, ne dice il motivo.
+
+In fondo l'anteprima riporta «Controllo fatto all'ultimo caricamento: dopo aver cambiato il codice, premi Ricarica».
+Per una nota che non riporta il testo della riga aggiunge «la nota non riporta il testo della riga: non si può
+stabilire se la riga è cambiata dopo la nota».
+
+Il bottone «Apri il file» apre il sorgente con l'applicazione predefinita del sistema, senza posizionarsi sulla riga.
+
+**Riquadro delle note.** Nella Scheda di un'entità o di un connettore con note compare il riquadro «Note di riscontro
+(N)», sotto le righe. Elenca le note dell'entità o del connettore, una per riga, dalla più importante alla meno
+importante secondo lo stato. Ogni riga riporta stato, identificativo della riga (o «intestazione»), motivo, fonte e
+data. Un clic su una nota evidenzia la riga e apre la sua anteprima. Sotto il nome nella Scheda, accanto al contatore
+dei riferimenti non risolti, c'è un contatore del tipo «note: 1 smentita, 1 da rivedere», che porta al riquadro.
+Nella Scheda del primo elemento di ogni file (la prima entità o il primo connettore) compare anche il gruppo «Note da
+rivedere nel file (K)», per le note che non hanno una riga e per i problemi del file di note:
+
+- una nota non valida o con un campo mancante («nota non valida»);
+- una nota la cui entità, il cui connettore o il cui identificativo non esiste nel `.csc` («nota senza riga
+  (orfana)»), per esempio dopo una rinomina: `bcdd rename` non aggiorna le note;
+- un file di note che non si può usare, o con troppe note: il gruppo ne dice il motivo.
+
+Nel riquadro «Cartelle» (sezione 1), accanto a ogni file con note compare il numero delle note («1 nota», «2 note») e,
+se ce ne sono, quello delle smentite («(1 smentita)»).
+
+**Quando l'editor rilegge.** Le note si leggono e si controllano a ogni caricamento delle cartelle. Se cambia il file
+di note, l'editor lo vede quando la finestra torna attiva, come per un file `.csc` cambiato (sezione 2), e ricarica
+automaticamente. I sorgenti citati non sono sorvegliati: dopo aver cambiato il codice serve «Ricarica», e l'anteprima
+ricorda che il controllo è stato fatto all'ultimo caricamento.
+
+Le note sono solo avvisi. Non bloccano «Approva», il salvataggio, «Rinomina» né le altre azioni dell'editor, e non
+cambiano lo stato dell'entità («Chiusa», «Non chiusa»…) né il colore dell'indicatore nell'albero. Le note non entrano
+in «Completa» e non vengono inviate all'LLM.
+
+## 8. Approvare
 
 Approvare rende contratto una riga da approvare, con il riferimento a una decisione del registro (capitolo 7 del manuale).
 L'approvazione è eseguita da `bcdd ratify`; l'editor prepara il comando e mostra l'esito.
 
 - Nella Scheda di un'entità o di un connettore con righe gialle compare l'elenco «Da approvare», con una casella di
-  controllo per riga, e il bottone «Approva le righe scelte».
+  controllo per riga, e il bottone «Approva le righe scelte». In cima all'elenco «Da approvare» il bottone «Riduci» lo riduce a una
+  sola riga, con la frase «Approvazione ridotta: riaprila per decidere». «Riapri» lo riporta com'era. L'elenco resta
+  ridotto finché la finestra è aperta; alla riapertura del programma torna esteso.
 - Il modulo di una promessa o di un presupposto da approvare ha il bottone «Approva», per quella sola riga.
 - Nella Scheda di un connettore, «Approva il connettore intero» mostra prima l'elenco delle righe che diventano
   contratto («Saranno approvate:») e di quelle che restano da approvare una per una, poi chiede il riferimento. In
@@ -401,7 +476,7 @@ connettore e le righe scelte. Queste righe si cambiano e si approvano di nuovo c
 
 ![Il modulo «Approva il connettore intero: Comando» con l'elenco «Saranno approvate:», il registro delle decisioni WORK_REGISTER.md con il menu «Scegli una decisione del registro» e il bottone «Nuova decisione», il campo «Riferimento della decisione» con D-3, l'avviso che D-3 non è nel registro con il bottone «Nuova decisione D-3», «Approva» disattivato e «Annulla»](immagini/editor-07-approva-it.png)
 
-## 8. Rinominare
+## 9. Rinominare
 
 Un nome si cambia in tutti i file delle cartelle aperte con un solo comando, `bcdd rename`, dopo un'anteprima. I
 bottoni sono tre:
@@ -427,7 +502,7 @@ sezione 15 della grammatica.
 
 ![L'anteprima della rinomina del connettore Comando in ComandoLampada: il file rinominato, le righe cambiate in Comando.csc, Lampada.csc e Pulsante.csc, il commento di LuceScale con la casella di controllo e il bottone «Rinomina»](immagini/editor-08-rinomina-it.png)
 
-## 9. Lingua, tema e file
+## 10. Lingua, tema e file
 
 **Lingua.** I bottoni «English» e «Italiano» della barra in alto cambiano la lingua dell'interfaccia e dei messaggi di
 `bcdd`; la scelta viene ricordata. All'avvio vale, nell'ordine: `--lang`, la scelta ricordata, la variabile
@@ -438,7 +513,7 @@ salvata o un giro di Completa aperto.
 al tema chiaro e viceversa; la scelta viene ricordata e vale anche agli avvii successivi, schermata di avvio compresa.
 
 **Che cosa scrive l'editor.** I file `.csc` sono scritti solo tramite `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). L'editor scrive direttamente solo il registro delle decisioni e i rinvii (sezioni 6 e 7). Accanto ai
+`refine`). L'editor scrive direttamente solo il registro delle decisioni e i rinvii (sezioni 6 e 8). Accanto ai
 file possono comparire:
 
 | File | Chi lo scrive e perché |
@@ -457,7 +532,7 @@ senza cambiare lo stato di una decisione.
 **Configurazione.** L'editor ricorda le proprie impostazioni nella cartella `bcdd-editor`, in `$XDG_CONFIG_HOME` o
 `~/.config` su Linux e in `%APPDATA%` su Windows, mai nella cartella del progetto. I file sono `lingua` (la lingua),
 `tema` (il tema, `notte` o `giorno`), `cartella` (le cartelle dell'ultima apertura), `cartelle-memoria` (l'insieme
-delle cartelle per ogni cartella principale, sezione 1) e `chi` (l'ultimo valore di «Chi decide», sezione 7).
+delle cartelle per ogni cartella principale, sezione 1) e `chi` (l'ultimo valore di «Chi decide», sezione 8).
 
 **Rete.** L'editor non usa la rete. Solo «Completa», tramite `bcdd refine` e Claude Code, invia dati al modello
 linguistico; i dati inviati sono descritti nella pagina «Informazioni su questo sito».

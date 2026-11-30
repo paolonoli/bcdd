@@ -6,7 +6,7 @@
 **BCDD** = *Behavioural Contract-Driven Design* · **CSC** = *Capability State Contract*
 
 **Stato**: versione 1.0-beta. Il documento descrive la sintassi dei file `.csc` letti dal programma `bcdd`, gli
-errori segnalati, il rapporto di `bcdd check` e l'uso dei comandi `check`, `new`, `ratify` e `rename`.
+errori segnalati, il rapporto di `bcdd check` e l'uso dei comandi `check`, `new`, `ratify`, `rename` e `notes`.
 
 ## Contenuto del documento
 
@@ -30,6 +30,8 @@ voce:
 
 Le sezioni 10, 11 e 12 descrivono i comandi `check`, `new` e `ratify`. La sezione 13 descrive il file del dialogo
 di `refine`. La sezione 14 elenca ciò che `bcdd` non controlla. La sezione 15 descrive il comando `rename`.
+La sezione 16 descrive le note di riscontro col codice e il comando `notes`, che non fanno parte della
+grammatica delle CSC.
 
 Il linguaggio, con i suoi esempi, è presentato nel *Manuale del BCDD*. Questo documento ne usa i termini; il
 glossario è l'appendice C del manuale. `bcdd` riconosce tutte le forme del linguaggio descritte nel manuale: le
@@ -2639,7 +2641,7 @@ Con un comando sconosciuto, o con `bcdd` senza argomenti, lo standard output res
 compare il testo seguente, su una sola riga terminata da LF; il codice d'uscita è 2:
 
 ```
-uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA
+uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA | notes [--strict] [--json] FILE
 ```
 
 
@@ -3334,3 +3336,347 @@ cartella. `bcdd check` non lo guarda: il suo rapporto resta lo stesso, byte per 
 - Il controllo si esegue dopo i controlli con codice 2 sugli argomenti e sul file, prima di ogni altro controllo con
   codice 1 e, per `refine`, prima di ogni chiamata al modello linguistico. `ratify`, `refine` e `save` lo ripetono
   subito prima di scrivere: se il giornale è comparso nel frattempo, non scrivono nulla, con lo stesso messaggio.
+
+---
+
+## 16. Le note di riscontro e il comando `bcdd notes`
+
+Una **nota di riscontro** registra il confronto fra una riga di una CSC e il codice del sistema che la CSC descrive:
+chi confronta (una persona o un programma) dichiara se il codice conferma la riga, la smentisce o la lascia
+incompleta, e cita il punto del codice da cui lo ricava. Le note di un file `.csc` stanno in un **file di note**
+accanto a esso. `bcdd notes` controlla che le note trovino la loro riga nella CSC e che il testo citato esista nel
+codice, nel punto indicato.
+
+**Le note non fanno parte della grammatica delle CSC.** Il file di note è un formato di `bcdd`, distinto dal file
+`.csc`, e le sezioni 1-9 non lo riguardano: nessuna parola chiave, nessuna regola, nessun errore e nessun campo di
+`check --json` dipende dalle note. `bcdd check`, `new`, `ratify`, `refine` e `rename` non leggono il file di note:
+rapporto, esito e codici d'uscita restano gli stessi con o senza note. `bcdd rename` non aggiorna le note: dopo una
+rinomina, una nota che indica il nome vecchio diventa orfana (sezione 16.5).
+
+Una nota non è una dimostrazione formale. Il controllo stabilisce soltanto che il testo citato **esiste** dove la
+nota dice e che la riga della CSC non è cambiata dopo la nota; non stabilisce che il ragionamento di chi l'ha
+scritta sia corretto.
+
+### 16.1 Un esempio
+
+Il file `csc/Luce.csc` contiene due promesse:
+
+```
+-- La luce delle scale, vista da chi sta sulle scale.
+
+CSC Luce VERSION 0.1
+  STATUS HYPOTHESIS
+  PURPOSE "Chi sta sulle scale vede la luce accesa per il tempo necessario a salire o scendere"
+
+  STATE      accesa : Boolean INITIAL false
+
+  GUARANTEE g2: VERBAL "La luce si spegne da sola dopo un po'"
+                VERIFY BY JUDGEMENT "una persona con un orologio"
+  GUARANTEE g3: VERBAL "Poco prima di spegnersi, la luce dà un avviso a chi sta sulle scale"
+                VERIFY BY JUDGEMENT "una persona sulle scale che attende lo spegnimento"
+END
+```
+
+Il codice che realizza la luce è in `src/luce.c`; le righe 14-20 sono:
+
+```
+void passo(long adesso)
+{
+    if (accesa && adesso - ultima_pressione >= 90) {
+        lampada_spegni();
+        accesa = 0;
+    }
+}
+```
+
+Chi confronta le due promesse col codice scrive accanto al `.csc` il file `csc/Luce.csc.notes.json`:
+
+```json
+{
+  "forma": "bcdd-note",
+  "versione": 1,
+  "sorgenti": "../src",
+  "note": [
+    {
+      "blocco": "Luce",
+      "id": "g2",
+      "esito": "confermata",
+      "testo_csc": "GUARANTEE g2: VERBAL \"La luce si spegne da sola dopo un po'\"\nVERIFY BY JUDGEMENT \"una persona con un orologio\"",
+      "prove": [ { "file": "luce.c", "riga": 16, "testo": "if (accesa && adesso - ultima_pressione >= 90) {" } ],
+      "motivo": "a ogni passo, 90 s dopo l'ultima pressione, la lampada si spegne",
+      "fonte": "revisore",
+      "data": "2026-11-30"
+    },
+    {
+      "blocco": "Luce",
+      "id": "g3",
+      "esito": "smentita",
+      "testo_csc": "GUARANTEE g3: VERBAL \"Poco prima di spegnersi, la luce dà un avviso a chi sta sulle scale\"\nVERIFY BY JUDGEMENT \"una persona sulle scale che attende lo spegnimento\"",
+      "prove": [ { "file": "luce.c", "riga": 17, "testo": "lampada_spegni();" } ],
+      "motivo": "la lampada si spegne senza alcun avviso prima",
+      "proposta": "aggiungere l'avviso nel codice, oppure togliere g3",
+      "fonte": "revisore",
+      "data": "2026-11-30"
+    }
+  ]
+}
+```
+
+`sorgenti` vale `../src`: i percorsi delle prove partono dalla cartella `src`, accanto alla cartella `csc`.
+Dalla cartella `csc` si esegue:
+
+```
+$ bcdd --lang it notes Luce.csc
+bcdd notes: Luce.csc.notes.json: 2 note
+nota 1  g2 (Luce): confermata
+nota 2  g3 (Luce): smentita
+esito: 1 smentita, 0 incomplete, 0 non verificabili, 1 confermata; 0 da rivedere
+```
+
+Il codice d'uscita è 0; con `--strict` è 3, perché una nota dichiara g3 smentita (sezione 16.6).
+
+Che cosa succede se:
+- **il testo citato non c'è** vicino alla riga indicata (prova inventata, o codice cambiato). Con
+  `"testo": "lampada_avvisa();"` nella seconda nota la riga d'uscita diventa
+  `nota 2  g3 (Luce): prova non trovata: luce.c:17: testo non trovato fra le righe 7 e 20`: la nota non vale come
+  smentita, e il codice d'uscita è 1;
+- **il testo c'è, ma lontano dalla riga indicata.** Con `"riga": 3` la riga d'uscita diventa
+  `nota 2  g3 (Luce): prova non trovata: luce.c:3: testo non trovato fra le righe 1 e 13; compare alla riga 17`;
+  codice 1. La nota va corretta (sezione 16.4);
+- **g3 viene corretta nel `.csc`** (per esempio `VERBAL "La luce si spegne senza avviso"`): `testo_csc` non
+  coincide più con la riga della CSC, e la riga d'uscita diventa
+  `nota 2  g3 (Luce): nota superata: la riga è cambiata`; codice 1;
+- **g3 viene rinominata o tolta**: `nota 2  g3 (Luce): orfana: g3 non trovato in Luce`; codice 1;
+- **il file di note non c'è**: `nessun file di note: Luce.csc.notes.json`; codice 0.
+
+### 16.2 Il file di note
+
+- **Nome e posto.** Il nome del file `.csc` seguito da `.notes.json`, nella stessa cartella: `Luce.csc` →
+  `Luce.csc.notes.json`. Un solo file di note per file `.csc`, valido per tutti i blocchi del file. Le note di più
+  autori stanno nello stesso file, ciascuna con la propria `fonte`.
+- **Codifica.** JSON (RFC 8259) in UTF-8; un BOM UTF-8 iniziale si ignora; fine riga LF o CRLF. Al più 4 MB e al
+  più 64 livelli di annidamento.
+- Il file di note non è un file `.csc`: `check`, `ratify` e `rename` leggono soltanto i file che terminano con
+  `.csc`.
+- I nomi dei campi e i valori enumerati sono in italiano e non cambiano con la lingua dei testi (sezione 10).
+
+**L'oggetto.**
+
+| Campo | Obbligatorio | Valore |
+|---|---|---|
+| `forma` | sì | esattamente `"bcdd-note"` |
+| `versione` | sì | intero; questa sezione descrive la versione `1` |
+| `sorgenti` | no (vale `"."`) | cartella dei sorgenti, relativa alla cartella del file di note, secondo le regole dei percorsi (sezione 16.3) |
+| `note` | sì | elenco delle note, anche vuoto |
+
+**La nota.**
+
+| Campo | Obbligatorio | Valore |
+|---|---|---|
+| `blocco` | sì | nome della CSC o dell'entità, come scritto dopo `CSC` o `ENTITY` nel file |
+| `versione` | no | versione del blocco, come scritta dopo `VERSION`; serve quando il file contiene più blocchi con lo stesso nome |
+| `id` | no | nome breve di una promessa o di un presupposto (`g3`), oppure nome di una dichiarazione (`accesa`); assente o `null`: la nota riguarda il blocco intero e si lega alla riga dell'intestazione |
+| `tipo` | no | parola chiave della dichiarazione: `GUARANTEE`, `ASSUME`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE`, `TYPE` o `SCENARIO`; serve quando lo stesso `id` indica due dichiarazioni del blocco |
+| `esito` | sì | `smentita`, `incompleta`, `non_verificabile` o `confermata` (tabella seguente) |
+| `testo_csc` | no, consigliato | il testo della dichiarazione nel `.csc` al momento della nota, righe unite da `\n`; permette di stabilire se la riga è cambiata dopo (sezione 16.4) |
+| `prove` | sì, salvo per `non_verificabile` | elenco da 1 a 10 prove; per `non_verificabile` da 0 a 10, o assente |
+| `motivo` | sì | testo da 1 a 2000 caratteri |
+| `proposta` | no | testo di al più 2000 caratteri: che cosa cambiare nella CSC o nel codice |
+| `fonte` | sì | chi ha scritto la nota (una persona o un programma), da 1 a 200 caratteri |
+| `data` | sì | `AAAA-MM-GG`, una data esistente |
+
+**La prova.**
+
+| Campo | Valore |
+|---|---|
+| `file` | percorso del file sorgente, relativo a `sorgenti` |
+| `riga` | intero da 1 in su: la riga del file sorgente in cui sta il testo citato |
+| `testo` | il testo citato, su una riga sola (senza LF né CR), da 8 a 300 caratteri dopo la normalizzazione (sezione 16.4) |
+
+I campi dell'oggetto, della nota e della prova non elencati si ignorano. Più note sulla stessa riga della CSC sono
+ammesse. L'ordine delle note nel file non conta; nei messaggi una nota è indicata dalla sua posizione nel file,
+contata da 1 (`nota 2`). I caratteri si contano come caratteri Unicode, non come byte.
+
+**Gli esiti dichiarati.**
+
+| Esito | Significato |
+|---|---|
+| `smentita` | il codice fa una cosa diversa da quella che la riga dice |
+| `incompleta` | la riga è vera, ma non dice un caso che il codice prevede |
+| `non_verificabile` | dal codice non si può stabilire se la riga è vera (per esempio perché dipende da un sistema esterno) |
+| `confermata` | il codice fa ciò che la riga dice, nel punto citato |
+
+### 16.3 I percorsi
+
+Il percorso completo di una prova è: cartella del file di note, poi `sorgenti`, poi `file`.
+- Il separatore è soltanto `/`, su ogni sistema. `.` e `..` sono ammessi.
+- Non sono ammessi: percorsi assoluti (che cominciano con `/`), `\`, `:` (prefissi come `file:` e unità disco
+  come `C:`), componenti vuoti (`a//b`, `/` finale). `file` non può essere vuoto.
+- Il nome di ogni componente deve coincidere con quello sul disco anche nelle maiuscole, su ogni sistema.
+- Un collegamento simbolico si segue.
+
+Un percorso assoluto renderebbe la nota verificabile su una sola macchina; il percorso relativo la rende
+verificabile ovunque il file di note e i sorgenti stiano nella stessa posizione reciproca.
+
+### 16.4 Il controllo
+
+**La normalizzazione.** Prima di ogni confronto, da ogni riga si toglie un CR finale; ogni sequenza di spazi e
+tabulatori diventa un solo spazio; si tolgono gli spazi iniziali e finali. Nessun'altra trasformazione: le maiuscole
+sono distinte (`Return` non è `return`), e non si applica alcuna normalizzazione Unicode.
+
+**La prova esiste.** Per ogni prova, nell'ordine; il primo controllo che fallisce dà il motivo:
+
+| N. | Controllo | Motivo se fallisce |
+|---|---|---|
+| 1 | `sorgenti` e `file` rispettano le regole dei percorsi (sezione 16.3) | `percorso non valido: PERCORSO (CAUSA)` |
+| 2 | il file esiste ed è un file regolare | `il file non esiste: PERCORSO`, `non è un file: PERCORSO` |
+| 3 | il file è grande al più 4 MB, è UTF-8 e si legge | `file oltre 4 MB: PERCORSO`, `il file non è UTF-8: PERCORSO`, `il file non si legge: PERCORSO` |
+| 4 | `riga` non supera il numero di righe del file | `il file ha N righe` |
+| 5 | il testo citato, normalizzato, è contenuto in una riga normalizzata compresa fra `riga` − 10 e `riga` + 10 (la finestra), limitate alla prima e all'ultima riga del file | `testo non trovato fra le righe A e B`. Se il testo compare altrove nel file, si aggiunge `; compare alla riga M`, con M l'occorrenza più vicina a `riga` (a parità, la precedente) |
+
+La finestra di 10 righe sopra e sotto ammette qualche riga aggiunta o tolta sopra il punto citato. Il testo trovato
+fuori dalla finestra non rende valida la prova: `compare alla riga M` serve soltanto a correggere `riga`.
+
+**La nota trova la sua riga.**
+- **Il blocco**: si cercano i blocchi `CSC` ed `ENTITY` del file che hanno l'intestazione valida e lo stesso nome
+  di `blocco` (maiuscole distinte) e, se la nota indica `versione`, la stessa versione. Nessuno:
+  `blocco NOME non trovato`. Più d'uno: `più blocchi chiamati NOME: scrivi la versione nella nota`.
+- **La dichiarazione**, se la nota indica `id`: nel blocco trovato, le promesse e i presupposti con quel nome breve
+  e le dichiarazioni (`CAPABILITY`, `EVENT`, `STATE`, `DEFINE`, `TYPE`, `SCENARIO`) con quel nome; se la nota indica
+  `tipo`, soltanto quelle di quella parola chiave. Nessuna: `ID non trovato in NOME`. Più d'una:
+  `ID indica più dichiarazioni in NOME: scrivi il tipo`.
+- **Le righe a cui la nota si riferisce**: tutte le righe della dichiarazione, dalla prima all'ultima (per l'esempio,
+  le due righe di g3); senza `id`, la sola riga dell'intestazione del blocco.
+- **La riga è cambiata?** Le righe a cui la nota si riferisce, prese nel `.csc` attuale, normalizzate, senza le righe
+  vuote e unite con LF, si confrontano con `testo_csc` normalizzato nello stesso modo, riga per riga. Se sono
+  diverse, la nota è superata. Una nota senza `testo_csc` non può risultare superata.
+
+La nota si lega alla CSC per blocco e nome, non per numero di riga: righe aggiunte sopra non la spostano. Un blocco
+con l'intestazione non valida non si trova, e le sue note sono orfane. Gli errori di `check` nel `.csc` non
+cambiano il controllo delle note.
+
+**Quando il file di note non si può usare.** Il file di note non si può usare se:
+- è più grande di 4 MB;
+- non è UTF-8;
+- non si legge;
+- non è JSON valido, o è annidato oltre 64 livelli;
+- la radice non è un oggetto;
+- `forma` è diversa da `bcdd-note`;
+- `versione` manca, non è un intero o è diversa da 1;
+- `sorgenti` non è una stringa;
+- `note` manca o non è un elenco.
+
+In questi casi nessuna nota del file si usa. Se le note sono più di 1000, si usano le prime 1000, con un avviso.
+
+### 16.5 Gli stati
+
+Ogni nota riceve uno **stato**: il primo caso della tabella che si applica.
+
+| Ordine | Stato | Quando | Da rivedere |
+|---|---|---|---|
+| 1 | `non_valida` | la nota non rispetta la sezione 16.2: un campo obbligatorio manca o ha il tipo sbagliato, `esito` o `tipo` sconosciuto, numero di prove fuori dai limiti, `testo` su più righe o fuori da 8-300 caratteri, `riga` minore di 1, `data` non valida, testo oltre i limiti | sì |
+| 2 | `orfana` | la nota non trova esattamente un blocco o una dichiarazione (nessuno, oppure più d'uno; sezione 16.4) | sì |
+| 3 | `superata` | la riga della CSC è cambiata dopo la nota | sì |
+| 4 | `prova_non_trovata` | almeno una prova non supera il controllo della sezione 16.4 | sì |
+| 5 | l'esito dichiarato | `smentita`, `incompleta`, `non_verificabile` o `confermata` | no |
+
+`superata` precede `prova_non_trovata`: se la riga è cambiata, la nota riguarda una riga che non c'è più, e la sua
+prova non conta. È il caso normale dopo una correzione: una nota dichiara una riga smentita, la riga viene
+corretta, la nota diventa superata finché non viene riscritta o tolta.
+
+### 16.6 Il comando `bcdd notes`
+
+Forma: `bcdd notes [--strict] [--json] FILE`.
+- `FILE` è il file `.csc`; il file di note è `FILE.notes.json`. Le opzioni si scrivono prima o dopo `FILE`, ciascuna
+  una volta sola.
+- Il `.csc` si legge con le regole e i messaggi di `check` per un file mancante, non regolare, illeggibile o non
+  UTF-8 (per esempio `bcdd notes: file non trovato: Assente.csc`, codice 2). Le CSC citate non si cercano: `notes`
+  non ha `--dir`.
+- `bcdd notes` non scrive nulla: né il `.csc`, né il file di note, né i sorgenti. Lo stesso `.csc`, lo stesso file
+  di note e gli stessi sorgenti producono la stessa uscita, byte per byte.
+- Riga d'uso (codice 2, standard output vuoto), per argomenti mancanti o in più, `--strict` o `--json` ripetuti, o
+  ogni altra opzione che comincia con `-`:
+
+```
+uso: bcdd notes [--strict] [--json] FILE
+```
+
+**L'uscita di testo**, sullo standard output:
+- la prima riga è `bcdd notes: PERCORSO: N note` (`1 nota` con una sola nota), con `PERCORSO` il file di note
+  scritto come `FILE` più `.notes.json`; senza file di note l'uscita è la sola riga
+  `nessun file di note: NOMEFILE`;
+- se il file ha più di 1000 note segue la riga `il file ha N note: uso le prime 1000`;
+- una riga per nota, nell'ordine del file: `nota K  ID (BLOCCO): STATO`, con `intestazione` al posto di `ID` per una
+  nota senza `id`. `STATO` è:
+
+| Stato | Testo |
+|---|---|
+| `smentita`, `incompleta`, `non_verificabile`, `confermata` | `smentita`, `incompleta`, `non verificabile`, `confermata` |
+| `prova_non_trovata` | `prova non trovata: FILE:RIGA: MOTIVO`, per la prima prova non trovata (sezione 16.4) |
+| `superata` | `nota superata: la riga è cambiata` |
+| `orfana` | `orfana: MOTIVO` |
+| `non_valida` | `non valida: MOTIVO` (per esempio `non valida: manca il campo motivo`) |
+
+- l'ultima riga è `esito: S smentite, I incomplete, V non verificabili, C confermate; R da rivedere`, con i quattro
+  esiti dichiarati e, in `R`, le note da rivedere; i conteggi a zero si scrivono. Un conteggio uguale a 1 dei
+  quattro esiti va al singolare: `1 smentita`, `1 incompleta`, `1 non verificabile`, `1 confermata`.
+
+Se il file di note non si può usare, lo standard output resta vuoto e sullo standard error compare una riga, per
+esempio `bcdd notes: file di note non usato: Luce.csc.notes.json: JSON non valido alla riga 2`, oppure, per una
+versione sconosciuta:
+
+```
+bcdd notes: file di note di versione 2: questa versione di bcdd conosce le versioni fino alla 1
+```
+
+**L'uscita JSON.** Con `--json`, sullo standard output un solo oggetto. Per l'esempio della sezione 16.1:
+
+```json
+{
+  "forma": "bcdd-notes",
+  "versione": 1,
+  "lingua": "it",
+  "file": "Luce.csc",
+  "note_file": "Luce.csc.notes.json",
+  "presente": true,
+  "avviso_file": null,
+  "avviso_note": null,
+  "note": [
+    {"indice": 1, "blocco": "Luce", "id": "g2", "esito": "confermata", "stato": "confermata", "motivo_stato": null, "da": 9, "a": 10, "prove": [{"file": "luce.c", "riga": 16, "trovata": true, "riga_trovata": 16, "altrove": null, "motivo": null}]},
+    {"indice": 2, "blocco": "Luce", "id": "g3", "esito": "smentita", "stato": "smentita", "motivo_stato": null, "da": 11, "a": 12, "prove": [{"file": "luce.c", "riga": 17, "trovata": true, "riga_trovata": 17, "altrove": null, "motivo": null}]}
+  ],
+  "conteggi": {"smentita": 1, "incompleta": 0, "non_verificabile": 0, "confermata": 1, "prova_non_trovata": 0, "superata": 0, "orfana": 0, "non_valida": 0},
+  "esito": {"codice": 0, "riga": "esito: 1 smentita, 0 incomplete, 0 non verificabili, 1 confermata; 0 da rivedere"}
+}
+```
+
+- `file` e `note_file` sono i nomi dei file, senza cartella; `presente` è `false` se il file di note non c'è.
+- `avviso_file` è il motivo per cui il file di note non si usa, altrimenti `null`; in quel caso il codice è 2,
+  `note` è vuoto e l'oggetto si scrive comunque. `avviso_note` è l'avviso oltre le 1000 note, altrimenti `null`.
+- In ogni nota: `stato` è il codice della sezione 16.5; `motivo_stato` è il motivo di `orfana`, `non_valida`,
+  `superata` e `prova_non_trovata`, altrimenti `null`; `da` e `a` sono la prima e l'ultima riga della nota nel `.csc`,
+  `null` per una nota orfana o non valida. In ogni prova: `trovata`, `riga_trovata` (la riga in cui sta il testo, la
+  prima nella finestra se più d'una), `altrove` (il numero `M` della sezione 16.4) e `motivo`.
+- `conteggi` riporta il numero di note per ciascuno degli otto stati; `esito.codice` è il codice d'uscita ed
+  `esito.riga` l'ultima riga dell'uscita di testo.
+- Come per `check --json`: chiavi, codici e valori enumerati non cambiano con la lingua; cambiano soltanto i campi di
+  testo (`motivo_stato`, `motivo`, `avviso_file`, `avviso_note`, `esito.riga`). Un campo nuovo può aggiungersi
+  senza cambiare la versione; chi usa l'uscita ignora i campi che non conosce.
+
+**I codici d'uscita**, in precedenza decrescente 2, 1, 3, 0, come in `check`:
+
+| Caso | Codice |
+|---|---|
+| il `.csc` non si può leggere; il file di note c'è ma non si può usare; errore d'uso | 2 |
+| almeno una nota da rivedere (`non_valida`, `orfana`, `superata`, `prova_non_trovata`) | 1 |
+| con `--strict`, nessuna nota da rivedere e almeno una `smentita` o `incompleta` | 3 |
+| nessun file di note; oppure tutte le note in uno stato dell'ordine 5 della tabella 16.5: senza `--strict` con qualunque esito dichiarato, con `--strict` soltanto `non_verificabile` o `confermata` | 0 |
+
+### 16.7 Le versioni del formato
+
+- Aggiungere al file di note un campo facoltativo non cambia la `versione`: chi legge il file in una versione nota
+  ignora i campi che non conosce.
+- Togliere un campo, renderne obbligatorio uno nuovo, cambiare un significato o un valore enumerato porta alla
+  `versione` 2.
+- Un file di note con una `versione` più alta di quelle conosciute non si usa (sezione 16.6). `bcdd` 1.0-beta conosce
+  la versione 1.

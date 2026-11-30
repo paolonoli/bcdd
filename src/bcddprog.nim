@@ -6,9 +6,9 @@
 # 100:1:3 (1.21: i campi varianti, variante, in, ha_composizioni, composizioni, assenze sono aggiunti: la versione resta 4)
 # 100:1:3 Forma "bcdd-check", versione 3 (garanzie e ipotesi solo in `garanzie[]`, mai in `dichiarazioni[]`). Aggiungere un campo non cambia la versione; toglierlo o cambiarne
 # 100:1:4 il significato sì (p-4). Le chiavi escono sempre nello stesso ordine: la stessa lettura, la stessa uscita (p-3).
-import std/[strutils, tables, algorithm]
+import std/[strutils, tables, algorithm, os]
 import checksums/sha2
-import bcddcheck, bcddtesti
+import bcddcheck, bcddtesti, bcddnote
 
 const
   FormaCheck* = "bcdd-check"
@@ -300,5 +300,94 @@ proc renderJson*(rep: Report, fileName, raw: string, strict: bool, code: int): s
     jstr("non_eseguiti") & ": " & jarrInline(nonEseg)].join(",\n    ") & "\n  }"
   field "rapporto", rapporto
   field "esito", jobj({"errori": jnum(rep.errs.len), "codice": jnum(code), "riga": jstr(testo(kRapEsito, e))}), true
+  o.add "}\n"
+  o
+
+# 100:3:1 `bcdd notes` (parte A): `dich` dal parser, uscita di testo e uscita JSON `bcdd-notes`.
+const
+  FormaNotes* = "bcdd-notes"
+  VersioneNotes* = 1
+
+proc dichDaReport*(rep: Report): seq[DichNota] =
+  ## 100:3:2 Le voci che una nota può indicare, dal parser: come `dichDaCheckJson` le ricava da `check --json` (AC-668).
+  for bi, b in rep.blocks:
+    let tipoB = if b.isView: "REFINEMENT VIEW" else: b.bk
+    if tipoB notin ["CSC", "ENTITY"] or not b.headerOk: continue
+    result.add DichNota(blocco: b.name, versione: b.version, tipoBlocco: tipoB, intestazione: true, da: b.line, a: b.line)
+    for r in rep.rows:
+      if r.blockIdx != bi: continue
+      result.add DichNota(blocco: b.name, versione: b.version, tipoBlocco: tipoB, chiave: r.id, tipo: r.kw, da: r.line, a: r.lastLine)
+    for n in b.names:
+      if n.kind == "ROW": continue
+      result.add DichNota(blocco: b.name, versione: b.version, tipoBlocco: tipoB, chiave: n.name, tipo: n.kind, da: n.line,
+        a: rep.spans.getOrDefault(n.line, n.line))
+
+proc notesLabel(n: NotaEsito): string =
+  ## 100:3:3 La parte dopo i due punti di una riga di testo: l'esito dichiarato oppure lo stato da rivedere con il suo motivo.
+  case n.stato
+  of snSmentita: testo(kNotaEsitoSmentita)
+  of snIncompleta: testo(kNotaEsitoIncompleta)
+  of snNonVerificabile: testo(kNotaEsitoNonVerificabile)
+  of snConfermata: testo(kNotaEsitoConfermata)
+  of snSuperata: n.motivoStato
+  of snOrfana: testo(kNotaOrfana) & ": " & n.motivoStato
+  of snNonValida: testo(kNotaNonValida) & ": " & n.motivoStato
+  of snProvaNonTrovata:
+    var pre = ""
+    for p in n.prove:
+      if not p.trovata:
+        pre = p.file & ":" & $p.riga & ": "
+        break
+    testo(kStatoProvaNonTrovata) & ": " & pre & n.motivoStato
+
+proc notesEsitoRiga(e: NoteEsito): string =
+  ## 100:3:6 La riga d'esito, col singolare dove serve: «1 smentita», «2 smentite», …
+  proc cnt(n: int, una, piu: Chiave): string = testo(if n == 1: una else: piu, n)
+  testo(kNoteEsito, cnt(e.conteggi[snSmentita], kNoteCntSmentitaUna, kNoteCntSmentitaPiu),
+    cnt(e.conteggi[snIncompleta], kNoteCntIncompletaUna, kNoteCntIncompletaPiu),
+    cnt(e.conteggi[snNonVerificabile], kNoteCntNonVerUna, kNoteCntNonVerPiu),
+    cnt(e.conteggi[snConfermata], kNoteCntConfermataUna, kNoteCntConfermataPiu), conteggiaDaRivedere(e))
+
+proc renderNotesText*(e: NoteEsito): string =
+  ## 100:3:4 la prima riga, una riga per nota nell'ordine del file, l'ultima riga d'esito.
+  if not e.presente: return testo(kNoteNessunFile, e.nomeFile) & "\n"
+  let num = if e.note.len == 1: testo(kNotesNumUna) else: testo(kNotesNumN, e.note.len)
+  result = testo(kNotesTesta, e.nomeFile, num) & "\n"
+  if e.avvisoTroppe.len > 0: result.add e.avvisoTroppe & "\n"
+  for n in e.note:
+    let nome = if n.id.len > 0: n.id elif n.blocco.len > 0: testo(kNoteIntestazione) else: "?"
+    let ident = nome & " (" & (if n.blocco.len > 0: n.blocco else: "?") & ")"
+    result.add testo(kNotesRiga, n.indice, ident, notesLabel(n)) & "\n"
+  result.add notesEsitoRiga(e) & "\n"
+
+proc renderNotesJson*(e: NoteEsito, cscName: string, code: int): string =
+  ## 100:3:5 un solo oggetto `bcdd-notes`, versione 1; le chiavi escono sempre nello stesso ordine.
+  var nl: seq[string]
+  for n in e.note:
+    var pr: seq[string]
+    for p in n.prove:
+      pr.add jobj({"file": jstr(p.file), "riga": jnum(p.riga), "trovata": jbool(p.trovata),
+        "riga_trovata": (if p.rigaTrovata > 0: jnum(p.rigaTrovata) else: "null"),
+        "altrove": (if p.altrove > 0: jnum(p.altrove) else: "null"), "motivo": jnullStr(p.motivo)})
+    nl.add jobj({"indice": jnum(n.indice), "blocco": jnullStr(n.blocco), "id": jnullStr(n.id), "esito": jnullStr(n.esito),
+      "stato": jstr($n.stato), "motivo_stato": jnullStr(n.motivoStato),
+      "da": (if n.da > 0: jnum(n.da) else: "null"), "a": (if n.da > 0: jnum(n.a) else: "null"), "prove": jarrInline(pr)})
+  var cn: seq[(string, string)]
+  for s in [snSmentita, snIncompleta, snNonVerificabile, snConfermata, snProvaNonTrovata, snSuperata, snOrfana, snNonValida]:
+    cn.add ($s, jnum(e.conteggi[s]))
+  var o = "{\n"
+  proc field(k, v: string, last = false) =
+    o.add "  " & jstr(k) & ": " & v & (if last: "\n" else: ",\n")
+  field "forma", jstr(FormaNotes)
+  field "versione", jnum(VersioneNotes)
+  field "lingua", jstr($lingua)
+  field "file", jstr(cscName)
+  field "note_file", jstr(extractFilename(e.nomeFile))
+  field "presente", jbool(e.presente)
+  field "avviso_file", jnullStr(e.avvisoFile)
+  field "avviso_note", jnullStr(e.avvisoTroppe)
+  field "note", jarr(nl)
+  field "conteggi", jobj(cn)
+  field "esito", jobj({"codice": jnum(code), "riga": jstr(notesEsitoRiga(e))}), true
   o.add "}\n"
   o

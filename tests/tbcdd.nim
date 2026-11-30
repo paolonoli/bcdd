@@ -8,6 +8,9 @@
 # 050:1:4 env BCDD_PROVA) e stampa un verdetto compatto:
 # 050:1:4 una riga per criterio, i dettagli solo per i FAIL. Esce con codice 1 se qualcosa fallisce.
 import std/[os, osproc, streams, strutils, tables, times, posix, algorithm, sets, strtabs, sequtils, json]
+from ../src/bcddcheck import analyze
+from ../src/bcddprog import dichDaReport
+from ../src/bcddnote import controllaNote, CacheSorgenti, dichDaCheckJson, righeDaCheckJson
 
 # 050:2:1: le prove esistenti fissano la lingua italiana; `bcdd` senza BCDD_LANG parla inglese.
 putEnv("BCDD_LANG", "it")
@@ -1782,7 +1785,7 @@ block:
     let w = wdR()
     expectErr("AC-147", "ratify con un solo posizionale", "", rat(w, @["Scale.csc"]), usoR, 2)
     expectErr("AC-147", "bcdd senza argomenti", "", run(@[], w),
-      "uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA\n", 2)
+      "uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA | notes [--strict] [--json] FILE\n", 2)
 
   # AC-127..AC-130 (parte C): la scelta del blocco non dipende dall'ordine; una riga non riconosciuta ferma ratify, non refine
   proc wdS(name: string): string =
@@ -1889,7 +1892,7 @@ block:
 
 # 066:1:1 AC-57: messaggio d'uso generale di F2
 block:
-  const usoGen = "uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA\n"
+  const usoGen = "uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] [--dir CARTELLA]... FILE | refine FILE [--csc NOME] | ratify FILE [--csc NOME] [--dir CARTELLA]... [ID | --all] D-numero | rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMPRONTA) csc|entity|part|id VECCHIO NUOVO | rename --recover CARTELLA | notes [--strict] [--json] FILE\n"
   expectErr("AC-57", "bcdd senza argomenti", "", run(@[], root), usoGen, 2)
   expectErr("AC-57", "comando sconosciuto", "", run(@["boh"], root), usoGen, 2)
 
@@ -4490,6 +4493,386 @@ block:
     let nuovo = readFile(w / "LuceScale.csc")
     rec("AC-574", "anteprima", "-> pulsante : Tasto [4]" in dry.output, dry.output)
     rec("AC-574", "scrittura", r.code == 0 and "    pulsante : Tasto [4]\n" in nuovo, "codice " & $r.code & " " & r.errout & " file: " & nuovo)
+
+# 062:10:1 parte A: `bcdd notes`, AC-653..AC-668. Ogni prova lavora su una copia nuova
+# 062:10:2 (cartella `csc/` con LuceScale.csc e il file di note, cartella `src/` con luce.tcl di 60 righe): mai su un caso vivo.
+block noteDiRiscontro:
+  const luceCsc = """-- Prova d'uso di bcdd refine su un caso vero (D-132): la luce delle scale, scritta volutamente vaga.
+
+CSC LuceScale VERSION 0.1
+  STATUS HYPOTHESIS
+  PURPOSE "Accende la luce delle scale quando qualcuno preme un pulsante, e la spegne da sola"
+
+  EVENT IN  pressione
+  STATE     accesa : Boolean INITIAL false
+
+  GUARANTEE g1: VERBAL "Una pressione accende la luce"
+                VERIFY BY JUDGEMENT "l'operatore, premendo il pulsante"
+  GUARANTEE g2: VERBAL "La luce si spegne da sola dopo un po'"
+                VERIFY BY JUDGEMENT "l'operatore, con un orologio"
+  GUARANTEE g3: VERBAL "Chi è ancora sulle scale non resta al buio"
+                VERIFY BY JUDGEMENT "l'operatore"
+  ASSUME    a1: VERBAL "Il pulsante funziona"
+                VERIFY BY JUDGEMENT "l'elettricista"
+END
+"""
+  const
+    g3Testo = "GUARANTEE g3: VERBAL \"Chi è ancora sulle scale non resta al buio\"\nVERIFY BY JUDGEMENT \"l'operatore\""
+    codice17 = "if {$accesa} { return }"
+    motivoRiga40 = "prova non trovata: luce.tcl:40: testo non trovato fra le righe 30 e 50; compare alla riga 17"
+  proc luceTcl(): string =
+    var ls: seq[string]
+    for i in 1 .. 60: ls.add (if i == 17: "    " & codice17 else: "# riga " & $i)
+    ls.join("\n") & "\n"
+  proc caso(): string =
+    ## la cartella di una prova: csc/LuceScale.csc e src/luce.tcl
+    let w = newWd()
+    createDir(w / "csc")
+    createDir(w / "src")
+    writeFile(w / "csc" / "LuceScale.csc", luceCsc)
+    writeFile(w / "src" / "luce.tcl", luceTcl())
+    w
+  proc nota(id = "g3", esito = "smentita", file = "luce.tcl", riga = 17, testo = codice17, tcsc = g3Testo, blocco = "LuceScale"): JsonNode =
+    result = %*{"blocco": blocco, "id": id, "esito": esito, "prove": [{"file": file, "riga": riga, "testo": testo}],
+      "motivo": "una pressione a luce accesa non fa ripartire il tempo", "proposta": "far ripartire il tempo a ogni pressione",
+      "fonte": "revisore-csc", "data": "2026-11-30"}
+    if tcsc.len > 0: result["testo_csc"] = %tcsc
+  proc scriviNote(w: string, note: seq[JsonNode], sorgenti = "../src") =
+    writeFile(w / "csc" / "LuceScale.csc.notes.json", $(%*{"forma": "bcdd-note", "versione": 1, "sorgenti": sorgenti, "note": note}))
+  proc notes(w: string, opz: seq[string] = @[], lingua = ""): Res =
+    var a: seq[string]
+    if lingua.len > 0: a = @["--lang", lingua]
+    run(a & @["notes"] & opz & @["LuceScale.csc"], w / "csc")
+  proc notesJson(w: string, lingua = ""): JsonNode = parseJson(notes(w, @["--json"], lingua).output)
+  const esito0 = "esito: 0 smentite, 0 incomplete, 0 non verificabili, 0 confermate; 0 da rivedere\n"
+  const testa1 = "bcdd notes: LuceScale.csc.notes.json: 1 nota\n"
+  proc riga1(w: string, testoRiga: string): bool = ("nota 1  " & testoRiga & "\n") in notes(w).output
+
+  # AC-653: il caso di base
+  block:
+    let w = caso()
+    scriviNote(w, @[nota()])
+    let r = notes(w)
+    expectOut("AC-653", "base", "", r, testa1 & "nota 1  g3 (LuceScale): smentita\nesito: 1 smentita, 0 incomplete, 0 non verificabili, 0 confermate; 0 da rivedere\n", 0)
+    let rs = notes(w, @["--strict"])
+    rec("AC-653", "--strict: codice 3", rs.code == 3 and rs.output == r.output, "codice " & $rs.code)
+    # sonda: la stessa nota con la prova che non c'è non è più 0
+    scriviNote(w, @[nota(testo = "if {$accesa} { after 0 }")])
+    rec("AC-653", "sonda: prova falsa cambia l'esito", notes(w).code == 1, "")
+
+  # AC-653 (singolare e plurale della riga d'esito): «1 smentita», «2 smentite», ... in testo e in esito.riga del JSON
+  block:
+    let w = caso()
+    let ids = ["g1", "g2", "g3", "a1"]
+    for (esito, unaIt, piuIt, unaEn, piuEn) in [("smentita", "1 smentita", "2 smentite", "1 contradicted", "2 contradicted"),
+        ("incompleta", "1 incompleta", "2 incomplete", "1 incomplete", "2 incomplete"),
+        ("non_verificabile", "1 non verificabile", "2 non verificabili", "1 not verifiable", "2 not verifiable"),
+        ("confermata", "1 confermata", "2 confermate", "1 confirmed", "2 confirmed")]:
+      for (n, attIt, attEn) in [(1, unaIt, unaEn), (2, piuIt, piuEn)]:
+        var note: seq[JsonNode]
+        for i in 0 ..< n: note.add nota(id = ids[i], esito = esito, tcsc = "")
+        scriviNote(w, note)
+        let ri = notes(w)
+        let re = notes(w, lingua = "en")
+        let ji = notesJson(w)["esito"]["riga"].getStr()
+        rec("AC-653", "esito " & esito & " x" & $n, attIt in ri.output.strip.splitLines[^1] and attEn in re.output.strip.splitLines[^1] and attIt in ji,
+          ri.output & re.output & ji)
+    # da rivedere: «1 da rivedere» e «2 da rivedere» (en: to review)
+    scriviNote(w, @[nota(riga = 40)])
+    rec("AC-653", "1 da rivedere", "; 1 da rivedere\n" in notes(w).output and "; 1 to review\n" in notes(w, lingua = "en").output, notes(w).output)
+    scriviNote(w, @[nota(riga = 40), nota(id = "g2", riga = 40, tcsc = "")])
+    rec("AC-653", "2 da rivedere", "; 2 da rivedere\n" in notes(w).output and "; 2 to review\n" in notes(w, lingua = "en").output, notes(w).output)
+
+  # AC-654: la finestra di 10 righe (PV5), con la sonda del confine
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(riga = 40)])
+    let r = notes(w)
+    rec("AC-654", "riga 40", r.code == 1 and ("nota 1  g3 (LuceScale): " & motivoRiga40 & "\n") in r.output, "codice " & $r.code & " " & r.output)
+    for (riga, atteso) in [(27, 0), (28, 1), (7, 0), (6, 1)]:
+      scriviNote(w, @[nota(riga = riga)])
+      let rr = notes(w)
+      rec("AC-654", "confine riga " & $riga, rr.code == atteso, "codice " & $rr.code & " " & rr.output)
+    # sonda: con la finestra a 20 righe la riga 28 sarebbe trovata
+    scriviNote(w, @[nota(riga = 28)])
+    rec("AC-654", "sonda 28: fra le righe 18 e 38", "fra le righe 18 e 38; compare alla riga 17" in notes(w).output, notes(w).output)
+
+  # AC-655: testo inventato, nessuna occorrenza altrove
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(testo = "if {$accesa} { after 0 }")])
+    let r = notes(w)
+    rec("AC-655", "inventato", r.code == 1 and "nota 1  g3 (LuceScale): prova non trovata: luce.tcl:17: testo non trovato fra le righe 7 e 27\n" in r.output and
+      "compare alla riga" notin r.output, r.output)
+
+  # AC-656: NZ1 (spazi e tabulatori, CR) e NZ2 (maiuscole distinte)
+  block:
+    let w = caso()
+    var ls = luceTcl().splitLines
+    ls[16] = "\t if  {$accesa}\t\t{ return }  "
+    writeFile(w / "src" / "luce.tcl", ls.join("\n"))
+    scriviNote(w, @[nota(testo = "if {$accesa} { return }")])
+    rec("AC-656", "tabulatori e spazi doppi nel sorgente", notes(w).code == 0, notes(w).output)
+    scriviNote(w, @[nota(testo = "if   {$accesa}\t{ return }")])
+    rec("AC-656", "spazi doppi e tabulatori nel testo citato", notes(w).code == 0, notes(w).output)
+    scriviNote(w, @[nota(testo = "if {$accesa} { Return }")])
+    let r = notes(w)
+    rec("AC-656", "Return non è return", r.code == 1 and "prova non trovata" in r.output, r.output)
+    writeFile(w / "src" / "luce.tcl", luceTcl().replace("\n", "\r\n"))
+    scriviNote(w, @[nota()])
+    rec("AC-656", "sorgente con CRLF", notes(w).code == 0, notes(w).output)
+
+  # AC-657: PV1-PV4, ogni caso con il suo motivo
+  block:
+    let w = caso()
+    createDir(w / "src" / "sub")
+    writeFile(w / "src" / "bin.tcl", "if {$accesa} { return }\n\xff\xfe\n")
+    writeFile(w / "src" / "grande.tcl", repeat('a', 4 * 1024 * 1024 + 1))
+    var esatto = repeat("x\n", 16) & "    " & codice17 & "\n"
+    esatto.add repeat('p', 4 * 1024 * 1024 - esatto.len)
+    writeFile(w / "src" / "esatto.tcl", esatto)
+    proc caso657(label, file: string, riga: int, motivo: string) =
+      scriviNote(w, @[nota(file = file, riga = riga)])
+      let r = notes(w)
+      rec("AC-657", label, r.code == 1 and ("prova non trovata: " & file & ":" & $riga & ": " & motivo & "\n") in r.output, "codice " & $r.code & " " & r.output)
+    caso657("assoluto", "/luce.tcl", 17, "percorso non valido: /luce.tcl (percorso assoluto)")
+    caso657("barra rovescia", "a\\luce.tcl", 17, "percorso non valido: a\\luce.tcl (contiene \\ o un carattere nullo: si scrive solo /)")
+    caso657("schema", "file:luce.tcl", 17, "percorso non valido: file:luce.tcl (prefisso come file: o unità disco come C:)")
+    caso657("maiuscole", "LUCE.tcl", 17, "percorso non valido: ../src/LUCE.tcl (maiuscole diverse da quelle sul disco)")
+    caso657("mancante", "manca.tcl", 17, "il file non esiste: ../src/manca.tcl")
+    caso657("cartella", "sub", 17, "non è un file: ../src/sub")
+    caso657("non UTF-8", "bin.tcl", 17, "il file non è UTF-8: ../src/bin.tcl")
+    caso657("oltre 4 MB", "grande.tcl", 17, "file oltre 4 MB: ../src/grande.tcl")
+    caso657("riga 61", "luce.tcl", 61, "il file ha 60 righe")
+    # sonde: 4 MB esatti si leggono; la riga 60 c'è
+    scriviNote(w, @[nota(file = "esatto.tcl")])
+    rec("AC-657", "sonda: 4 MB esatti", notes(w).code == 0, notes(w).output)
+    scriviNote(w, @[nota(file = "luce.tcl", riga = 60, testo = "# riga 60")])
+    rec("AC-657", "sonda: riga 60", notes(w).code == 0, notes(w).output)
+    scriviNote(w, @[nota(file = "../src/luce.tcl")], sorgenti = ".")
+    rec("AC-657", "sonda: .. nel file e sorgenti .", notes(w).code == 0, notes(w).output)
+
+  # AC-658: la riga è cambiata dopo la nota (NR4)
+  block:
+    let w = caso()
+    scriviNote(w, @[nota()])
+    let p = w / "csc" / "LuceScale.csc"
+    writeFile(p, luceCsc.replace("non resta al buio", "non resta nel buio"))
+    let r = notes(w)
+    rec("AC-658", "riga cambiata", r.code == 1 and "nota 1  g3 (LuceScale): nota superata: la riga è cambiata\n" in r.output, r.output)
+    writeFile(p, luceCsc.replace("  GUARANTEE g3: VERBAL \"Chi è", "      GUARANTEE   g3:  VERBAL \"Chi  è").replace("\"l'operatore\"\n", "\"l'operatore\"   \n"))
+    let r2 = notes(w)
+    rec("AC-658", "solo spazi in più", r2.code == 0 and "nota 1  g3 (LuceScale): smentita\n" in r2.output, r2.output)
+
+  # AC-659: senza testo_csc la nota non può essere superata (NR5)
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(tcsc = "")])
+    writeFile(w / "csc" / "LuceScale.csc", luceCsc.replace("non resta al buio", "non resta nel buio"))
+    let r = notes(w)
+    rec("AC-659", "senza testo_csc", r.code == 0 and "nota 1  g3 (LuceScale): smentita\n" in r.output, r.output)
+
+  # AC-660: NR1 e NR2 (i casi con nomi doppi sono accettati dal parser anche se `check` li segna E01)
+  block:
+    let w = caso()
+    let due = "CSC LuceScale VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"x\"\n\n  EVENT IN x\n  GUARANTEE x: VERBAL \"una\"\n    VERIFY BY JUDGEMENT \"o\"\nEND\n\n" &
+      "CSC LuceScale VERSION 0.2\n  STATUS HYPOTHESIS\n  PURPOSE \"y\"\n\n  GUARANTEE g3: VERBAL \"due\"\n    VERIFY BY JUDGEMENT \"o\"\nEND\n"
+    proc stato660(label: string, n: JsonNode, doveCsc: string, statoAtteso, motivoAtteso: string, daAtteso = 0) =
+      scriviNote(w, @[n])
+      writeFile(w / "csc" / "LuceScale.csc", doveCsc)
+      let j = notesJson(w)
+      let g = j["note"][0]
+      var ok = g["stato"].getStr() == statoAtteso
+      if motivoAtteso.len > 0: ok = ok and g["motivo_stato"].getStr() == motivoAtteso
+      if daAtteso > 0: ok = ok and g["da"].getInt() == daAtteso
+      rec("AC-660", label, ok, $g)
+    stato660("id g9", nota(id = "g9", tcsc = ""), luceCsc, "orfana", "g9 non trovato in LuceScale")
+    stato660("blocco Luce", nota(blocco = "Luce", tcsc = ""), luceCsc, "orfana", "blocco Luce non trovato")
+    stato660("due blocchi senza versione", nota(tcsc = ""), due, "orfana", "più blocchi chiamati LuceScale: scrivi la versione nella nota")
+    var n04 = nota(tcsc = "")
+    n04["versione"] = %"0.2"
+    stato660("due blocchi con versione 0.2", n04, due, "smentita", "", 14)
+    var n01 = nota(tcsc = "")
+    n01["versione"] = %"0.9"
+    stato660("versione inesistente", n01, due, "orfana", "blocco LuceScale non trovato")
+    var nx = nota(id = "x", tcsc = "")
+    nx["versione"] = %"0.1"
+    stato660("x indica due dichiarazioni", nx, due, "orfana", "x indica più dichiarazioni in LuceScale: scrivi il tipo")
+    nx["tipo"] = %"EVENT"
+    stato660("x con tipo EVENT", nx, due, "smentita", "", 5)
+    nx["tipo"] = %"GUARANTEE"
+    stato660("x con tipo GUARANTEE", nx, due, "smentita", "", 6)
+
+  # AC-661: nota senza id, legata all'intestazione
+  block:
+    let w = caso()
+    var n = nota(tcsc = "CSC LuceScale VERSION 0.1")
+    n.delete("id")
+    scriviNote(w, @[n])
+    let g = notesJson(w)["note"][0]
+    rec("AC-661", "intestazione", g["stato"].getStr() == "smentita" and g["da"].getInt() == 3 and g["a"].getInt() == 3 and g["id"].kind == JNull, $g)
+    n["id"] = newJNull()
+    scriviNote(w, @[n])
+    rec("AC-661", "id null", notesJson(w)["note"][0]["da"].getInt() == 3, "")
+
+  # AC-662: le note non valide (sezione 2.3) e la sonda di ogni confine
+  block:
+    let w = caso()
+    proc prova662(label: string, n: JsonNode, codice: int, statoAtteso, motivoAtteso: string) =
+      scriviNote(w, @[n])
+      let r = notes(w)
+      let g = notesJson(w)["note"][0]
+      var ok = r.code == codice and g["stato"].getStr() == statoAtteso
+      if motivoAtteso.len > 0: ok = ok and g["motivo_stato"].getStr() == motivoAtteso
+      rec("AC-662", label, ok, "codice " & $r.code & " " & $g)
+    prova662("esito falsa", nota(esito = "falsa"), 1, "non_valida", "esito sconosciuto: falsa")
+    var np = nota()
+    np["prove"] = newJArray()
+    prova662("smentita senza prove", np, 1, "non_valida", "le prove devono essere in numero da 1 a 10 (da 0 a 10 per non_verificabile)")
+    prova662("testo di 7 caratteri", nota(testo = "{ retur"), 1, "non_valida", "prova 1: il testo deve stare su una riga sola e avere da 8 a 300 caratteri")
+    prova662("testo di 8 caratteri", nota(testo = "{ return"), 0, "smentita", "")
+    prova662("data 2026-02-30", block: (var d = nota(); d["data"] = %"2026-02-30"; d), 1, "non_valida", "data non valida: 2026-02-30 (si scrive AAAA-MM-GG)")
+    prova662("data 2028-02-29", block: (var d = nota(); d["data"] = %"2028-02-29"; d), 0, "smentita", "")
+    var nv = nota(esito = "non_verificabile")
+    nv.delete("prove")
+    prova662("non_verificabile senza prove", nv, 0, "non_verificabile", "")
+    prova662("testo con LF", nota(testo = "if {$accesa}\n{ return }"), 1, "non_valida", "prova 1: il testo deve stare su una riga sola e avere da 8 a 300 caratteri")
+    prova662("motivo mancante", block: (var d = nota(); d.delete("motivo"); d), 1, "non_valida", "manca il campo motivo")
+    prova662("riga 0", nota(riga = 0), 1, "non_valida", "prova 1: riga non valida: un intero da 1 in su")
+    prova662("blocco non è una stringa", block: (var d = nota(); d["blocco"] = %5; d), 1, "non_valida", "il campo blocco ha il tipo sbagliato")
+
+  # AC-663: il file di note intero non si usa (sezione 3.4)
+  block:
+    let w = caso()
+    let np = w / "csc" / "LuceScale.csc.notes.json"
+    scriviNote(w, @[nota()])
+    let valido = readFile(np)
+    proc intero(label, contenuto, avviso: string) =
+      writeFile(np, contenuto)
+      let r = notes(w)
+      let rj = notesJson(w)
+      let ok = r.code == 2 and r.output.len == 0 and r.errout == "bcdd notes: " & avviso & "\n" and rj["avviso_file"].getStr() == avviso and
+        rj["note"].len == 0 and rj["esito"]["codice"].getInt() == 2
+      rec("AC-663", label, ok, "codice " & $r.code & " err [" & r.errout & "] atteso [" & avviso & "]")
+    intero("JSON troncato", valido[0 ..< valido.len div 2], "file di note non usato: LuceScale.csc.notes.json: JSON non valido alla riga 1")
+    intero("forma diversa", valido.replace("\"bcdd-note\"", "\"bcdd-notes\""), "file di note non usato: LuceScale.csc.notes.json: il campo forma deve valere bcdd-note")
+    intero("versione 2", valido.replace("\"versione\":1", "\"versione\":2"), "file di note di versione 2: questa versione di bcdd conosce le versioni fino alla 1")
+    intero("versione mancante", valido.replace("\"versione\":1,", ""), "file di note non usato: LuceScale.csc.notes.json: versione mancante o non valida")
+    intero("note non è un elenco", "{\"forma\":\"bcdd-note\",\"versione\":1,\"note\":{}}", "file di note non usato: LuceScale.csc.notes.json: il campo note manca o non è un elenco")
+    intero("non UTF-8", valido & "\xff", "file di note non usato: LuceScale.csc.notes.json: il file non è UTF-8")
+    intero("oltre 4 MB", valido & repeat(' ', 4 * 1024 * 1024), "file di note non usato: LuceScale.csc.notes.json: oltre 4 MB")
+    intero("annidamento", repeat('[', 100) & repeat(']', 100), "file di note non usato: LuceScale.csc.notes.json: JSON annidato troppo in profondità")
+    writeFile(np, "\xEF\xBB\xBF" & valido)
+    let rb = notes(w)
+    rec("AC-663", "BOM UTF-8 davanti a un file valido", rb.code == 0 and rb.output == testa1 & "nota 1  g3 (LuceScale): smentita\n" &
+      "esito: 1 smentita, 0 incomplete, 0 non verificabili, 0 confermate; 0 da rivedere\n", rb.output)
+    writeFile(np, pretty(parseJson(valido)).replace("\n", "\r\n"))
+    rec("AC-663", "CRLF indifferente", notes(w).code == 0, notes(w).output)
+
+  # AC-664: nessun file di note
+  block:
+    let w = caso()
+    expectOut("AC-664", "nessun file", "", notes(w), "nessun file di note: LuceScale.csc.notes.json\n", 0)
+    # sonda: con un file di note a posto cambia
+    scriviNote(w, @[nota()])
+    rec("AC-664", "sonda: con il file l'uscita cambia", notes(w).output.startsWith("bcdd notes:"), "")
+
+  # AC-665: --json sul caso di AC-654
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(riga = 40)])
+    let r1 = notes(w, @["--json"])
+    let r2 = notes(w, @["--json"])
+    let j = parseJson(r1.output)
+    let g = j["note"][0]
+    let p = g["prove"][0]
+    rec("AC-665", "forma", j["forma"].getStr() == "bcdd-notes" and j["versione"].getInt() == 1 and j["lingua"].getStr() == "it" and
+      j["file"].getStr() == "LuceScale.csc" and j["note_file"].getStr() == "LuceScale.csc.notes.json" and j["presente"].getBool() and
+      j["avviso_file"].kind == JNull, r1.output)
+    rec("AC-665", "nota", g["indice"].getInt() == 1 and g["blocco"].getStr() == "LuceScale" and g["id"].getStr() == "g3" and
+      g["esito"].getStr() == "smentita" and g["stato"].getStr() == "prova_non_trovata" and g["da"].getInt() == 14 and g["a"].getInt() == 15, $g)
+    rec("AC-665", "prova", p["file"].getStr() == "luce.tcl" and p["riga"].getInt() == 40 and not p["trovata"].getBool() and
+      p["riga_trovata"].kind == JNull and p["altrove"].getInt() == 17 and p["motivo"].getStr().startsWith("testo non trovato"), $p)
+    rec("AC-665", "conteggi ed esito", j["conteggi"]["prova_non_trovata"].getInt() == 1 and j["conteggi"]["smentita"].getInt() == 0 and
+      j["esito"]["codice"].getInt() == 1 and r1.code == 1, $j["esito"])
+    rec("AC-665", "stessa uscita byte per byte", r1.output == r2.output and r1.output.len > 0 and r1.output.endsWith("}\n"), "")
+
+  # AC-666: --lang en
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(riga = 40)])
+    let r = notes(w, lingua = "en")
+    expectOut("AC-666", "testo en", "", r, "bcdd notes: LuceScale.csc.notes.json: 1 note\n" &
+      "note 1  g3 (LuceScale): evidence not found: luce.tcl:40: text not found between lines 30 and 50; it appears at line 17\n" &
+      "outcome: 0 contradicted, 0 incomplete, 0 not verifiable, 0 confirmed; 1 to review\n", 1)
+    let ji = notesJson(w, "it")
+    let je = notesJson(w, "en")
+    rec("AC-666", "json: chiavi e codici uguali", je["lingua"].getStr() == "en" and je["note"][0]["stato"] == ji["note"][0]["stato"] and
+      je["note"][0]["prove"][0]["altrove"] == ji["note"][0]["prove"][0]["altrove"] and je["esito"]["codice"] == ji["esito"]["codice"] and
+      je["note"][0]["motivo_stato"].getStr() == "text not found between lines 30 and 50; it appears at line 17", $je)
+
+  # AC-667: il comando non scrive; errori d'uso
+  block:
+    let w = caso()
+    scriviNote(w, @[nota(riga = 40), nota(id = "zz")])
+    let prima = snapshot(@[w / "csc", w / "src"])
+    discard notes(w)
+    discard notes(w, @["--json"])
+    discard notes(w, @["--strict"], "en")
+    discard run(@["notes", "--json", "--json", "LuceScale.csc"], w / "csc")
+    rec("AC-667", "nessuna scrittura (contenuto e data)", snapshot(@[w / "csc", w / "src"]) == prima, "")
+    const uso = "uso: bcdd notes [--strict] [--json] FILE\n"
+    expectErr("AC-667", "notes senza file", "", run(@["notes"], w / "csc"), uso, 2)
+    expectErr("AC-667", "--json due volte", "", run(@["notes", "--json", "--json", "LuceScale.csc"], w / "csc"), uso, 2)
+    expectErr("AC-667", "--strict due volte", "", run(@["notes", "--strict", "--strict", "LuceScale.csc"], w / "csc"), uso, 2)
+    expectErr("AC-667", "--dir x", "", run(@["notes", "--dir", "x", "LuceScale.csc"], w / "csc"), uso, 2)
+    expectErr("AC-667", "due file", "", run(@["notes", "LuceScale.csc", "LuceScale.csc"], w / "csc"), uso, 2)
+    expectErr("AC-667", "file mancante", "", run(@["notes", "Manca.csc"], w / "csc"), "bcdd notes: file non trovato: Manca.csc\n", 2)
+    # sonda: la riga d'uso generale elenca il comando
+    let g = run(@["--lang", "en"], w)
+    rec("AC-667", "uso generale", g.code == 2 and "rename --recover FOLDER | notes [--strict] [--json] FILE" in g.errout, g.errout)
+    # sonda: una sola scrittura sarebbe vista (la data di modifica del file di note cambia solo se lo si riscrive)
+    writeFile(w / "csc" / "LuceScale.csc.notes.json", readFile(w / "csc" / "LuceScale.csc.notes.json"))
+    rec("AC-667", "sonda: la riscrittura si vedrebbe", snapshot(@[w / "csc", w / "src"]) != prima, "")
+
+  # AC-668: stesso risultato da due fonti (parser e check --json)
+  block:
+    proc dueFonti(label, w: string) =
+      let csc = w / "csc" / "LuceScale.csc"
+      let raw = readFile(csc)
+      let rep = analyze(raw)
+      let j = parseJson(run(@["check", "--json", "LuceScale.csc"], w / "csc").output)
+      var c1, c2: CacheSorgenti
+      let dParser = dichDaReport(rep)
+      let dJson = dichDaCheckJson(j)
+      let e1 = controllaNote(csc, rep.srcLines, dParser, c1, "it")
+      let e2 = controllaNote(csc, righeDaCheckJson(j), dJson, c2, "it")
+      rec("AC-668", label & ": dich", dParser == dJson and dParser.len > 0, "parser " & $dParser.len & " json " & $dJson.len)
+      rec("AC-668", label & ": righe", rep.srcLines == righeDaCheckJson(j), "")
+      rec("AC-668", label & ": NoteEsito", e1 == e2 and e1.note.len > 0, "")
+    let due = "CSC LuceScale VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"x\"\n\n  EVENT IN x\n  GUARANTEE x: VERBAL \"una\"\n    VERIFY BY JUDGEMENT \"o\"\nEND\n\n" &
+      "CSC LuceScale VERSION 0.2\n  STATUS HYPOTHESIS\n  PURPOSE \"y\"\n\n  GUARANTEE g3: VERBAL \"due\"\n    VERIFY BY JUDGEMENT \"o\"\nEND\n"
+    block:
+      let w = caso()
+      var nh = nota(tcsc = "CSC LuceScale VERSION 0.1")
+      nh.delete("id")
+      scriviNote(w, @[nota(), nota(id = "g2", riga = 40, tcsc = ""), nota(id = "g9"), nota(blocco = "Luce"), nh, nota(id = "pressione", tcsc = ""),
+        nota(id = "accesa", tcsc = ""), nota(id = "a1", tcsc = ""), nota(esito = "falsa")])
+      dueFonti("base e orfane", w)
+    block:
+      let w = caso()
+      scriviNote(w, @[nota(), nota(id = "x", tcsc = ""), nota(id = "g1", tcsc = "")])
+      writeFile(w / "csc" / "LuceScale.csc", luceCsc.replace("non resta al buio", "non resta nel buio"))
+      dueFonti("riga cambiata", w)
+    block:
+      let w = caso()
+      var n2 = nota(id = "x", tcsc = "")
+      n2["versione"] = %"0.2"
+      var n3 = nota(tcsc = "")
+      n3["versione"] = %"0.2"
+      scriviNote(w, @[nota(id = "x", tcsc = ""), n2, n3])
+      writeFile(w / "csc" / "LuceScale.csc", due)
+      dueFonti("due blocchi", w)
 
 # 061:1:1 Pulizia e verdetto compatto
 removeDir(tmpBase)

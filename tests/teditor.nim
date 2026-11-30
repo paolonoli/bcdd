@@ -4354,6 +4354,30 @@ block:
       rec("AC-480", nome & ": Accetta e Scarta lasciano lo scorrimento com'era", t.len == 5 and t[1] == t[0] and t[2] == t[0], $so)
       rec("AC-480", nome & ": anche in fondo alla lista (Accetta)", t.len == 5 and t[3] > t[0] and t[4] == t[3], $so)
 
+  # ==== AC-681: scegliere un elemento nella tela non riporta lo scorrimento in cima; AC-682: il riquadro «da approvare» si riduce e si riapre ====
+  # Finestra bassa (330 px) sulla cartella `prove/f3/luce`: la tela di LuceScale (vista dentro) scorre. `_#tela-scroll:50` scorre a metà, `#p-pulsante` sceglie la parte.
+  block w38:
+    proc sessione38(altezza: int, clic, fine: string): seq[string] =
+      let d = copiaCartella(root / "prove" / "f3" / "luce")
+      var s = nuovaSessione()
+      s.avviaEditor(@["--dir", d, "LuceScale"], root, @[("BCDD_EDITOR_PROVA_DIM", "1200x" & $altezza), ("BCDD_EDITOR_PROVA_CLIC", clic)])
+      discard attendi(s.trace, "sonda Q:" & fine, 40)
+      sleep(500)
+      raccogli(s)
+      result = leggiSe(s.trace).splitLines().filterIt("sonda Q:" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+      s.finisci()
+    proc scrollDi(riga: string): int =
+      let a = riga.find("scrollTop=")
+      if a < 0: return -1
+      parseInt(riga[a + 10 .. ^1].split(' ')[0])
+    let q = sessione38(330, "@t-dentro|_#tela-scroll:50|<#tela-scroll|#p-pulsante|<#tela-scroll|@t-fuori|<#tela-scroll|?FINE", "FINE")
+    # q: [dopo lo scorrimento, prima, dopo la scelta, dopo il cambio di vista, FINE]
+    rec("AC-681", "la tela era scorsa a metà prima di scegliere (scrollTop > 0)", q.len >= 4 and scrollDi(q[0]) > 20 and scrollDi(q[1]) == scrollDi(q[0]), $q)
+    rec("AC-681", "scegliere una parte nella tela lascia lo scorrimento com'era", q.len >= 4 and scrollDi(q[2]) == scrollDi(q[1]), $q)
+    let r = sessione38(700, "?b-approva-riduci|@b-approva-riduci|?b-approva-riduci|?scheda-approva|@b-approva-riduci|?b-approva-riduci|?scheda-approva|?FINE", "FINE")
+    rec("AC-682", "il riquadro «da approvare» ha il bottone «Riduci»; premuto diventa «Riapri» e il riquadro dice «Approvazione ridotta»; premuto di nuovo torna com'era",
+      r.len >= 6 and r[0].endsWith("visibile Riduci") and r[1].endsWith("visibile Riapri") and "Approvazione ridotta" in r[2] and r[3].endsWith("visibile Riduci") and "Approvazione ridotta" notin r[4], $r)
+
   # ==== AC-481..AC-489: l'indicatore di maturità ====
   # Il livello e i conteggi li calcola il modello (`maturita` in edmodello.nim) dai soli dati di `check --json`; la pagina mostra il segno (○ ◔ ◑ ●) dopo il nome.
   # Casi congelati in editor/prove/w25/ (copie congelate, mai casi vivi). `;SELETTORE` e `;;` sono le sonde della pagina di prova.
@@ -6805,8 +6829,339 @@ block w35:
     nonEsercitato("AC-652", "il limite, la finestra di dialogo, il fondo e il tema su Windows (WebView2, TaskDialogIndirect)", "serve Windows: qui la compilazione per Windows, e la prova su Linux che condivide pagina e logica")
 
 
+# ==== parte A (§8.2, AC-669..AC-680): le note di riscontro col codice nella Scheda, sotto Xvfb ====
+# Il controllo è il modulo comune `src/bcddnote.nim` (le sue prove sono AC-653..AC-668 in tbcdd); qui si prova ciò che l'editor ne fa: etichetta, bordo, anteprima, riquadro, contatore,
+# firma delle cartelle, sola lettura, testo e mai HTML. Ogni prova lavora su una copia nuova (`csc/` e `src/`), mai su un caso vivo.
+block w37:
+  const
+    luceCsc37 = """-- Prova d'uso di bcdd refine su un caso vero (D-132): la luce delle scale, scritta volutamente vaga.
+
+CSC LuceScale VERSION 0.1
+  STATUS HYPOTHESIS
+  PURPOSE "Accende la luce delle scale quando qualcuno preme un pulsante, e la spegne da sola"
+
+  EVENT IN  pressione
+  STATE     accesa : Boolean INITIAL false
+
+  GUARANTEE g1: VERBAL "Una pressione accende la luce"
+                VERIFY BY JUDGEMENT "l'operatore, premendo il pulsante"
+  GUARANTEE g2: VERBAL "La luce si spegne da sola dopo un po'"
+                VERIFY BY JUDGEMENT "l'operatore, con un orologio"
+  GUARANTEE g3: VERBAL "Chi è ancora sulle scale non resta al buio"
+                VERIFY BY JUDGEMENT "l'operatore"
+  ASSUME    a1: VERBAL "Il pulsante funziona"
+                VERIFY BY JUDGEMENT "l'elettricista"
+END
+"""
+    g3Testo37 = "GUARANTEE g3: VERBAL \"Chi è ancora sulle scale non resta al buio\"\nVERIFY BY JUDGEMENT \"l'operatore\""
+    codice17 = "if {$accesa} { return }"
+    apri37 = "#alb:@csc|#alb:@csc/LuceScale|"
+  proc luceTcl37(riga17 = codice17): string =
+    var ls: seq[string]
+    for i in 1 .. 60: ls.add (if i == 17: "    " & riga17 else: "# riga " & $i)
+    ls.join("\n") & "\n"
+  proc nota37(id = "g3", esito = "smentita", riga = 17, testo = codice17, motivo = "una pressione a luce accesa non fa ripartire il tempo", tcsc = g3Testo37, fonte = "revisore-csc"): JsonNode =
+    result = %*{"blocco": "LuceScale", "id": id, "esito": esito, "prove": [{"file": "luce.tcl", "riga": riga, "testo": testo}], "motivo": motivo,
+      "proposta": "far ripartire il tempo a ogni pressione", "fonte": fonte, "data": "2026-11-30"}
+    if tcsc.len > 0: result["testo_csc"] = %tcsc
+  proc caso37(conNote = true, note: seq[JsonNode] = @[], csc = luceCsc37): string =
+    ## la cartella di una prova: `csc/LuceScale.csc`, `src/luce.tcl` e, se si vuole, `csc/LuceScale.csc.notes.json`
+    let w = newWd0()
+    createDir(w / "csc")
+    createDir(w / "src")
+    writeFile(w / "csc" / "LuceScale.csc", csc)
+    writeFile(w / "src" / "luce.tcl", luceTcl37())
+    if conNote:
+      let nn = if note.len == 0: @[nota37()] else: note
+      writeFile(w / "csc" / "LuceScale.csc.notes.json", $(%*{"forma": "bcdd-note", "versione": 1, "sorgenti": "../src", "note": nn}))
+    w
+  proc sess37(w, clic: string, lingua = "it", extra: seq[(string, string)] = @[], tema = "", attesa = "sonda Q:FINE"): Sess =
+    result = nuovaSessione()
+    if tema.len > 0:
+      createDir(result.dir / "xdg_config" / "bcdd-editor")
+      writeFile(result.dir / "xdg_config" / "bcdd-editor" / "tema", tema & "\n")
+    result.avviaEditor(@["--lang", lingua, "--dir", w / "csc"], root, @[("BCDD_EDITOR_PROVA_CLIC", clic)] & extra)
+    discard attendi(result.trace, attesa, 40)
+    sleep(400)
+    raccogli(result)
+  proc campo37(q, nome: string): string =
+    ## il valore di `nome=...` in una sonda (fino al primo spazio)
+    let i = q.find(nome & "=")
+    if i < 0: return ""
+    let t = q[i + nome.len + 1 .. ^1]
+    let j = t.find(' ')
+    if j < 0: t else: t[0 ..< j]
+  proc rettangolo37(q, nome: string): seq[int] = campo37(q, nome).split(',').mapIt(parseInt(it))
+  proc pixel37(xwdFile: string, x, y: int): string =
+    let (o, _) = execCmdEx("convert " & quoteShell(xwdFile) & " -crop 1x1+" & $x & "+" & $y & " +repage -format '%[hex:u.p{0,0}]' info:")
+    "#" & o.strip.toUpperAscii[0 ..< 6]
+  proc rgb37(h: string): (int, int, int) = (parseHexInt(h[1 .. 2]), parseHexInt(h[3 .. 4]), parseHexInt(h[5 .. 6]))
+  proc dist37(a, b: string): float =
+    let (x, y) = (rgb37(a), rgb37(b))
+    sqrt(float((x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) + (x[2] - y[2]) * (x[2] - y[2])))
+
+  if not xvfbOk:
+    for ac in ["AC-669", "AC-670", "AC-671", "AC-672", "AC-673", "AC-674", "AC-675", "AC-676", "AC-677", "AC-678", "AC-679"]: senzaXvfb(ac, "sessione con Xvfb")
+  else:
+    # ---- AC-669: il caso di base: etichetta, bordo destro, lo sfondo resta quello di «da approvare», il contatore (singolare), «Cartelle»
+    block:
+      let w = caso37()
+      let w0 = caso37(false)
+      var s = sess37(w, apri37 & "*.nota-et|?scheda-note|Nr:14|Nr:8|Ns:0|@b-cartelle|?cartelle-elenco|?FINE")
+      var s0 = sess37(w0, apri37 & "*.nota-et|?scheda-note|Nr:14|Nr:8|?FINE")
+      let q = sondeDi(s)
+      let q0 = sondeDi(s0)
+      rec("AC-669", "la sessione risponde a tutte le sonde (con e senza file di note)", q.len >= 7 and q0.len >= 4, $q.len & "/" & $q0.len & " " & cut(leggiSe(s.dir / "errori")) & cut(leggiSe(s.trace), 400))
+      if q.len >= 7 and q0.len >= 4:
+        rec("AC-669", "sulla riga di `g3` una sola etichetta «smentita dal codice»", "*.nota-et 1 | smentita dal codice" in q[0], q[0])
+        rec("AC-669", "il contatore è «note: 1 smentita» (singolare)", "visibile note: 1 smentita" in q[1] and not ("smentite" in q[1]), q[1])
+        rec("AC-669", "la riga di `g3` ha il bordo destro pieno di 3 px; la riga 8 (senza nota) no", campo37(q[2], "bordo_destro") == "3px" and campo37(q[3], "bordo_destro") == "0px", q[2] & " / " & q[3])
+        rec("AC-669", "lo sfondo della riga è quello di «da approvare» ed è lo stesso di prima di aggiungere il file di note; il bordo sinistro non cambia",
+          "classe=ipo" in q[2] and q[2].split("sfondo=")[1].split(" bordo_destro")[0] == q0[2].split("sfondo=")[1].split(" bordo_destro")[0] and campo37(q[2], "bordo_sinistro") == campo37(q0[2], "bordo_sinistro"), q[2] & " / " & q0[2])
+        rec("AC-669", "nel riquadro «Cartelle» accanto al file: «1 nota (1 smentita)»", "LuceScale.csc · 1 nota (1 smentita)" in q[5], q[5])
+        rec("AC-669", "senza file di note: né etichetta né contatore", "*.nota-et 0" in q0[0] and "nascosto" in q0[1], q0[0] & " / " & q0[1])
+      s0.finisci()
+      s.finisci()
+    # ---- AC-669 (ED10): i colori. Il viola non è rosso, giallo, verde né `--offer`; il contrasto sui quattro sfondi; misurati sulla cattura xwd, tema notte e tema giorno
+    block:
+      let css = readFile(root / "editor" / "pagina" / "pagina.css")
+      proc variabili(tema: string): Table[string, string] =
+        for l in css.splitLines():
+          if l.startsWith("." & tema & "{"):
+            for parte in l[l.find('{') + 1 ..< l.rfind('}')].split(';'):
+              let kv = parte.split(':', 1)
+              if kv.len == 2: result[kv[0].strip] = kv[1].strip
+      proc lum(h: string): float =
+        proc f(c: float): float = (if c <= 0.03928: c / 12.92 else: pow((c + 0.055) / 1.055, 2.4))
+        let (r, g, b) = rgb37(h)
+        0.2126 * f(r.float / 255) + 0.7152 * f(g.float / 255) + 0.0722 * f(b.float / 255)
+      proc contrasto(a, b: string): float =
+        let (x, y) = (lum(a), lum(b))
+        (max(x, y) + 0.05) / (min(x, y) + 0.05)
+      for tema in ["tema-notte", "tema-giorno"]:
+        let v = variabili(tema)
+        var peggio = 99.0
+        for sfondo in ["--code", "--ipo", "--ok", "--badbg"]:
+          peggio = min(peggio, min(contrasto(v["--nota-forte"], v[sfondo]), contrasto(v["--nota-debole"], v[sfondo])))
+        var lontano = 999.0
+        for rif in ["--bad", "--ipob", "--okb", "--offer", "--okt", "--badt"]: lontano = min(lontano, dist37(v["--nota-forte"], v[rif]))
+        rec("AC-669", tema & ": il colore forte e il debole hanno almeno 4,5:1 sui quattro sfondi, il testo sull'etichetta piena almeno 4,5:1",
+          peggio >= 4.5 and contrasto(v["--nota-su"], v["--nota-forte"]) >= 4.5, formatFloat(peggio, ffDecimal, 2) & " " & formatFloat(contrasto(v["--nota-su"], v["--nota-forte"]), ffDecimal, 2))
+        rec("AC-669", tema & ": il colore forte dista almeno 100 (RGB) da rosso, giallo, verde e `--offer`", lontano >= 100, formatFloat(lontano, ffDecimal, 1))
+      for (tema, nomeTema) in [("notte", "tema-notte"), ("giorno", "tema-giorno")]:
+        let v = variabili(nomeTema)
+        let w = caso37()
+        var s = sess37(w, apri37 & "Ns:0|?FINE", tema = tema)
+        let q = sondeDi(s)
+        let xw = s.dir / "cattura.xwd"
+        discard execCmdEx("xwd -root -silent -display " & display & " -out " & quoteShell(xw))
+        s.finisci()
+        if q.len < 1 or "lab=" notin q[0]:
+          rec("AC-669", "misura xwd, " & tema & ": la sonda risponde", false, $q)
+          continue
+        let lab = rettangolo37(q[0], "lab")
+        let riga = rettangolo37(q[0], "rigarc")
+        let pe = pixel37(xw, lab[0] + 2, (lab[1] + lab[3]) div 2)         # l'etichetta piena: il suo colore
+        let pb = pixel37(xw, riga[2] - 2, (riga[1] + riga[3]) div 2)        # il bordo destro della riga (3 px)
+        var minimo = 999.0
+        var chi = ""
+        for (nome, c) in [("--bad", v["--bad"]), ("--ipob", v["--ipob"]), ("--okb", v["--okb"]), ("--offer", v["--offer"])]:
+          for (cosa, px) in [("etichetta", pe), ("bordo", pb)]:
+            let d = dist37(px, c)
+            if d < minimo:
+              minimo = d
+              chi = cosa & " vs " & nome
+        rec("AC-669", "misura xwd, " & tema & ": etichetta " & pe & " e bordo destro " & pb & " sono il colore forte (" & v["--nota-forte"] & "), mai rosso, giallo, verde né `--offer` (distanza minima " & formatFloat(minimo, ffDecimal, 0) & ", " & chi & ")",
+          pe == v["--nota-forte"].toUpperAscii and pb == v["--nota-forte"].toUpperAscii and minimo >= 100, pe & " " & pb & " " & q[0])
+    # ---- AC-670: l'anteprima sull'etichetta; «Apri il file» manda `apri_nota` col percorso assoluto di `src/luce.tcl`, la versione di prova non lancia niente
+    block:
+      let w = caso37()
+      var s = sess37(w, apri37 & "Nh:0|Nc:0|>nota-apri-1-1|?FINE")
+      let q = sondeDi(s)
+      rec("AC-670", "la sessione risponde a tutte le sonde", q.len >= 3, $q.len & " " & cut(leggiSe(s.trace), 400))
+      if q.len >= 3:
+        rec("AC-670", "al passaggio del mouse: stato, fonte e data, motivo, proposta, `luce.tcl:17`, «testo trovato alla riga 17», righe 15-19 con la 17 evidenziata, dentro la finestra, senza il bottone",
+          "visibile" in q[0] and "dentro=true" in q[0] and "fissa=false" in q[0] and "smentita dal codice" in q[0] and "revisore-csc · 2026-11-30" in q[0] and "una pressione a luce accesa non fa ripartire il tempo" in q[0] and
+          "Proposta: far ripartire il tempo a ogni pressione" in q[0] and "luce.tcl:17" in q[0] and "testo trovato alla riga 17" in q[0] and "15  # riga 15" in q[0] and "19  # riga 19" in q[0] and
+          "16  # riga 16" in q[0] and "18  # riga 18" in q[0] and "14  # riga 14" notin q[0] and "20  # riga 20" notin q[0] and "evid=17      if {$accesa} { return }" in q[0] and "pulsanti= |" in q[0], cut(q[0], 700))
+        rec("AC-670", "al clic la finestrella resta fissa e ha il bottone «Apri il file»", "fissa=true" in q[1] and "pulsanti=nota-apri-1-1" in q[1] and "Apri il file" in q[1] and "Controllo fatto all'ultimo caricamento: dopo aver cambiato il codice, premi Ricarica" in q[1], cut(q[1], 600))
+      rec("AC-670", "il clic su «Apri il file» scrive nella traccia il percorso assoluto di `src/luce.tcl` e non lancia niente",
+        leggiSe(s.trace).contains("apri_nota " & (w / "src" / "luce.tcl")) and azioniLanci(s).count("save") == 0, cut(leggiSe(s.trace), 500))
+      s.finisci()
+    # ---- AC-670 (testi): cinque note sulla stessa riga: la finestrella ne mostra quattro e «… e un'altra nota» (singolare), non «e altre 1 note»
+    block:
+      let w = caso37(note = @[nota37(), nota37(), nota37(), nota37(), nota37()])
+      var s = sess37(w, apri37 & "Nh:0|?FINE")
+      let q = sondeDi(s)
+      rec("AC-670", "con cinque note sulla riga: «… e un'altra nota: vedi l'elenco», mai «altre 1 note»",
+        q.len >= 1 and "… e un'altra nota: vedi l'elenco" in q[0] and "altre 1" notin q[0], cut($q, 600))
+      s.finisci()
+    # ---- AC-671: il caso di AC-654 (`riga` 40): «prova non trovata», tratteggiata, nessun bordo destro, «(la nota dice: smentita dal codice)». Sonda: mai «smentita» su questa riga
+    block:
+      let w = caso37(note = @[nota37(riga = 40)])
+      var s = sess37(w, apri37 & "*.nota-et|Ns:0|Nr:14|Nh:0|?scheda-note|?FINE")
+      let q = sondeDi(s)
+      rec("AC-671", "la sessione risponde a tutte le sonde", q.len >= 5, $q.len & " " & cut(leggiSe(s.trace), 400))
+      if q.len >= 5:
+        rec("AC-671", "l'etichetta è «prova non trovata», tratteggiata, e non è mai «smentita dal codice»", "*.nota-et 1 | prova non trovata" in q[0] and "smentita dal codice" notin q[0] and "bordo=1px/dashed/" in q[1], q[0] & " / " & q[1])
+        rec("AC-671", "nessun bordo destro sulla riga; il contatore dice «1 da rivedere» e non «smentita»", campo37(q[2], "bordo_destro") == "0px" and "note: 1 da rivedere" in q[4] and "smentit" notin q[4], q[2] & " / " & q[4])
+        rec("AC-671", "l'anteprima ha «(la nota dice: smentita dal codice)», il motivo e dove compare il testo (riga 17)",
+          "prova non trovata (la nota dice: smentita dal codice)" in q[3] and "una pressione a luce accesa non fa ripartire il tempo" in q[3] and "testo non trovato fra le righe 30 e 50; compare alla riga 17" in q[3], cut(q[3], 600))
+      s.finisci()
+    # ---- AC-672: il caso di AC-658: la riga è cambiata dopo la nota
+    block:
+      let w = caso37(csc = luceCsc37.replace("Chi è ancora sulle scale non resta al buio", "Chi è sulle scale non resta mai al buio"))
+      var s = sess37(w, apri37 & "*.nota-et|Nr:14|?scheda-note|?FINE")
+      let q = sondeDi(s)
+      rec("AC-672", "con `g3` cambiata dopo la nota: etichetta «nota superata: la riga è cambiata», nessun bordo destro",
+        q.len >= 3 and "*.nota-et 1 | nota superata: la riga è cambiata" in q[0] and campo37(q[1], "bordo_destro") == "0px" and "1 da rivedere" in q[2], $q)
+      s.finisci()
+    # ---- AC-673: una nota orfana e una non valida: nessuna etichetta; «Note da rivedere nel file (2)» col motivo di ciascuna nella Scheda del primo blocco
+    block:
+      var nv = nota37()
+      nv["esito"] = %"falsa"
+      let w = caso37(note = @[nota37(id = "g9"), nv])
+      var s = sess37(w, apri37 & "*.nota-et|?rq-note|?scheda-note|?FINE")
+      let q = sondeDi(s)
+      rec("AC-673", "nessuna etichetta; il riquadro ha «Note da rivedere nel file (2)» con il motivo dell'orfana (nota 1) e quello della non valida (nota 2); nessun «Note di riscontro»",
+        q.len >= 3 and "*.nota-et 0" in q[0] and "Note da rivedere nel file (2)" in q[1] and "nota 1: g9 non trovato in LuceScale" in q[1] and "nota 2: " in q[1] and "Note di riscontro" notin q[1], $q)
+      rec("AC-673", "il contatore conta le due da rivedere", q.len >= 3 and "note: 2 da rivedere" in q[2], $q)
+      s.finisci()
+    # ---- AC-674: il file di note con JSON non valido: nessuna etichetta, un solo avviso nel riquadro del primo blocco, l'editor si apre come senza note
+    block:
+      let w = caso37()
+      writeFile(w / "csc" / "LuceScale.csc.notes.json", "{\"forma\": \"bcdd-note\", \"versione\": 1, \"note\": [")
+      var s = sess37(w, apri37 & "*.nota-et|?rq-note|?scheda-nome|?FINE")
+      let q = sondeDi(s)
+      rec("AC-674", "nessuna etichetta; un solo avviso «file di note non usato» in «Note da rivedere nel file (1)»; la Scheda si apre",
+        q.len >= 3 and "*.nota-et 0" in q[0] and "Note da rivedere nel file (1)" in q[1] and "file di note non usato" in q[1] and "visibile LuceScale" in q[2], $q)
+      s.finisci()
+    # ---- AC-675 (ED2): un processo esterno scrive il file di note a finestra aperta; al ritorno del fuoco le etichette compaiono senza Ricarica. Sonda: senza i file di note nella firma no
+    for conFirma in [true, false]:
+      let w = caso37(false)
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", w / "csc"], root, @[("BCDD_EDITOR_PROVA_CLIC", apri37 & "*.nota-et|~|*.nota-et|?FINE")] & (if conFirma: @[] else: @[("BCDD_EDITOR_PROVA_SENZA_FIRMA_NOTE", "1")]))
+      let pronto = attendi(s.trace, "attesa_fuoco", 40)
+      if pronto:
+        let wn = trovaFinestra(display, "BCDD editor")
+        writeFile(w / "csc" / "LuceScale.csc.notes.json", $(%*{"forma": "bcdd-note", "versione": 1, "sorgenti": "../src", "note": [nota37()]}))
+        focusAltrove(display, wn)
+        discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(400)
+      raccogli(s)
+      let q = sondeDi(s)
+      if conFirma:
+        rec("AC-675", "prima del file nessuna etichetta; dopo il ritorno del fuoco la finestra ridisegna e l'etichetta «smentita dal codice» compare senza Ricarica",
+          pronto and q.len >= 2 and "*.nota-et 0" in q[0] and "*.nota-et 1 | smentita dal codice" in q[1] and nDisegni(s) >= 2, $q & " " & $nDisegni(s))
+      else:
+        rec("AC-675", "Sonda: con la firma di prima (senza i file di note) il file scritto fuori non si vede al ritorno del fuoco: nessuna etichetta e nessun ridisegno",
+          pronto and q.len >= 2 and "*.nota-et 0" in q[1] and nDisegni(s) == 1, $q & " " & $nDisegni(s))
+      s.finisci()
+    # ---- AC-676 (ED3): il sorgente cambia a finestra aperta: dopo il ritorno ancora «smentita» (il sorgente non è nella firma); dopo Ricarica «prova non trovata»
+    block:
+      let w = caso37()
+      var s = nuovaSessione()
+      s.avviaEditor(@["--lang", "it", "--dir", w / "csc"], root, @[("BCDD_EDITOR_PROVA_CLIC", apri37 & "*.nota-et|~|*.nota-et|@b-ricarica|*.nota-et|?FINE")])
+      let pronto = attendi(s.trace, "attesa_fuoco", 40)
+      if pronto:
+        let wn = trovaFinestra(display, "BCDD editor")
+        writeFile(w / "src" / "luce.tcl", luceTcl37("return"))             # la riga 17 non c'è più
+        focusAltrove(display, wn)
+        discard attendi(s.trace, "sonda Q:FINE", 40)
+      sleep(400)
+      raccogli(s)
+      let q = sondeDi(s)
+      rec("AC-676", "dopo il ritorno del fuoco l'etichetta è ancora «smentita dal codice» (il sorgente non è nella firma); dopo Ricarica è «prova non trovata»",
+        pronto and q.len >= 4 and "*.nota-et 1 | smentita dal codice" in q[0] and "*.nota-et 1 | smentita dal codice" in q[1] and "*.nota-et 1 | prova non trovata" in q[2], $q)
+      s.finisci()
+    # ---- AC-677 (ED21, ED6): con la nota smentita su `g3`, Approva e una modifica riescono come senza note; maturità e pallino uguali; i file di note non si toccano
+    block:
+      var risultati: array[2, seq[string]]
+      var csc2: array[2, string]
+      for k in 0 .. 1:
+        let w = caso37(k == 0)
+        writeFile(w / "csc" / "WORK_REGISTER.md", "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n| D-9 | decisione | decisione 9 | Chiuso | f | p | 2026 | 2026 |\n")
+        let prima = if k == 0: readFile(w / "csc" / "LuceScale.csc.notes.json") else: ""
+        let tprima = if k == 0: getLastModificationTime(w / "csc" / "LuceScale.csc.notes.json") else: Time()
+        var s = sess37(w, apri37 & "`{\"azione\":\"scheda_aggiungi\",\"tipo\":\"csc\",\"nome\":\"LuceScale\",\"genere\":\"promessa\",\"riga\":\"\",\"vecchio\":\"\",\"frase\":\"Il pulsante risponde subito\",\"come\":\"INSPECTION\",\"chi\":\"l'operatore\",\"nomeD\":\"\",\"verso\":\"\",\"tipoD\":\"\",\"valore\":\"\",\"unita\":\"\"}|?esito|" &
+          "@b-approva-intero|=a-num:D-9|@a-ok|?esito|?scheda-mat|^|?FINE")
+        risultati[k] = sondeDi(s)
+        csc2[k] = readFile(w / "csc" / "LuceScale.csc")
+        if k == 0:
+          rec("AC-677", "il file di note non è toccato: stesso contenuto e stessa data di modifica dopo Approva e la modifica (sola lettura, ED6)",
+            readFile(w / "csc" / "LuceScale.csc.notes.json") == prima and getLastModificationTime(w / "csc" / "LuceScale.csc.notes.json") == tprima, "")
+        rec("AC-677", "la modifica (`save`) e Approva (`ratify`) sono stati lanciati da `bcdd`" & (if k == 0: " (con le note)" else: " (senza le note)"), "ratify" in azioniLanci(s) and "save" in azioniLanci(s), $azioniLanci(s))
+        s.finisci()
+      let (qn, qs) = (risultati[0], risultati[1])
+      rec("AC-677", "la sessione risponde a tutte le sonde", qn.len >= 5 and qs.len >= 5, $qn.len & "/" & $qs.len & " " & cut($qn, 500))
+      if qn.len >= 5 and qs.len >= 5:
+        rec("AC-677", "la modifica (promessa nuova) e Approva riescono in tutte e due le sessioni, con la nota smentita e senza", "Scritti i file: LuceScale.csc" in qn[0] and "Scritti i file: LuceScale.csc" in qn[1] and "Scritti i file: LuceScale.csc" in qs[0] and "Scritti i file: LuceScale.csc" in qs[1], $qn & " / " & $qs)
+        rec("AC-677", "con la nota smentita: frasi di esito, maturità e albero (pallino) uguali a quelli dello stesso caso senza file di note, dopo la modifica e dopo Approva",
+          qn[0] == qs[0] and qn[1] == qs[1] and qn[2] == qs[2] and qn[3] == qs[3], $qn & " <> " & $qs)
+        rec("AC-677", "i due `.csc` scritti sono uguali, con la promessa nuova", csc2[0] == csc2[1] and "Il pulsante risponde subito" in csc2[0], "")
+    # ---- AC-678 (ED15): motivo con `<img onerror>`, sorgente con `<script>`: testo, nessun elemento nuovo nella pagina
+    block:
+      let w = caso37(note = @[nota37(motivo = "una <img src=x onerror=alert(1)> pressione <b>qui</b>", testo = "if {$accesa} { <script>alert(1)</script> }")])
+      writeFile(w / "src" / "luce.tcl", luceTcl37("if {$accesa} { <script>alert(1)</script> }"))
+      var s = sess37(w, apri37 & "+img,script|Nc:0|+img,script|?rq-note|?FINE")
+      let q = sondeDi(s)
+      rec("AC-678", "il motivo e la riga del sorgente si vedono come testo; nessun `img`, `script`, `iframe`, `a` o `b` nella finestrella; il numero di `img` e `script` della pagina non cambia",
+        q.len >= 4 and "<img src=x onerror=alert(1)>" in q[1] and "<script>alert(1)</script>" in q[1] and "[elementi=0]" in q[1] and q[0].split(" sovrapposte")[0] == q[2].split(" sovrapposte")[0] and "<img src=x onerror=alert(1)>" in q[3], cut($q, 700))
+      s.finisci()
+    # ---- AC-679: due note su `g3` (`confermata` e `smentita`): «smentita dal codice +1», il riquadro elenca prima la smentita; in inglese i testi della colonna English
+    block:
+      let w = caso37(note = @[nota37(esito = "confermata", motivo = "il codice conferma", fonte = "agente-b"), nota37()])
+      for (lingua, atteso) in [("it", @["smentita dal codice +1", "Note di riscontro (2)", "note: 1 smentita"]), ("en", @["contradicted by the code +1", "Code review notes (2)", "notes: 1 contradicted"])]:
+        var s = sess37(w, apri37 & "*.nota-et|?rq-note|?scheda-note|?FINE", lingua)
+        let q = sondeDi(s)
+        let ok = q.len >= 3
+        rec("AC-679", "lingua " & lingua & ": etichetta «" & atteso[0] & "», riquadro «" & atteso[1] & "», contatore «" & atteso[2] & "»",
+          ok and atteso[0] in q[0] and atteso[1] in q[1] and atteso[2] in q[2], $q)
+        if ok and lingua == "it":
+          let i1 = q[1].find("smentita dal codice")
+          let i2 = q[1].find("confermata dal codice")
+          rec("AC-679", "il riquadro elenca prima la smentita, poi la confermata", i1 >= 0 and i2 > i1, q[1])
+        s.finisci()
+    # ---- AC-669 (ED11): nell'albero nessun segno delle note (solo la Scheda, più «Cartelle»)
+    block:
+      let w = caso37()
+      var s = sess37(w, apri37 & "^|?FINE")
+      let q = sondeDi(s)
+      rec("AC-669", "nell'albero non c'è nessun segno delle note", q.len >= 1 and "smentit" notin q[0] and "nota" notin q[0].toLowerAscii, $q)
+      s.finisci()
+
+  # ---- AC-677/AC-678/AC-679: il testo delle note entra nella pagina solo come testo, l'editor non scrive, i testi sono nei due cataloghi con le stesse chiavi
+  block:
+    let js = readFile(root / "editor" / "pagina" / "pagina.js")
+    let i1 = js.find("var schedaNote = null;")   # non il marcatore: l'export pubblico lo toglie dai commenti
+    let i2 = js.find("function creaRiga(")
+    let parte = if i1 > 0 and i2 > i1: js[i1 ..< i2] else: ""
+    rec("AC-678", "il codice delle note non usa `innerHTML`, `insertAdjacentHTML`, `document.write`, timer, rete né il menu del tasto destro",
+      parte.len > 3000 and "innerHTML" notin parte and "insertAdjacentHTML" notin parte and "document.write" notin parte and "setTimeout" notin parte and "setInterval" notin parte and "fetch" notin parte and "contextmenu" notin parte, $parte.len)
+    let ed = readFile(root / "editor" / "edfinestra.nim")
+    let a = ed.find("proc noteJson()")
+    let b = ed.find("proc modelloTesto()")
+    rec("AC-677", "l'editor non scrive i file di note né i sorgenti: `noteJson` non chiama nessuna scrittura (ED6)",
+      a > 0 and b > a and "writeFile" notin ed[a ..< b] and "open(" notin ed[a ..< b] and "moveFile" notin ed[a ..< b] and "removeFile" notin ed[a ..< b], "")
+    var chiaviIt, chiaviEn: seq[string]
+    var lingTesti = ""
+    for l in readFile(root / "editor" / "pagina" / "testi.js").splitLines:
+      if l.startsWith("  \"it\": {"): lingTesti = "it"
+      elif l.startsWith("  \"en\": {"): lingTesti = "en"
+      let t = l.strip
+      if t.startsWith("\"nota_"):
+        let k = t[1 ..< t.find('"', 1)]
+        if lingTesti == "it": chiaviIt.add k else: chiaviEn.add k
+    rec("AC-679", "le chiavi `nota_*` di `testi.js` sono le stesse in italiano e in inglese (almeno trenta)", chiaviIt.len >= 30 and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
+    rec("AC-677", "il controllo è il modulo comune `src/bcddnote.nim`, importato dall'editor, non riscritto", fileExists(root / "src" / "bcddnote.nim") and "import ../src/bcddnote" in ed and "controllaNote(" in ed, "")
+
+
 spegni(xvfb)
 removeDir(tmpBase)
+var acFail680 = 0
+for ac in acOrder:
+  if ac != "AC-680" and acPass[ac] != acTotal[ac]: inc acFail680
+rec("AC-680", "regressione: tutte le altre prove di questa suite dell'editor passano (le prove di `tests/tbcdd.nim` si giudicano nella loro riga «controlli:»)", acFail680 == 0, $acFail680 & " criteri non riusciti")
 var acFail0 = 0
 for ac in acOrder:
   if acPass[ac] != acTotal[ac]: inc acFail0

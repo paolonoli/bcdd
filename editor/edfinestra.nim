@@ -8,6 +8,7 @@ import std/[json, os, strutils, times, algorithm, sequtils, tables, sets, base64
 from std/unicode import Rune, runeAt, toLower, size, runeLen, runes, `$`
 import checksums/sha2
 import ../src/bcddversione
+import ../src/bcddnote
 import edfin, edbcdd, edmodello, edazioni, edtesti, edtraccia, edlinea, edrif, edreg
 
 const
@@ -322,6 +323,32 @@ function bcddProvaClic(tok) {
     invia(JSON.parse(tok.substring(1)));
     return window.__nim ? '1' : '0';
   }
+  if (tok.charAt(0) === 'N') {
+    // le etichette delle note di riscontro. `Nh:K` passaggio del mouse sull'etichetta K (da 0), `Nc:K` clic (finestrella fissa, con i pulsanti),
+    // `Ns:K` lo stile misurato: etichetta (testo, colore, sfondo, bordo) e riga (classe, bordo destro, sfondo)
+    var nv = tok.substring(1).split(':');
+    if (nv[0] === 'r') {
+      // `Nr:N` la riga N della Scheda com'è (classe, sfondo, bordo destro): la nota non deve cambiare lo sfondo (ED9)
+      var nrr = document.querySelector('#scheda-righe [data-id="r-' + nv[1] + '"]');
+      if (!nrr) return 'Q:' + tok + ' assente';
+      var nrcs = getComputedStyle(nrr);
+      return 'Q:' + tok + ' sfondo=' + nrcs.backgroundColor + ' bordo_destro=' + nrcs.borderRightWidth + ' bordo_sinistro=' + nrcs.borderLeftWidth + ' classe=' + nrr.className.replace(' nota-bordo', '');
+    }
+    var ne = document.querySelectorAll('#scheda-righe .nota-et')[parseInt(nv[1], 10)];
+    if (!ne) return 'Q:' + tok + ' assente';
+    if (ne.scrollIntoView) ne.scrollIntoView({block: 'center'});          // come la persona: l'etichetta si vede, poi ci si passa sopra
+    var nb = ne.getBoundingClientRect();
+    if (nv[0] === 's') {
+      var ncs = getComputedStyle(ne), nrg = ne.parentNode, nrs = getComputedStyle(nrg);
+      return 'Q:' + tok + ' testo=' + ne.textContent + ' col=' + ncs.color + ' bg=' + ncs.backgroundColor + ' bordo=' + ncs.borderTopWidth + '/' + ncs.borderTopStyle + '/' + ncs.borderTopColor +
+        ' lab=' + Math.round(nb.left) + ',' + Math.round(nb.top) + ',' + Math.round(nb.right) + ',' + Math.round(nb.bottom) + ' rigarc=' + Math.round(nrg.getBoundingClientRect().left) + ',' + Math.round(nrg.getBoundingClientRect().top) + ',' + Math.round(nrg.getBoundingClientRect().right) + ',' + Math.round(nrg.getBoundingClientRect().bottom) + ' riga=' + nrg.className + ' rbd=' + nrs.borderRightWidth + '/' + nrs.borderRightStyle + '/' + nrs.borderRightColor + ' rbg=' + nrs.backgroundColor;
+    }
+    if (nv[0] === 'h') ne.dispatchEvent(new MouseEvent('mouseover', {bubbles: true, clientX: Math.round(nb.left + 2), clientY: Math.round(nb.top + 2)}));
+    else ne.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: Math.round(nb.left + 2), clientY: Math.round(nb.top + 2)}));
+    var nt = document.getElementById('rif-tip'), nr = nt.getBoundingClientRect();
+    return 'Q:' + tok + ' ' + (nt.hidden ? 'nascosta' : 'visibile') + ' fissa=' + nt.classList.contains('fissa') + ' dentro=' + (nr.left >= 0 && nr.top >= 0 && nr.right <= window.innerWidth && nr.bottom <= window.innerHeight) + ' rect=' + Math.round(nr.left) + ',' + Math.round(nr.top) + ',' + Math.round(nr.right) + ',' + Math.round(nr.bottom) + ' finestra=' + window.innerWidth + 'x' + window.innerHeight +
+      ' pulsanti=' + Array.prototype.map.call(nt.querySelectorAll('button'), function (x) { return x.id; }).join(',') + ' | ' + nt.textContent.replace(/\n/g, '\u00b6') + ' [elementi=' + nt.querySelectorAll('script,iframe,img,a,b').length + '] evid=' + Array.prototype.map.call(nt.querySelectorAll('.nota-ctx .evid'), function (x) { return x.textContent; }).join('/');
+  }
   if (tok.charAt(0) === '#') {
     var els = document.querySelectorAll('[data-id="' + tok.substring(1) + '"]');
     if (!els.length) return '0';
@@ -528,6 +555,12 @@ proc firmaCartella(): string =
     let f = cartelle[i] / p
     try: righe.add $i & "/" & p & "|" & $getLastModificationTime(f).toUnixFloat() & "|" & $getFileSize(f)
     except OSError: righe.add $i & "/" & p & "|?"
+  var senzaNote = false
+  when defined(bcddEditorProva): senzaNote = getEnv("BCDD_EDITOR_PROVA_SENZA_FIRMA_NOTE").len > 0     # solo la versione di prova: la firma di prima di W-37, per la «Sonda» di AC-675
+  for (i, p) in (if senzaNote: @[] else: elencoCsc()):          # anche il file di note accanto al `.csc` (nome, data, dimensione; assente se manca); i sorgenti citati no (ED3)
+    let fn = cartelle[i] / nomeFileNote(p)
+    try: righe.add $i & "/" & p & ".note|" & $getLastModificationTime(fn).toUnixFloat() & "|" & $getFileSize(fn)
+    except OSError: righe.add $i & "/" & p & ".note|-"
   for i in 0 ..< cartelle.len: righe.add $i & "/giornale|" & $giornaleInCartella(i)       # un giornale comparso o sparito da fuori è un cambiamento
   righe.sort()
   righe.join("\n")
@@ -614,10 +647,54 @@ proc fileInTutti(): seq[FileIn] =
   ## I file `.csc` letti, ognuno con la cartella assoluta da cui si legge (per i riferimenti e per il registro).
   for (f, j) in caricati: result.add (f, absolutePath(cartelle[dove.getOrDefault(f, cartellaSel)]), j)
 
+var
+  cacheNote: CacheSorgenti                       # ogni sorgente citato si legge una volta; si dimentica a ogni Ricarica (e dove si dimenticano i `.md`)
+  apribiliNote = initTable[string, string]()     # (file NUL nota NUL prova) -> percorso del sorgente che il controllo ha risolto: l'unico che «Apri il file» apre
+  noteFile: Table[string, NoteEsito]             # per file: l'ultimo controllo, per l'elenco delle cartelle (ED20)
+
+proc taglia300(s: string): string =
+  ## ogni riga del sorgente si taglia a 300 caratteri (non a metà di un carattere).
+  if s.runeLen <= 300: return s
+  var n = 0
+  for r in s.runes:
+    if n == 300: break
+    result.add $r
+    inc n
+
+proc noteJson(): JsonNode =
+  ## per ogni `.csc` che entra nel modello e ha un file di note, l'esito del controllo del modulo comune (`src/bcddnote.nim`),
+  ## con i dati di `check --json` che l'editor ha già: nessun processo in più. Sola lettura. I testi sono già nella lingua della finestra.
+  result = newJObject()
+  noteFile.clear()
+  apribiliNote.clear()
+  for (f, dir, j) in fileInTutti():
+    let dich = dichDaCheckJson(j)
+    let e = controllaNote(dir / f, righeDaCheckJson(j), dich, cacheNote, $lingua)
+    if not e.presente: continue
+    noteFile[f] = e
+    var primo = 0
+    for d in dich:
+      if d.intestazione and (primo == 0 or d.da < primo): primo = d.da
+    var nn = newJArray()
+    for n in e.note:
+      var pp = newJArray()
+      for k, p in n.prove:
+        var ctx = newJArray()
+        for c in p.contesto: ctx.add %*{"n": c.n, "testo": taglia300(c.testo)}
+        pp.add %*{"file": p.file, "riga": p.riga, "trovata": p.trovata, "rigaTrovata": p.rigaTrovata, "altrove": p.altrove,
+          "motivo": p.motivo, "apribile": p.apribile, "contesto": ctx}
+        if p.apribile and p.percorsoRisolto.len > 0: apribiliNote[f & "\0" & $n.indice & "\0" & $(k + 1)] = normalizedPath(absolutePath(p.percorsoRisolto))
+      nn.add %*{"indice": n.indice, "blocco": n.blocco, "id": n.id, "tipo": n.tipo, "esito": n.esito, "stato": $n.stato, "motivoStato": n.motivoStato,
+        "da": n.da, "a": n.a, "haTestoCsc": n.haTestoCsc, "motivo": n.motivo, "proposta": n.proposta, "fonte": n.fonte, "data": n.data, "prove": pp}
+    var cn = newJObject()
+    for s in StatoNota: cn[$s] = %e.conteggi[s]
+    result[f] = %*{"avviso": e.avvisoFile, "troppe": e.avvisoTroppe, "primo": primo, "note": nn, "conteggi": cn}
+
 proc modelloTesto(): string =
   ## Il banco più le cartelle: per ognuna il percorso, i suoi file (quelli lasciati fuori sono segnati) e se è l'evidenziata;
   ## e i nomi che stanno in più cartelle (la cartella tenuta e quella lasciata fuori).
   var m = buildBanco(titoloCartella, caricati)
+  m["note"] = noteJson()                # le note di riscontro, per file
   var cs = newJArray()
   for i, d in cartelle:
     var fs = newJArray()
@@ -625,6 +702,9 @@ proc modelloTesto(): string =
       if k != i: continue
       var voce = %*{"nome": n, "fuori": dove.getOrDefault(n, -1) != i}
       if not voce["fuori"].getBool:
+        if n in noteFile:                              # «N note» e «(S smentite)» accanto al file
+          voce["note"] = %noteFile[n].note.len
+          voce["smentite"] = %noteFile[n].conteggi[snSmentita]
         for (sf, riga) in saltati:
           if sf == n: voce["saltato"] = %riga            # il file resta nell'elenco della sua cartella, non si apre
       fs.add voce
@@ -1101,7 +1181,7 @@ proc registraDecisione(a: JsonNode, file: string): string =
         except IOError: discard
     elif gancio == "riga-no": g.falliscaRiga = true
   let e = registra(fileInTutti(), file, n, oggiTesto(), paroleRiservate, $lingua, nj["atteso"].getStr, g, principale = principaleAss)
-  azzeraRif()                                              # il registro (e il rinvio) si rileggono sempre: anche un rifiuto può aver lasciato il disco com'è cambiato
+  azzeraRif(); azzera(cacheNote)                                              # il registro (e il rinvio) si rileggono sempre: anche un rifiuto può aver lasciato il disco com'è cambiato
   if e.rinvioFatto:
     registrataNota = "; " & tx(kRegNotaRinvio, e.rinvioScritto, "WORK_REGISTER.md")
   if not e.ok: return e.errore
@@ -1110,7 +1190,7 @@ proc registraDecisione(a: JsonNode, file: string): string =
   let (campi, _) = campiPuliti(n)
   discard ricordaChi(campi.chi)
   registrataNota = "; " & tx(kRegNotaRegistrata, registrata, registrataDove) & registrataNota
-  azzeraRif()
+  azzeraRif(); azzera(cacheNote)
   if e.creato and altreSenzaRegistro(fileInTutti(), file, paroleRiservate, principale = principaleAss):
     registrataNota.add "; " & tx(kRegAltreCartelle, cartellaDelRegistro(fileInTutti(), file, principale = principaleAss))      # U7
 
@@ -1132,7 +1212,7 @@ proc controlloRegistroApprova(a: JsonNode, file, decisione: string): string =
   var n = 0
   try: n = parseInt(decisione[2 .. ^1])                                        # K3: ` ` = ` `
   except ValueError: return ""
-  azzeraRif()
+  azzeraRif(); azzera(cacheNote)
   let (ext, registri) = analisiRiferimenti(fileInTutti(), paroleRiservate, principale = principaleAss)
   var dove = ""
   if ext.hasKey(file):
@@ -1771,7 +1851,7 @@ proc impostaCandidato(file: string) =
   ## V19-V21: la finestra «Nuova decisione» si apre con «Il registro è in un'altra cartella…» già scelto sul registro candidato di un'altra cartella
   ## aperta. Il candidato si ricalcola qui, dal disco e dai file letti: la pagina manda solo il nome del file `.csc`. Senza candidato non cambia niente.
   if not fileNoto(file): return
-  azzeraRif()
+  azzeraRif(); azzera(cacheNote)
   let c = candidatoPerFile(fileInTutti(), file, paroleRiservate, principale = principaleAss)
   if c.len == 0: return
   impostaRinvio(file, c)
@@ -1794,7 +1874,7 @@ proc gestisciCartelle(j: JsonNode) =
   ## di scelta), toglierne. Ogni cambio dell'insieme è ricordato; dopo, tutto si rilegge.
   let az = j["azione"].getStr
   var esito: JsonNode = nil
-  azzeraRif()                                  # E4: i file `.md` e il registro si rileggono quando cambia l'insieme delle cartelle
+  azzeraRif(); azzera(cacheNote)                                  # E4: i file `.md` e il registro si rileggono quando cambia l'insieme delle cartelle
   let i = parseInt(j["indice"].getStr)
   case az
   of "cartella_scegli":
@@ -2022,7 +2102,7 @@ proc eseguiRinomina(j: JsonNode, scrivi: bool) =
     ultima = @[]
     descrUltima = ""
     ultimaVersione = false
-    azzeraRif()
+    azzeraRif(); azzera(cacheNote)
     memo.voci.clear()
     memo.digest = ""
     # P12: le parti scelte, nell'ordine di P6, dalle candidate dell'ultima anteprima (la pagina dice quali; non si fida di nient'altro)
@@ -2075,7 +2155,7 @@ proc ripristinaRinomina(indice: int) =
   except CatchableError: discard
   if msg.len == 0: msg = e.strip(leading = false, chars = {'\n'})
   if msg.len == 0 and c == 0: msg = tx(kRipristinoFatto)
-  azzeraRif()
+  azzeraRif(); azzera(cacheNote)
   memo.voci.clear()
   memo.digest = ""
   rinfresca(esitoJson(c == 0, msg))
@@ -2240,6 +2320,9 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(j, ["azione"])
   of "apri_rif":
     result = campiEsatti(j, ["azione", "file", "chiave"]) and j["file"].getStr.len in 1 .. 255 and j["chiave"].getStr.len in 1 .. 400
+  of "apri_nota":
+    result = campiEsatti(j, ["azione", "file", "nota", "prova"]) and j["file"].getStr.len in 1 .. 255 and cifre(j["nota"].getStr) and j["nota"].getStr.len <= 5 and
+      cifre(j["prova"].getStr) and j["prova"].getStr.len <= 2
   of "nuova_entita":
     result = campiEsatti(j, ["azione", "nome", "scopo"]) and nome("nome") and j["scopo"].getStr.len <= 200
   of "pubblico":
@@ -2525,8 +2608,18 @@ proc alMessaggio(testo: string) {.nimcall.} =
       else:
         if not apriEsterno(bersaglio): traccia("apri_rif failed")
     return
+  if az == "apri_nota":
+    # «Apri il file» di una prova: si apre solo il percorso che il controllo ha risolto (PV1, PV2 superati); la pagina manda file, nota e prova, mai un percorso.
+    let bersaglioNota = apribiliNote.getOrDefault(j["file"].getStr & "\0" & j["nota"].getStr & "\0" & j["prova"].getStr)
+    if bersaglioNota.len == 0: traccia("apri_nota unknown")
+    else:
+      when defined(bcddEditorProva):
+        traccia("apri_nota " & bersaglioNota)          # la versione di prova non lancia niente
+      else:
+        if not apriEsterno(bersaglioNota): traccia("apri_nota failed")
+    return
   if az == "ricarica":
-    azzeraRif()
+    azzeraRif(); azzera(cacheNote)
     # : comando manuale, sempre: si butta la memoria dei controlli, si rilegge tutto e si ridisegna (aggiorna `ultimaFirma`).
     # Nessun timer: parte solo dal clic. Con una modifica non salvata la scelta l'ha già fatta la pagina (garanzia e-9).
     memo.voci.clear()

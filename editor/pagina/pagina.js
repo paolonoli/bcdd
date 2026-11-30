@@ -1939,8 +1939,14 @@ function ridisegnaLegenda(e) {
   }
 }
 
+var telaChiave = '';       // che cosa mostrava la tela l'ultima volta (entità e vista): se è lo stesso, lo scorrimento si tiene
 function ridisegnaTela() {
   var t = $('tela'), s = $('tela-scroll');
+  // svuotare la tela accorcia il contenitore, e il motore riporta lo scorrimento in cima: si ricorda prima di svuotare e si rimette
+  // finito il disegno, ma solo se la tela mostra ancora la stessa entità nella stessa vista (altrimenti è un disegno nuovo e parte dall'alto)
+  var chiaveT = (corrente || '') + '|' + vista;
+  var stessa = chiaveT === telaChiave, sy = s.scrollTop, sx = s.scrollLeft;
+  telaChiave = chiaveT;
   svuota(t);
   if (!M) return;
   var e = entita(corrente);
@@ -1961,6 +1967,7 @@ function ridisegnaTela() {
   }
   var m = una(W);
   if (m.h > H) una(W - 12);                           // comparirà la barra verticale: il disegno si ricalcola senza di essa
+  if (stessa) { if (sy > 0) s.scrollTop = sy; if (sx > 0) s.scrollLeft = sx; }
 }
 (function () {
   var s = $('tela-scroll');
@@ -2016,6 +2023,8 @@ function ridisegnaScheda() {
   vn.textContent = vn.hidden ? '' : T('versione_nuova');
   ridisegnaAzioniScheda(oggetto);
   ridisegnaRotti(oggetto);
+  schedaNote = noteScheda(oggetto);
+  ridisegnaNoteContatore();
   var c = $('scheda-righe');
   svuota(c);
   if (oggetto) {
@@ -3646,7 +3655,26 @@ function elencoVoci(box, voci, cls) {
   box.appendChild(l);
 }
 
+// il riquadro «da approvare» si riduce e si riapre come il riquadro delle entità (`alberoChiuso`): un bottone, lo stato in memoria
+// finché la finestra resta aperta (come `aperti` e `alberoChiuso`: nessun altro riquadro lo scrive su file, e il programma ricorda solo tema e lingua)
+var approvaRidotto = false;
 function ridisegnaApprova() {
+  ridisegnaApprovaCorpo();
+  var box = $('scheda-approva');
+  if (box.hidden || box.children.length === 0) return;
+  var kids = Array.prototype.slice.call(box.children);
+  var b = pulsante('b-approva-riduci', T(approvaRidotto ? 'ap_riapri' : 'ap_riduci'), 'neutro mini', () => { approvaRidotto = !approvaRidotto; ridisegnaApprova(); });
+  b.setAttribute('aria-expanded', approvaRidotto ? 'false' : 'true');
+  b.setAttribute('aria-controls', 'scheda-approva');
+  var testa = el('div', 'riga-btn ap-ridotta-testa');
+  testa.appendChild(b);
+  if (approvaRidotto) {
+    kids.forEach((c) => { c.hidden = true; });
+    testa.appendChild(el('div', 'muto piccolo', T('ap_ridotto')));
+  }
+  box.insertBefore(testa, box.firstChild);
+}
+function ridisegnaApprovaCorpo() {
   var box = $('scheda-approva');
   svuota(box);
   var o = oggettoSel();
@@ -3958,6 +3986,7 @@ var rifMax = 4;
 function rifFinestrella(nome, oggetto, ev) {
   var tip = $('rif-tip');
   svuota(tip);
+  tip.classList.remove('nota-tip');
   var l = rifOrdina(nome, oggetto);
   var piu = M.cartelle && M.cartelle.length > 1;
   l.slice(0, rifMax).forEach((d) => {
@@ -3976,7 +4005,7 @@ function rifFinestrella(nome, oggetto, ev) {
   tip.style.top = y + 'px';
 }
 var rifFissa = false;
-function rifNascondi() { var t = $('rif-tip'); if (t) { t.hidden = true; t.classList.remove('fissa'); } rifFissa = false; }
+function rifNascondi() { var t = $('rif-tip'); if (t) { t.hidden = true; t.classList.remove('fissa'); t.classList.remove('nota-tip'); } rifFissa = false; }
 // ---- i riferimenti a documenti esterni: la resa minima del testo mostrato (T6) e la finestrella (E2, E3)
 // Resa: `**x**` in grassetto, `x` in carattere di codice, [t](u) come t, il resto com'è; sempre testo (T7), mai HTML.
 function rifInline(box, testo) {
@@ -4068,6 +4097,7 @@ function rifEsternaFinestrella(chiave, oggetto, ev, fissa) {
   var tip = $('rif-tip');
   svuota(tip);
   rifVoceEsterna(tip, fx.voci[chiave], fissa, oggetto, chiave);
+  tip.classList.remove('nota-tip');
   tip.classList.toggle('fissa', fissa);
   rifFissa = fissa;
   rifPosiziona(tip, ev);
@@ -4079,11 +4109,12 @@ document.addEventListener('keydown', (ev) => { if (rifFissa && ev.key === 'Escap
 // una sola coppia di ascoltatori sul riquadro della scheda (le righe si rifanno a ogni disegno); niente timer
 $('scheda-righe').addEventListener('mouseover', (ev) => {
   if (rifFissa) return;
-  var r = ev.target.closest ? ev.target.closest('.rif, .rife') : null;
+  var r = ev.target.closest ? ev.target.closest('.rif, .rife, .nota-et') : null;
   if (!r) { rifNascondi(); return; }
   var o = oggettoSel();
   if (!o) return;
-  if (r.classList.contains('rife')) rifEsternaFinestrella(r.getAttribute('data-ext'), o, ev, false);
+  if (r.classList.contains('nota-et')) notaFinestrella(r.getAttribute('data-nota'), o, ev, false);
+  else if (r.classList.contains('rife')) rifEsternaFinestrella(r.getAttribute('data-ext'), o, ev, false);
   else rifFinestrella(r.getAttribute('data-rif'), o, ev);
 });
 $('scheda-righe').addEventListener('mouseleave', () => { if (!rifFissa) rifNascondi(); });
@@ -4101,9 +4132,131 @@ function ridisegnaRotti(oggetto) {
     if (primo !== null) portaARiga(primo);
   };
 }
+// ---- : le note di riscontro col codice. Le ha controllate il programma (M.note[file]); qui si disegnano, sempre come testo (ED15).
+var schedaNote = null;       // le note della scheda mostrata: {righe: {n: [note]}, bordo: {n: true}, elenco, fuori: [voci], nf}
+var NOTE_ORDINE = ['smentita', 'incompleta', 'prova_non_trovata', 'superata', 'non_verificabile', 'confermata'];   // ED8: l'ordine di importanza; orfana e non_valida non hanno riga
+function noteScheda(oggetto) {
+  var r = {righe: {}, bordo: {}, elenco: [], fuori: [], nf: null};
+  var fx = oggetto && M && M.note ? M.note[oggetto.file] : null;
+  if (!fx || !oggetto.scheda) return r;
+  r.nf = fx;
+  var righe = {};
+  oggetto.scheda.righe.forEach((x) => { righe[x.n] = true; });
+  fx.note.forEach((n) => {
+    if (NOTE_ORDINE.indexOf(n.stato) >= 0 && n.da > 0 && righe[n.da]) {
+      if (!r.righe[n.da]) r.righe[n.da] = [];
+      r.righe[n.da].push(n);
+      r.elenco.push(n);
+      if (n.stato === 'smentita' || n.stato === 'incompleta') for (var k = n.da; k <= n.a; k++) r.bordo[k] = true;
+    }
+  });
+  var ordina = (a, b) => (NOTE_ORDINE.indexOf(a.stato) - NOTE_ORDINE.indexOf(b.stato)) || (a.indice - b.indice);
+  r.elenco.sort(ordina);
+  Object.keys(r.righe).forEach((k) => r.righe[k].sort(ordina));
+  // ED18: ciò che non si lega a una riga sta nella scheda del primo blocco del file
+  if (fx.primo > 0 && righe[fx.primo]) {
+    if (fx.avviso) r.fuori.push(fx.avviso);
+    if (fx.troppe) r.fuori.push(fx.troppe);
+    fx.note.forEach((n) => { if (NOTE_ORDINE.indexOf(n.stato) < 0 || n.da <= 0) r.fuori.push(T('nota_n', n.indice, n.motivoStato)); });
+  }
+  return r;
+}
+function notaEtichetta(lista, oggetto) {
+  var prima = lista[0];
+  var e = el('span', 'et nota-et n-' + prima.stato, T('nota_stato_' + prima.stato) + (lista.length > 1 ? ' +' + (lista.length - 1) : ''));
+  e.setAttribute('data-nota', String(prima.da));
+  e.addEventListener('click', (ev) => { ev.stopPropagation(); notaFinestrella(String(prima.da), oggetto, ev, true); });
+  return e;
+}
+function notaTitolo(n) {
+  return T('nota_stato_' + n.stato) + (n.esito && n.esito !== n.stato ? ' ' + T('nota_dice', T('nota_stato_' + n.esito)) : '');
+}
+function notaVoce(tip, n, fissa, oggetto) {
+  var box = el('div', 'rif-voce');
+  box.appendChild(el('div', 'rif-testa', notaTitolo(n)));
+  box.appendChild(el('div', 'rif-testa', n.fonte + ' · ' + n.data));
+  box.appendChild(el('div', 'rif-testo', n.motivo));
+  if (n.proposta) box.appendChild(el('div', 'rif-testo', T('nota_proposta', n.proposta)));
+  n.prove.forEach((p, k) => {
+    box.appendChild(el('div', 'rif-testa nota-cod', p.file + ':' + p.riga));
+    if (p.trovata) {
+      box.appendChild(el('div', 'rif-testa', T('nota_trovata_alla', p.rigaTrovata)));
+      var cx = el('div', 'nota-ctx');
+      p.contesto.forEach((c) => cx.appendChild(el('div', c.n === p.rigaTrovata ? 'evid' : null, c.n + '  ' + c.testo)));
+      box.appendChild(cx);
+    } else box.appendChild(el('div', 'rif-testo rif-rotto', p.motivo));
+    if (fissa && p.apribile) {
+      var b = pulsante('nota-apri-' + n.indice + '-' + (k + 1), T('nota_apri'), 'mini', () => { invia({azione: 'apri_nota', 'file': oggetto.file, nota: String(n.indice), prova: String(k + 1)}); });
+      box.appendChild(b);
+    }
+  });
+  if (!n.haTestoCsc) box.appendChild(el('div', 'rif-testa', T('nota_senza_testo')));
+  tip.appendChild(box);
+}
+// ED12-ED13: la finestrella delle note di una riga (la stessa dei riferimenti): al passaggio del mouse, al clic resta fissa con «Apri il file»
+function notaFinestrella(riga, oggetto, ev, fissa) {
+  var lista = schedaNote && schedaNote.righe[riga] ? schedaNote.righe[riga] : null;
+  if (!lista) return;
+  var tip = $('rif-tip');
+  svuota(tip);
+  lista.slice(0, 4).forEach((n) => notaVoce(tip, n, fissa, oggetto));
+  if (lista.length > 4) tip.appendChild(el('div', 'rif-testa', T(lista.length - 4 === 1 ? 'nota_altre_una' : 'nota_altre', lista.length - 4)));
+  tip.appendChild(el('div', 'rif-testa riq-sotto', T('nota_controllata')));
+  tip.classList.add('nota-tip');          // larghezza fissa: la misura di rifPosiziona non cambia dopo lo spostamento a destra
+  tip.classList.toggle('fissa', fissa);
+  rifFissa = fissa;
+  rifPosiziona(tip, ev);
+}
+// ED19: «note: S smentite, I incomplete, R da rivedere» per la scheda; il clic porta al riquadro
+function noteConteggi(sn) {
+  var c = {s: 0, i: 0, r: 0};
+  sn.elenco.forEach((n) => { if (n.stato === 'smentita') c.s++; else if (n.stato === 'incompleta') c.i++; else if (n.stato === 'prova_non_trovata' || n.stato === 'superata') c.r++; });
+  if (sn.nf) sn.nf.note.forEach((n) => { if (NOTE_ORDINE.indexOf(n.stato) < 0 || n.da <= 0) { if (sn.fuori.length > 0) c.r++; } });
+  return c;
+}
+function ridisegnaNoteContatore() {
+  var b = $('scheda-note');
+  var c = noteConteggi(schedaNote);
+  var parti = [];
+  if (c.s > 0) parti.push(T(c.s === 1 ? 'nota_smentite_una' : 'nota_smentite', c.s));
+  if (c.i > 0) parti.push(T(c.i === 1 ? 'nota_incomplete_una' : 'nota_incomplete', c.i));
+  if (c.r > 0) parti.push(T(c.r === 1 ? 'nota_da_rivedere_una' : 'nota_da_rivedere', c.r));
+  b.hidden = parti.length === 0;
+  b.textContent = parti.length === 0 ? '' : T('nota_contatore', parti.join(', '));
+  b.title = parti.length === 0 ? '' : T('nota_aiuto');
+  b.onclick = () => { var q = $('rq-note'); if (q && q.scrollIntoView) q.scrollIntoView({block: 'nearest'}); };
+}
+// ED17, ED18: il riquadro «Note di riscontro (N)» sotto le righe, neutro; le note non legate a una riga in un secondo gruppo
+function riquadroNote(o) {
+  if (!schedaNote || (schedaNote.elenco.length === 0 && schedaNote.fuori.length === 0)) return null;
+  var q = el('div', 'riq riq-note');
+  q.id = 'rq-note';
+  if (schedaNote.elenco.length > 0) {
+    q.appendChild(el('div', 'riq-titolo', T('nota_titolo', schedaNote.elenco.length)));
+    schedaNote.elenco.forEach((n) => {
+      var d = el('div', 'riq-voce riq-clic');
+      d.setAttribute('data-id', 'nota-' + n.indice);
+      d.appendChild(el('span', 'nota-eti n-' + n.stato, T('nota_stato_' + n.stato)));
+      d.appendChild(document.createTextNode((n.id ? n.id : T('nota_intestazione')) + ' · ' + n.motivo.split('\n')[0] + ' · ' + n.fonte + ' · ' + n.data));
+      d.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        portaARiga(n.da);
+        var et = document.querySelector('#scheda-righe [data-id="r-' + n.da + '"] .nota-et');
+        var rc = et ? et.getBoundingClientRect() : d.getBoundingClientRect();
+        notaFinestrella(String(n.da), o, {clientX: Math.round(rc.left), clientY: Math.round(rc.bottom)}, true);
+      });
+      q.appendChild(d);
+    });
+  }
+  if (schedaNote.fuori.length > 0) {
+    q.appendChild(el('div', 'riq-titolo', T('nota_da_sistemare', schedaNote.fuori.length)));
+    schedaNote.fuori.forEach((t) => q.appendChild(el('div', 'riq-voce', t)));
+  }
+  return q;
+}
 function creaRiga(oggetto, r) {
   var cl = r.colore === 'verde' ? 'verde' : (r.colore === 'giallo' ? 'ipo' : (r.colore === 'rosso' ? 'rosso' : ''));
-  var rd = el('div', cl + (r.g >= 0 || r.nota ? ' riga-cl' : '') + (r.nonric !== undefined ? ' nonric' : '') + (r.ripetuto ? ' ripetuto' : ''));
+  var rd = el('div', cl + (r.g >= 0 || r.nota ? ' riga-cl' : '') + (r.nonric !== undefined ? ' nonric' : '') + (r.ripetuto ? ' ripetuto' : '') + (schedaNote && schedaNote.bordo[r.n] ? ' nota-bordo' : ''));
   if (r.seg) spanRiferimenti(rd, r.seg, oggetto, r.n);
   else rd.appendChild(document.createTextNode(r.testo === '' ? ' ' : r.testo));
   rd.setAttribute('data-id', 'r-' + r.n);
@@ -4111,6 +4264,7 @@ function creaRiga(oggetto, r) {
   if (r.grado) rd.appendChild(el('span', 'et grado', gradoTesto(r.grado)));
   if (r.ripete) rd.appendChild(el('span', 'et rip', r.ripete.sempre ? T('rip_sempre', r.ripete.ogni) : T('rip_volte', r.ripete.da, r.ripete.a, r.ripete.ogni)));
   if (r.cita) rd.appendChild(el('span', 'et cita' + (r.cita.trovata ? '' : ' manca'), testoCita(r.cita)));
+  if (schedaNote && schedaNote.righe[r.n]) rd.appendChild(notaEtichetta(schedaNote.righe[r.n], oggetto));
   if (r.nonric !== undefined) rd.appendChild(el('div', 'nonric-nota', r.nonric ? T('nonric_nota_motivo', r.nonric) : T('nonric_nota')));
   if (r.g >= 0 || r.nota || r.nonric !== undefined) rd.addEventListener('click', () => clicRiga(oggetto, r));
   return rd;
@@ -4227,6 +4381,8 @@ function ridisegnaRapporto(o) {
     });
     aggiungi(qg);
   }
+  var qn2 = riquadroNote(o);
+  if (qn2) aggiungi(qn2);
   if (s && s.non_eseguiti && s.non_eseguiti.length > 0 && !esBlocco(o)) {
     var qn = riquadro(T('rq_non_eseguiti', T('sez_non_eseguiti'), s.non_eseguiti.length), 'rq-non-eseguiti');
     s.non_eseguiti.forEach((v) => qn.appendChild(el('div', 'riq-voce', T(v.righe.length === 1 ? 'ne_riga' : 'ne_righe', v.nome, v.righe.join(', ')))));
@@ -4535,6 +4691,11 @@ function ridisegnaCartelle() {
           if (e) scegliEntita(e.nome, null); else if (k) scegliCsc(k.nome);
           if (!c.selezionata) invia({azione: 'cartella_scegli', indice: String(i)});
         });
+      }
+      if (f.note !== undefined && f.note > 0) {
+        // accanto a un file con note, «N note» e, se ce ne sono, «(S smentite)»
+        var pn = T(f.note === 1 ? 'nota_nel_file_una' : 'nota_nel_file', f.note) + (f.smentite > 0 ? ' ' + (f.smentite === 1 ? T('nota_nel_file_smentita') : T('nota_nel_file_smentite', f.smentite)) : '');
+        b.appendChild(el('span', 'car-note', ' · ' + pn));
       }
       g.appendChild(b);
     });

@@ -4,7 +4,7 @@
 # 040:1:2 Codici d'uscita: 0 bene, 1 errori (o file esistente per `new`), 2 uso o file non leggibile,
 # 040:1:3 3 solo righe non riconosciute con --strict (GRAMMATICA_F1 sezioni 10 e 11).
 import std/os
-import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys, bcddversione
+import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys, bcddversione, bcddnote
 
 proc fail(msg: string, code: int) = die(msg, code)
 
@@ -49,6 +49,41 @@ proc runCheck(args: seq[string]) =
     stdout.write renderJson(rep, extractFilename(file), raw, strict, code)
   else:
     stdout.write render(rep, extractFilename(file), strict)
+  stdout.flushFile()
+  quit(code)
+
+proc runNotes(args: seq[string]) =
+  ## 040:7:1 parte A: controlla il file `FILE.notes.json` contro il `.csc` e i sorgenti. Sola lettura.
+  var strict = false
+  var json = false
+  var file = ""
+  var haveFile = false
+  for a in args:
+    if a == "--strict":
+      if strict: fail(testo(kUsoNotes), 2)
+      strict = true
+    elif a == "--json":
+      if json: fail(testo(kUsoNotes), 2)
+      json = true
+    elif a.len > 0 and a[0] == '-':
+      fail(testo(kUsoNotes), 2)
+    elif haveFile:
+      fail(testo(kUsoNotes), 2)
+    else:
+      file = a
+      haveFile = true
+  if not haveFile: fail(testo(kUsoNotes), 2)
+  let raw = loadSource("bcdd notes", file)
+  let rep = analyze(raw)
+  var cache: CacheSorgenti
+  let e = controllaNote(file, rep.srcLines, dichDaReport(rep), cache, $lingua)
+  let code = codiceUscita(e, strict)
+  if json:
+    stdout.write renderNotesJson(e, extractFilename(file), code)
+  elif e.avvisoFile.len > 0:
+    fail(testo(kNotesAvviso, e.avvisoFile), 2)
+  else:
+    stdout.write renderNotesText(e)
   stdout.flushFile()
   quit(code)
 
@@ -111,6 +146,7 @@ proc main() =
   of "refine": runRefine(args[1 .. ^1])
   of "save": runSave(args[1 .. ^1])
   of "rename": runRename(args[1 .. ^1])
+  of "notes": runNotes(args[1 .. ^1])
   else: fail(testo(kUsoGenerale), 2)
 
 main()
