@@ -3,7 +3,7 @@
 # 110:1:1 `bcdd save FILE --expect IMPRONTA|nuovo`: scrive il testo intero ricevuto
 # 110:1:2 sullo standard input, a patto che il file sia ancora quello dell'impronta e che nessuna riga diventi contratto
 # 110:1:3 senza Ratify. Tutto o niente, con la scrittura sicura di bcddsafe. Scrive anche con errori di check e li dice.
-import std/[strutils, os, tables]
+import std/[strutils, os, tables, sets]
 import bcddlex, bcddcheck, bcddprog, bcddsafe, bcddnew, bcddtesti
 
 proc usoSave(): string =
@@ -75,6 +75,22 @@ proc contractRows(rep: Report): Table[string, string] =
       if br.status == skRat or (br.status == skNone and b.status == skRat):
         let dec = if br.status == skRat: br.decision else: b.decision
         result[blockKey(b) & "|BIND|" & en & "#" & $n] = dec & "\x01" & declText(rep, br.line, br.lastLine)
+
+proc rowKeys(rep: Report, onlyOwnContract: bool): HashSet[string] =
+  ## 111:1:6 Le chiavi di contractRows: quelle delle righe contratto con STATUS RATIFIED proprio (restano contratto anche
+  ## se il blocco non è approvato) oppure, senza `onlyOwnContract`, di tutte le righe di qualunque stato (la riga c'è ancora).
+  for r in rep.rows:
+    if not onlyOwnContract or (r.contract and r.own == skRat): result.incl blockKey(rep.blocks[r.blockIdx]) & "|" & r.kw & "|" & r.id
+  for r in rep.detRows:
+    if not onlyOwnContract or (r.contract and r.own == skRat): result.incl blockKey(rep.blocks[r.blockIdx]) & "|" & r.kw & "|" & r.id
+  for b in rep.blocks:
+    if b.bk != "BINDING" or not b.headerOk: continue
+    var seen = initTable[string, int]()
+    for br in b.binds:
+      let en = br.elem & (if br.field.len > 0: "." & br.field else: "")
+      let n = seen.getOrDefault(en)
+      seen[en] = n + 1
+      if not onlyOwnContract or br.status == skRat: result.incl blockKey(b) & "|BIND|" & en & "#" & $n
 
 proc contractPieces(rep: Report): Table[string, (string, int)] =
   ## 111:1:4 Dove vale ogni riga contratto: "" fra le righe comuni, "dimensione\0scelta" in un pezzo VARIANT,
@@ -228,6 +244,16 @@ proc saveRulesViolation*(oldRaw, newText: string): string =
     if k in oldPieces and k in newPieces and oldPieces[k][0] != newPieces[k][0]:
       let p = k.split('|')
       return (testo(kLaRigaEContrattoNon, $newPieces[k][1], p[1], p[2], v.split('\x01')[0]))
+  # 112:1:9 una riga approvata non sparisce: stessa regola della modifica. Si toglie solo con una VERSION nuova,
+  # cioè quando il blocco c'è ancora ma non è più approvato; una riga con STATUS RATIFIED proprio può solo tornare da approvare (la riga c'è ancora).
+  let oldOwn = rowKeys(oldRep, true)
+  let newAll = rowKeys(newRep, false)
+  for k in oldRows.keys:
+    if k in newRows: continue
+    let nbi = findBlock(newRep, k.split('|')[0])
+    if nbi >= 0 and newRep.blocks[nbi].status != skRat and (k notin oldOwn or k in newAll): continue
+    let p = k.split('|')
+    return (testo(kLaRigaDiEContratto, p[1], p[2].split('#')[0], blockLabel(p[0])))
   for nb in newRep.blocks:
     if not nb.headerOk or nb.status != skRat: continue
     let ob = findBlock(oldRep, blockKey(nb))

@@ -8,6 +8,7 @@
 # 050:1:4 env BCDD_PROVA) e stampa un verdetto compatto:
 # 050:1:4 una riga per criterio, i dettagli solo per i FAIL. Esce con codice 1 se qualcosa fallisce.
 import std/[os, osproc, streams, strutils, tables, times, posix, algorithm, sets, strtabs, sequtils, json]
+from std/unicode import runeLen, runeSubStr
 from ../src/bcddcheck import analyze
 from ../src/bcddprog import dichDaReport
 from ../src/bcddnote import controllaNote, CacheSorgenti, dichDaCheckJson, righeDaCheckJson
@@ -3156,6 +3157,49 @@ block:
   rec("X", "D-236 versione cambiata in un connettore approvato: rifiuto, file invariato",
     v2.code == 1 and "LuceScale è approvata: il numero della versione non si cambia; per una versione nuova rimetti l'intestazione da approvare" in v2.errout and readFile(w2 / "Luce.csc") == rat, v2.errout)
 
+# 114:2:1: una riga approvata non sparisce dal testo nuovo, come non si cambia. Restano ammessi: Nuova versione, --undo, file nuovo, spostamento.
+block:
+  proc salva(w, file, expect, testo: string): Res =
+    runX(bcdd, @["save", file, "--expect", expect], w, nil, testo)
+  let rat = readFile(root / "esempi/LuceScaleRatificata.csc")
+  let g2 = "  GUARANTEE g2: VERBAL \"La luce si spegne del tutto da sola 60 s ± 5 s dopo l'ultima pressione, compreso il tempo a luminosità ridotta che precede lo spegnimento\"\n" &
+    "                VERIFY BY JUDGEMENT \"l'operatore, che misura con un cronometro il tempo fra l'ultima pressione e lo spegnimento completo della luce\"\n"
+  let senzaG2 = rat.replace(g2, "")
+  # la sonda di: file kit con riga approvata in un blocco da approvare (STATUS proprio), tolta
+  let kit = readFile(root / "prove" / "f6" / "kit" / "Misura.csc")
+  block:
+    let w = newWd()
+    writeFile(w / "Misura.csc", kit)
+    var tolte = kit.splitLines()
+    var idx = -1
+    for i, l in tolte:
+      if " mi3 STATUS RATIFIED" in l: idx = i
+    var t2 = tolte[0 ..< idx] & tolte[idx + 2 .. ^1]
+    let r = salva(w, "Misura.csc", sha256Of(w / "Misura.csc"), t2.join("\n"))
+    rec("X", "D-443 D169: tolta una riga approvata con STATUS proprio: rifiuto, file invariato",
+      idx >= 0 and r.code == 1 and "mi3" in r.errout and "non si cambia" in r.errout and readFile(w / "Misura.csc") == kit and not fileExists(w / "Misura.csc.prima"), r.errout & r.output)
+  block:
+    let w = newWd()
+    writeFile(w / "Luce.csc", rat)
+    let r = salva(w, "Luce.csc", sha256Of(w / "Luce.csc"), senzaG2)
+    rec("X", "D-443 D169: tolta una riga di un blocco approvato: rifiuto, file invariato",
+      senzaG2 != rat and r.code == 1 and "g2" in r.errout and readFile(w / "Luce.csc") == rat, r.errout & r.output)
+    # Nuova versione: VERSION aumentata, intestazione da approvare, la riga sparisce: ammessa
+    let nv = senzaG2.replace("VERSION 0.1", "VERSION 0.2").replace("STATUS RATIFIED BY D-142", "STATUS HYPOTHESIS")
+    let r2 = salva(w, "Luce.csc", sha256Of(w / "Luce.csc"), nv)
+    rec("X", "D-443 D169: Nuova versione con una riga tolta: ammessa", r2.code == 0 and readFile(w / "Luce.csc") == nv, r2.errout)
+    let u = runX(bcdd, @["save", "Luce.csc", "--undo", "--expect", sha256Of(w / "Luce.csc")], w, nil, "")
+    rec("X", "D-443 D169: --undo dopo Nuova versione: ammesso, riga rimessa", u.code == 0 and readFile(w / "Luce.csc") == rat, u.errout)
+    # spostamento di una riga approvata immutata: non è una rimozione
+    let mossa = rat.replace(g2, "").replace("  GUARANTEE g1: VERBAL", g2 & "  GUARANTEE g1: VERBAL")
+    let r3 = salva(w, "Luce.csc", sha256Of(w / "Luce.csc"), mossa)
+    rec("X", "D-443 D169: spostamento di una riga approvata immutata: ammesso", mossa != rat and r3.code == 0 and readFile(w / "Luce.csc") == mossa, r3.errout)
+  block:
+    # file nuovo con righe approvate: la regola della modifica vale com'era (testo identico non si rimuove niente)
+    let w = newWd()
+    let r = salva(w, "Nuova.csc", "nuovo", rat)
+    rec("X", "D-443 D169: --expect nuovo, nessuna riga vecchia: nessun rifiuto per rimozione", "non si cambia" notin r.errout, r.errout)
+
 # 115:1:1: `bcdd save --remove` e `--undo --expect nuovo`.
 block:
   proc togli(w, file, expect: string): Res =
@@ -4873,6 +4917,141 @@ END
       scriviNote(w, @[nota(id = "x", tcsc = ""), n2, n3])
       writeFile(w / "csc" / "LuceScale.csc", due)
       dueFonti("due blocchi", w)
+
+# 067:1:1: AC-716..AC-723. (A2) i campi interi in `refine --json` e il tempo 3 con `corrette`; (B1) la sezione 14
+# 067:1:2 si scrive solo se una delle righe che la voce riguarda è da approvare. Prove con l'eseguibile di prova e l'LLM finto (mai il binario di release).
+block:
+  let rf = f2Dir / "refine"
+  let luce = rf / "Luce.csc"
+  let lunga = rf / "risposte" / "w42_lunga.json"
+  let corretta = rf / "risposte" / "w42_corretta.json"
+  proc tempo(wd: string, resp: string, args: seq[string], input: string = ""): Res =
+    var ex: seq[(string, string)]
+    if resp.len > 0: ex.add ("BCDD_FINTO_RISPOSTA", resp)
+    discard auxOf(wd)
+    runX(bcddProva, @["refine", "--json"] & args, wd, refEnv(wd, ex), input)
+  let verLunga = parseJson(readFile(lunga))["proposte"][1]["verifica_testo"].getStr
+  let verCorta = parseJson(readFile(corretta))["proposte"][1]["verifica_testo"].getStr
+  let testoP2 = parseJson(readFile(lunga))["proposte"][1]["testo"].getStr
+  proc corr(n, testo, ver, vt: string): string =
+    $(%*{"n": n, "testo": testo, "verifica": ver, "verifica_testo": vt})
+  let w = newRef(luce)
+  let r1 = tempo(w, lunga, @["Luce.csc"])
+  let j1 = (if r1.code == 0: parseJson(r1.output) else: newJObject())
+  let ps = (if j1.hasKey("proposte"): j1["proposte"] else: newJArray())
+  # AC-716 (W42-1): la proposta con la verifica di 471 caratteri
+  block:
+    let p = if ps.len == 3: ps[1] else: newJObject()
+    rec("AC-716", "verifica_testo di 471 caratteri: valida false, ragione, campo, testo intero uguale, accorciati come prima",
+      verLunga.runeLen == 471 and r1.code == 0 and p.getOrDefault("valida").getBool(true) == false and
+      p.getOrDefault("ragione").getStr == "testo della verifica troppo lungo: 471 caratteri, al più 300" and
+      p.getOrDefault("campo").getStr == "verifica_testo" and p.getOrDefault("verifica_testo_intero").getStr == verLunga and
+      p.getOrDefault("verifica_testo").getStr == verLunga.runeSubStr(0, 80) & "…" and
+      p.getOrDefault("testo").getStr == testoP2 and p.getOrDefault("testo_intero").getStr == testoP2 and
+      p.getOrDefault("verifica").getStr == "JUDGEMENT" and p.getOrDefault("verifica_intera").getStr == "JUDGEMENT", r1.output & r1.errout)
+  # AC-717 (W42-2): una valida e una scartata per id già usato
+  block:
+    let p1 = if ps.len == 3: ps[0] else: newJObject()
+    let p3 = if ps.len == 3: ps[2] else: newJObject()
+    rec("AC-717", "valida: tre campi interi e campo null", p1.getOrDefault("valida").getBool(false) and p1.hasKey("campo") and p1["campo"].kind == JNull and
+      p1.getOrDefault("testo_intero").getStr.startsWith("La luce si spegne fra 170") and p1.getOrDefault("verifica_intera").getStr == "JUDGEMENT" and
+      p1.getOrDefault("verifica_testo_intero").getStr == "l'operatore, con un cronometro", r1.output)
+    rec("AC-717", "scartata per id già usato: campo null, tre campi interi", p3.getOrDefault("valida").getBool(true) == false and
+      p3.hasKey("campo") and p3["campo"].kind == JNull and p3.getOrDefault("testo_intero").getStr == "Un'altra frase con lo stesso nome" and
+      p3.getOrDefault("ragione_chiave").getStr == "id_gia_usato_proposta", r1.output)
+  let giro0 = readFile(w / "Luce.csc.giro")
+  let csc0 = readFile(w / "Luce.csc")
+  # AC-719 (W42-4): le corrette rifiutate lasciano tutto com'era
+  block:
+    proc invariato(label, input: string, campo: string) =
+      let r = tempo(w, "", @["--accept", "Luce.csc"], input)
+      var ok = r.code == 2 and readFile(w / "Luce.csc") == csc0 and readFile(w / "Luce.csc.giro") == giro0 and not fileExists(w / "Luce.csc.dialogo")
+      if campo.len > 0:
+        let j = (if r.output.len > 0: parseJson(r.output) else: newJObject())
+        ok = ok and j.getOrDefault("errore").getStr == "corretta_rifiutata" and j.getOrDefault("n").getStr == "p2" and
+          j.getOrDefault("campo").getStr == campo and j.getOrDefault("ragione").getStr.len > 0 and
+          j.getOrDefault("ragione_chiave").getStr.len > 0 and (campo != "verifica_testo" or j.getOrDefault("ragione").getStr.startsWith("testo della verifica troppo lungo"))
+      rec("AC-719", label & ": codice 2, file e giro uguali, niente dialogo", ok, r.output & r.errout)
+    invariato("corretta ancora troppo lunga", """{"accettate": [], "corrette": [""" & corr("p2", testoP2, "JUDGEMENT", verLunga) & "]}", "verifica_testo")
+    invariato("n inesistente", """{"accettate": [], "corrette": [""" & corr("p9", "x", "JUDGEMENT", "y") & "]}", "")
+    invariato("lo stesso n in accettate e corrette", """{"accettate": ["p2"], "corrette": [""" & corr("p2", testoP2, "JUDGEMENT", verCorta) & "]}", "")
+    invariato("lo stesso n due volte fra le corrette", """{"accettate": [], "corrette": [""" & corr("p2", testoP2, "JUDGEMENT", verCorta) & "," &
+      corr("p2", testoP2, "JUDGEMENT", verCorta) & "]}", "")
+    invariato("una corretta con una chiave sconosciuta", """{"accettate": [], "corrette": [{"n": "p2", "testo": "a", "verifica": "JUDGEMENT", "verifica_testo": "b", "id": "z"}]}""", "")
+    invariato("una scartata per id non si corregge con i campi", """{"accettate": [], "corrette": [""" & corr("p3", "Altra frase", "JUDGEMENT", "l'operatore") & "]}", "")
+    invariato("una corretta con la verifica non valida", """{"accettate": [], "corrette": [""" & corr("p2", testoP2, "NIENTE", verCorta) & "]}", "verifica")
+  # AC-718 (W42-3): la corretta entra, il file è quello che si avrebbe se l'LLM avesse mandato i campi corretti
+  block:
+    let r3 = tempo(w, "", @["--accept", "Luce.csc"], """{"accettate": ["p1"], "corrette": [""" & corr("p2", testoP2, "JUDGEMENT", verCorta) & "]}")
+    let w2 = newRef(luce)
+    discard tempo(w2, corretta, @["Luce.csc"])
+    discard tempo(w2, "", @["--accept", "Luce.csc"], """{"accettate": ["p1", "p2"]}""")
+    let nuovo = readFile(w / "Luce.csc")
+    rec("AC-718", "tempo 3 con corrette: codice 0, file uguale a quello dell'LLM con i campi corretti, giro tolto, scritto conta le corrette",
+      r3.code == 0 and nuovo == readFile(w2 / "Luce.csc") and nuovo != csc0 and not fileExists(w / "Luce.csc.giro") and
+      "\"csc\": \"2 proposte (4 righe)\"" in r3.output, r3.output & r3.errout)
+    rec("AC-718", "la riga corretta ha DETAILS e id della proposta e la verifica nuova", ("GUARANTEE g2b DETAILS g2 STATUS HYPOTHESIS: VERBAL \"" & testoP2 & "\"") in nuovo and
+      verCorta in nuovo and verLunga notin nuovo, nuovo)
+    rec("AC-718", "il dialogo e il registro non cambiano per le corrette: dialogo uguale a quello dell'altro giro",
+      fileEq(w / "Luce.csc.dialogo", w2 / "Luce.csc.dialogo") or (not fileExists(w / "Luce.csc.dialogo") and not fileExists(w2 / "Luce.csc.dialogo")), "")
+  # AC-720 (W42-5): senza corrette lo stesso di prima
+  block:
+    let w3 = newRef(luce)
+    discard tempo(w3, lunga, @["Luce.csc"])
+    let r = tempo(w3, "", @["--accept", "Luce.csc"], """{"accettate": ["p1"]}""")
+    let w4 = newRef(luce)
+    discard tempo(w4, corretta, @["Luce.csc"])
+    discard tempo(w4, "", @["--accept", "Luce.csc"], """{"accettate": ["p1"]}""")
+    rec("AC-720", "un giro senza corrette scrive come prima (solo la proposta accettata)", r.code == 0 and fileEq(w3 / "Luce.csc", w4 / "Luce.csc") and
+      "\"csc\": \"1 proposta (2 righe)\"" in r.output and not fileExists(w3 / "Luce.csc.giro"), r.output & r.errout)
+    let w5 = newRef(luce)
+    discard tempo(w5, lunga, @["Luce.csc"])
+    let rr = tempo(w5, "", @["--accept", "Luce.csc"], """{"accettate": ["p2"]}""")
+    rec("AC-720", "una scartata fra le accettate senza corrette è ancora rifiutata (codice 2, giro aperto)", rr.code == 2 and fileExists(w5 / "Luce.csc.giro") and
+      fileEq(w5 / "Luce.csc", luce), rr.output & rr.errout)
+
+# 067:2:1 W-42 (B1): la sezione 14 si scrive solo se una delle righe che la voce riguarda è da approvare
+block:
+  let w = newWd()
+  proc csc(blocco, g1, g1a: string): string =
+    "CSC Dg VERSION 0.1\n  STATUS " & blocco & "\n  PURPOSE \"x\"\n\n" &
+      "  GUARANTEE g1" & g1 & ": VERBAL \"una\"\n                VERIFY BY JUDGEMENT \"o\"\n" &
+      "  GUARANTEE g1a DETAILS g1" & g1a & ": VERBAL \"due\"\n                VERIFY BY JUDGEMENT \"o\"\nEND\n"
+  proc esito(nome, testo: string): (Res, JsonNode) =
+    writeFile(w / nome, testo)
+    let t = run(@["check", nome], w)
+    let j = run(@["check", "--json", nome], w)
+    (t, parseJson(j.output))
+  let rat = "RATIFIED BY D-1"
+  let tutteDa = esito("A.csc", csc("HYPOTHESIS", "", ""))
+  let soloFiglia = esito("B.csc", csc("RATIFIED BY D-1", " STATUS HYPOTHESIS", " STATUS RATIFIED BY D-2"))
+  let soloPadre = esito("C.csc", csc("RATIFIED BY D-1", "", " STATUS HYPOTHESIS"))
+  let tutteApp = esito("D.csc", csc("RATIFIED BY D-1", "", " STATUS RATIFIED BY D-2"))
+  let voce = "coerenza fra la riga e la riga che dettaglia, una delle due a parole"
+  discard rat
+  rec("AC-721", "tutte e due da approvare: voce presente", "14. DA GIUDICARE: 1\n" in tutteDa[0].output and voce in tutteDa[0].output and tutteDa[1]["rapporto"]["da_giudicare"].len == 1, tutteDa[0].output)
+  rec("AC-721", "solo la riga che dettaglia approvata: voce presente", "14. DA GIUDICARE: 1\n" in soloFiglia[0].output and soloFiglia[1]["rapporto"]["da_giudicare"].len == 1, soloFiglia[0].output)
+  rec("AC-721", "solo la riga dettagliata approvata: voce presente", "14. DA GIUDICARE: 1\n" in soloPadre[0].output and soloPadre[1]["rapporto"]["da_giudicare"].len == 1, soloPadre[0].output)
+  rec("AC-721", "tutte e due approvate: nessuna voce, nessuna sezione 14, da_giudicare vuoto",
+    "DA GIUDICARE" notin tutteApp[0].output and voce notin tutteApp[0].output and tutteApp[1]["rapporto"]["da_giudicare"].len == 0, tutteApp[0].output)
+  rec("AC-721", "il codice d'uscita non cambia nei quattro casi", tutteDa[0].code == 0 and soloFiglia[0].code == 0 and soloPadre[0].code == 0 and tutteApp[0].code == 0,
+    $[tutteDa[0].code, soloFiglia[0].code, soloPadre[0].code, tutteApp[0].code])
+  rec("AC-721", "la forma JSON resta alla versione 5", tutteApp[1].getOrDefault("versione").getInt == 5, $tutteApp[1].getOrDefault("versione"))
+  # AC-723 (W42-8): l'unico atteso di prove/ cambiato, prove/16_scenario.atteso: g1b (approvata) dettaglia g1 (approvata dal blocco)
+  let sc16 = run(@["check", "16_scenario.csc"], root / "prove")
+  rec("AC-723", "prove/16_scenario: la voce di g1b (tutte e due approvate) non c'è, restano le altre due",
+    "14. DA GIUDICARE: 2\n" in sc16.output and "GUARANTEE g1b DETAILS g1" notin sc16.output and "GUARANTEE g1a DETAILS g1" in sc16.output and
+    "GUARANTEE g1c DETAILS g1" in sc16.output, sc16.output)
+  # AC-722 (W42-7): le estensioni seguono lo STATUS del profilo
+  let prof = readFile(root / "prove" / "w12" / "Segnale03.csc")
+  writeFile(w / "P0.csc", prof)
+  writeFile(w / "P1.csc", prof.replace("STATUS HYPOTHESIS", "STATUS RATIFIED BY D-5"))
+  let p0 = run(@["check", "P0.csc"], w)
+  let p1 = run(@["check", "P1.csc"], w)
+  let p1j = parseJson(run(@["check", "--json", "P1.csc"], w).output)
+  rec("AC-722", "profilo da approvare: due voci come oggi", p0.code == 0 and "14. DA GIUDICARE: 2\n" in p0.output, p0.output)
+  rec("AC-722", "profilo approvato: nessuna voce per le estensioni, da_giudicare vuoto, codice 0", p1.code == 0 and "DA GIUDICARE" notin p1.output and
+    "EXTENSION FADE: il MEANING" notin p1.output and p1j["rapporto"]["da_giudicare"].len == 0, p1.output)
 
 # 061:1:1 Pulizia e verdetto compatto
 removeDir(tmpBase)

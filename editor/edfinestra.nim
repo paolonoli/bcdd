@@ -9,7 +9,7 @@ from std/unicode import Rune, runeAt, toLower, size, runeLen, runes, `$`
 import checksums/sha2
 import ../src/bcddversione
 import ../src/bcddnote
-import edfin, edbcdd, edmodello, edazioni, edtesti, edtraccia, edlinea, edrif, edreg
+import edfin, edbcdd, edmodello, edazioni, edtesti, edtraccia, edlinea, edrif, edreg, edcopia
 
 const
   paginaHtmlBase = staticRead("pagina/pagina.html").replace("/*STILE*/", staticRead("pagina/pagina.css")).replace("/*LOGO*/", encode(staticRead("pagina/logo.png")))   # il logo (l'icona dell'editor) dentro la pagina, come immagine `data:`
@@ -52,7 +52,8 @@ function bcddProvaClic(tok) {
     f.value = tok.substring(i + 1);
     f.dispatchEvent(new Event('input', {bubbles: true}));
     f.dispatchEvent(new Event('change', {bubbles: true}));
-    return '0';
+    // un campo del modulo della copia (`cp-...`) che al cambio chiede un'anteprima al programma aspetta la risposta, come un clic con '@'
+    return (window.__nim && tok.substring(1, 4) === 'cp-') ? '1' : '0';
   }
   if (tok.charAt(0) === '?') {
     var q = document.getElementById(tok.substring(1)) || document.querySelector('[data-id="' + tok.substring(1) + '"]');
@@ -137,6 +138,11 @@ function bcddProvaClic(tok) {
     if (d.type === 'checkbox') r += ' scelto=' + d.checked;
     if (d.tagName === 'TEXTAREA') r += ' valore=' + d.value.replace(/\n/g, '\u00b6');
     return r;
+  }
+  if (tok.charAt(0) === '"') {
+    // gli elementi di un selettore, con id o data-id: `"SELETTORE` dice quanti sono e quali (le righe evidenziate di una voce di «Da giudicare»)
+    var ev = Array.prototype.map.call(document.querySelectorAll(tok.substring(1)), function (x) { return x.getAttribute('data-id') || x.id; });
+    return 'Q:" n=' + ev.length + ' ' + ev.join(',');
   }
   if (tok.charAt(0) === '%') {
     // la barra in alto: altezza e posizione dei pezzi, e le righe di testo di ognuno
@@ -404,6 +410,7 @@ var
   refTempo = 0
   refFermato = false
   completaEsito: JsonNode = nil          # per la pagina: come è finita un'azione di Completa (chiuso, copia, riprova)
+  offertaNb: JsonNode = nil              # il rifiuto di un'azione che «Nuova versione» può sbloccare: i blocchi e l'azione da ripetere
 
 type Modifica = object
   file, prima, dopo: string              # `dopo` è l'impronta di quello che si è scritto; `prima` il testo di prima
@@ -424,6 +431,7 @@ var
   ultima: seq[Modifica]                  # quelli dell'ultima azione riuscita almeno in parte, solo in questa apertura
   descrUltima = ""
   ultimaVersione = false                 # l'ultima azione è «Nuova versione»: si torna indietro con `bcdd save --undo`
+  nvInCorso = false                      # l'azione in corso è «Nuova versione»: se si ferma a metà, `rimettiScritti` rimette con `save --undo`
 
 proc esci(msg: string, codice = 2) =
   segnalaErrore msg
@@ -454,7 +462,7 @@ proc descrizioneComando(args: seq[string]): string =
       return result & " " & a
   if args.len > 1 and not args[1].startsWith("-"): result.add " " & args[1]
 
-proc eseguiBcdd(args: seq[string], input = ""): (string, string, int) =
+proc eseguiBcdd(args: seq[string], input = "", cwd = ""): (string, string, int) =
   traccia("lancio --lang " & $lingua & " " & args.join(" "))
   let v = @[programma, "--lang", $lingua] & args           # ogni lancio porta --lang con la lingua effettiva, mai quella dell'ambiente
   # La cartella corrente del lancio è la cartella del file (il primo argomento `.csc`; per `new` e per un file nuovo, la cartella evidenziata):
@@ -464,7 +472,7 @@ proc eseguiBcdd(args: seq[string], input = ""): (string, string, int) =
     if a.endsWith(".csc"):
       idx = cartellaDi(a)
       break
-  try: setCurrentDir(cartelle[idx])
+  try: setCurrentDir(if cwd.len > 0: cwd else: cartelle[idx])         # la copia lancia `save` dentro la cartella di lavoro
   except OSError: discard
   # ogni comando `bcdd` che si aspetta ha il tempo massimo, tranne `refine` (ha il proprio limite verso l'LLM)
   let descr = descrizioneComando(args)
@@ -690,6 +698,15 @@ proc noteJson(): JsonNode =
     for s in StatoNota: cn[$s] = %e.conteggi[s]
     result[f] = %*{"avviso": e.avvisoFile, "troppe": e.avvisoTroppe, "primo": primo, "note": nn, "conteggi": cn}
 
+proc oggiTesto(): string = now().format("yyyy-MM-dd")
+
+proc indicePrincipale(): int =
+  ## CP8: la cartella principale se è fra le aperte, altrimenti la prima dell'elenco.
+  if principaleAss.len > 0:
+    for i, c in cartelle:
+      if chiaveCartella(c) == chiaveCartella(principaleAss): return i
+  0
+
 proc modelloTesto(): string =
   ## Il banco più le cartelle: per ognuna il percorso, i suoi file (quelli lasciati fuori sono segnati) e se è l'evidenziata;
   ## e i nomi che stanno in più cartelle (la cartella tenuta e quella lasciata fuori).
@@ -716,6 +733,9 @@ proc modelloTesto(): string =
   m["registri"] = registri
   regVisto = initTable[string, string]()
   for f, fx in ext: regVisto[f] = fx["chiaveReg"].getStr          # A6/V10: il registro di ogni file come lo vede la persona in questo disegno
+  block:                                # le proposte del modulo «Copia per una nuova progettazione»
+    let pr = cartelle[indicePrincipale()]
+    m["copia"] = %*{"dove": doveProposto(pr), "nome": nomeProposto(pr, oggiTesto())}
   m["chi"] = %leggiChi()                # l'ultimo «Chi decide», valore iniziale della finestra «Nuova decisione»
   m["rinvioScelto"] = %*{"file": rinvioPerFile, "percorso": rinvioScelto, "mostra": rinvioMostra, "errore": rinvioErrore, "usati": rinvioUsati, "libero": rinvioLibero}
   for o in m["nomi"]:                   # : di quale cartella è la dichiarazione (il percorso: l'etichetta la calcola la pagina) (i file sono unici fra le cartelle lette)
@@ -796,6 +816,7 @@ proc esitoJson(ok: bool, testo: string): JsonNode =
   if dentroDopo: result["dentro"] = %true
   if fileCambiatoFuori: result["cambiato"] = %true             # la pagina chiude il modulo aperto
   if completaEsito != nil: result["completa"] = completaEsito
+  if not ok and offertaNb != nil: result["offerta"] = offertaNb
   # 005:2:7 (pezzo 6) Se l'errore parla di righe precise, la pagina apre la casella di testo su di esse
   if not ok and rifCasella.da > 0:
     result["casella"] = %*{"tipo": rifCasella.tipo, "nome": rifCasella.nome, "da": rifCasella.da, "a": rifCasella.a}
@@ -931,12 +952,13 @@ proc assicuraCsc(nome: string): string =
 
 type Composizione = proc(raw: string, j: JsonNode, errore: var string): string
 
-proc modificaFile(file: string, comp: Composizione): string =
-  ## Legge il file, lo ricontrolla (deve essere ancora quello), compone il testo nuovo e lo salva con la sua impronta.
+proc preparaFile(file: string, comp: Composizione, imp, nuovo: var string): string =
+  ## Legge il file, lo ricontrolla (deve essere ancora quello) e compone il testo nuovo, senza scriverlo: `imp` è l'impronta di quello che si è letto.
+  ## «Nuova versione» su più file prepara tutti i file prima di scriverne uno.
   var raw: string
   try: raw = readFile(percorso(file))
   except IOError: return tx(kNonRiescoLeggere, file)
-  let imp = "sha256:" & toLowerAscii($secureHash(Sha_256, raw))
+  imp = "sha256:" & toLowerAscii($secureHash(Sha_256, raw))
   if fileSaltato(file): return tx(kFileSaltato, file)
   # l'impronta attesa è quella che la persona aveva davanti (prima della rilettura dell'azione); per un file già scritto da questa
   # stessa azione è quella scritta (`Modifica.dopo`). Se il disco è diverso non si scrive: la pagina si ridisegna col file com'è adesso (CF3)
@@ -952,9 +974,15 @@ proc modificaFile(file: string, comp: Composizione): string =
   if j == nil: return m
   if j["impronta"].getStr != imp: return tx(kFileCambiatoLeggevo, file)
   var errore = ""
-  let nuovo = comp(raw, j, errore)
+  nuovo = comp(raw, j, errore)
   if errore.len > 0: return errore
-  salva(file, imp, nuovo)
+
+proc modificaFile(file: string, comp: Composizione): string =
+  ## Legge il file, lo ricontrolla (deve essere ancora quello), compone il testo nuovo e lo salva con la sua impronta.
+  var imp, nuovo: string
+  result = preparaFile(file, comp, imp, nuovo)
+  if result.len > 0: return
+  result = salva(file, imp, nuovo)
 
 proc modificaEntita(entita: string, comp: Composizione): string =
   let file = fileDiEntita(entita)
@@ -971,6 +999,99 @@ proc modificaScheda(tipo, nome: string, comp: Composizione): string =
   if file.len == 0: return tx(kNonTrovoCartella, nome)
   modificaFile(file, comp)
 
+proc rimettiScritti(): string                 # definita più sotto (005:3:9)
+
+type VoceNv = object
+  tipoB, nome, versione, file: string
+  ids: seq[string]
+
+proc ripetiTesto(r: JsonNode): string =
+  ## La frase «Ora si può ripetere: …» per l'azione bloccata che la pagina ricorda: chiave e argomenti, tutti già controllati dalla forma.
+  if r.kind != JArray or r.len < 2: return ""
+  let k = r[0].getStr
+  proc ar(i: int): string = (if i < r.len: r[i].getStr else: "")
+  let frase = case k
+    of "togli_entita": tx(kRipTogliEntita, ar(1))
+    of "togli_csc": tx(kRipTogliCsc, ar(1))
+    of "sposta": tx(kRipSposta, ar(1), ar(2))
+    of "porta_fuori": tx(kRipPortaFuori, ar(1), ar(2))
+    of "ordine": tx(kRipOrdine, ar(1))
+    of "rinomina": tx(kRipRinomina, ar(1), ar(2))
+    else: ""
+  if frase.len == 0: "" else: tx(kRipetiAzione, frase)
+
+proc nuovaVersioneVoci(a: JsonNode): string =
+  ## «Nuova versione» di uno o più blocchi, anche di file diversi, come una sola azione. Prima si compongono tutti i
+  ## file (impronta e testo nuovo, niente scritto); poi una `bcdd save --expect` per file, nell'ordine delle voci. Se una save non riesce, `rimettiScritti`
+  ## (con `nvInCorso`) rimette i file già scritti con `save --undo`. La forma di prima, un blocco solo (`tipo`, `nome`, `versione`, `righe`), è una voce.
+  var voci: seq[VoceNv]
+  var frase = a["frase"].getStr.strip
+  proc voce(tipo, nome, versione: string, righe: JsonNode): VoceNv =
+    result = VoceNv(tipoB: (if tipo == "entita": "ENTITY" else: "CSC"), nome: nome, versione: versione,
+      file: (if tipo == "entita": fileDiEntita(nome) else: fileDiCsc(nome)))
+    for x in righe: result.ids.add x.getStr
+  if a.hasKey("voci"):
+    for x in a["voci"]: voci.add voce(x["tipo"].getStr, x["nome"].getStr, x["versione"].getStr.strip, x["righe"])
+  else:
+    voci.add voce(a["tipo"].getStr, a["nome"].getStr, a["versione"].getStr, a["righe"])
+  if voci.len == 0: return tx(kAzioneSconosciuta)
+  for v in voci:
+    if v.file.len == 0: return tx(kNonTrovoCartella, v.nome)
+  result = validaCommento(frase)
+  if result.len > 0: return
+  var ordineFile: seq[string]
+  for v in voci:
+    if v.file notin ordineFile: ordineFile.add v.file
+  var piani: seq[(string, string, string)]            # file, impronta letta, testo nuovo
+  for f in ordineFile:
+    var mie: seq[VoceNv]
+    for v in voci:
+      if v.file == f: mie.add v
+    # i blocchi di uno stesso file dal fondo: una riga inserita sotto non sposta quelle dei blocchi sopra, quindi i numeri di riga del `check` letto restano validi
+    let comp = proc(raw: string, j: JsonNode, errore: var string): string =
+      var ordinate = mie
+      ordinate.sort(proc (x, y: VoceNv): int =
+        let bx = bloccoDi(j, x.tipoB, x.nome)
+        let by = bloccoDi(j, y.tipoB, y.nome)
+        cmp(if by == nil: 0 else: by["da"].getInt, if bx == nil: 0 else: bx["da"].getInt))
+      var testo = raw
+      for v in ordinate:
+        testo = nuovaVersione(testo, j, v.tipoB, v.nome, v.versione, frase, v.ids, errore)
+        if errore.len > 0:
+          if voci.len > 1: errore = v.nome & ": " & errore         # NM6: il messaggio nomina il blocco
+          return
+      testo
+    var imp, nuovo = ""
+    result = preparaFile(f, comp, imp, nuovo)
+    if result.len > 0: return
+    piani.add (f, imp, nuovo)
+  var n = 0
+  for (f, imp, nuovo) in piani:
+    inc n
+    when defined(bcddEditorProva):
+      # solo la versione di prova: `ostacolo:N` cambia fuori il file della N-esima scrittura un attimo prima di salvarlo, così `bcdd save` la rifiuta (AC-710)
+      let gancio = getEnv("BCDD_EDITOR_PROVA_NV")                  # nome solo nella versione di prova
+      if gancio == "ostacolo:" & $n:
+        try:
+          let h = open(percorso(f), fmAppend)
+          h.write "\n"
+          h.close()
+        except IOError: discard
+    result = salva(f, imp, nuovo)
+    if result.len > 0: return result & rimettiScritti()
+  when defined(bcddEditorProva):
+    # solo la versione di prova: `dopo:FILE` cambia fuori quel file appena finite le scritture, per provare «Torna indietro» con un file cambiato (AC-711)
+    let gancioDopo = getEnv("BCDD_EDITOR_PROVA_NV")                  # nome solo nella versione di prova
+    if gancioDopo.startsWith("dopo:"):
+      try:
+        let h = open(percorso(gancioDopo[5 .. ^1]), fmAppend)
+        h.write "-- cambiato dopo\n"
+        h.close()
+      except IOError: discard
+  if a.hasKey("ripeti"):
+    let rp = ripetiTesto(a["ripeti"])
+    if rp.len > 0: notaEsito = rp
+
 proc entitaJ(nome: string): JsonNode =
   ## Il banco si costruisce una volta e si legge com'è: niente `$` e parseJson di mezzo.
   let m = buildBanco(titoloCartella, caricati)
@@ -981,6 +1102,14 @@ proc parteDi(e: JsonNode, parte: string): JsonNode =
   if e == nil: return nil
   for p in e["parti"]:
     if p["parte"].getStr == parte: return p
+
+proc parteDiRiga(e: JsonNode, parte, riga: string): JsonNode =
+  ## La parte del modello con quel nome alla riga indicata (`riga` di sole cifre): le scelte di una variante ripetono i nomi,
+  ## la riga no. nil se a quella riga non c'è una parte con quel nome.
+  if e == nil or riga.len == 0 or not riga.allCharsInSet({'0' .. '9'}): return nil
+  let n = parseInt(riga)
+  for p in e["parti"]:
+    if p["parte"].getStr == parte and p["riga"].getInt == n: return p
 
 proc rileggi(): string =
   let (c, m) = scansiona()
@@ -1061,7 +1190,7 @@ proc rimettiScritti(): string =
   var r = ""
   if altri:
     ultima = modifiche
-    ultimaVersione = false
+    ultimaVersione = nvInCorso                        # dopo «Nuova versione» la save normale rifiuterebbe di rimettere righe approvate: `save --undo`
     r = annullaUltima()
     (ultima, descrUltima, ultimaVersione) = precedente
     notaEsito = ""                                   # la nota di `annullaUltima` sui file che restano è già in `resta`: l'esito è un errore e porta solo questa frase
@@ -1108,7 +1237,9 @@ proc scriviCompleta(a: JsonNode): string =
   except IOError: return tx(kNonRiescoLeggere, file)
   var acc = newJArray()
   for x in a["accettate"]: acc.add x
-  let (o, e, c) = eseguiBcdd(@["refine", "--json", "--accept", file], $(%*{"accettate": acc}))
+  var ingresso = %*{"accettate": acc}
+  if a.hasKey("corrette") and a["corrette"].len > 0: ingresso["corrette"] = a["corrette"]       # le righe modificate dalla persona; i controlli li rifà `bcdd`
+  let (o, e, c) = eseguiBcdd(@["refine", "--json", "--accept", file], $ingresso)
   # ciò che è cambiato davvero, anche se il comando è finito male a metà (il CSC scritto e il dialogo no)
   try:
     let cscDopo = readFile(percorso(file))
@@ -1135,6 +1266,8 @@ proc scriviCompleta(a: JsonNode): string =
   if c == 1 and j != nil and j.kind == JObject and j.hasKey("errore") and j["errore"].kind == JString and
       j["errore"].getStr in ["file_cambiato", "dialogo_non_scritto"]:
     completaEsito = %*{"stato": "copia", "uscita": j}
+  elif c == 2 and j != nil and j.kind == JObject and j.hasKey("errore") and j["errore"].kind == JString and j["errore"].getStr == "corretta_rifiutata":
+    completaEsito = %*{"stato": "corretta_rifiutata", "uscita": j}                  # niente scritto, giro aperto: la pagina riapre il modulo di quella riga
   else:
     completaEsito = %*{"stato": "riprova"}
   e.strip(leading = false, chars = {'\n'})
@@ -1154,8 +1287,6 @@ proc restaPerProfilo(file, tipo, nome: string): string =
       return tx(kRestanoDaApprovareProfilo, c["nome"].getStr)
 
 var registrataNota = ""                  # la nota dell'esito per la decisione registrata (e il rinvio scritto)
-
-proc oggiTesto(): string = now().format("yyyy-MM-dd")
 
 proc registraDecisione(a: JsonNode, file: string): string =
   ## : con `nuova` nell'azione, prima di `ratify` si scrive la riga nel registro (e, se serve, il rinvio).
@@ -1432,6 +1563,50 @@ proc togliProfilo(a: JsonNode): string =
       if j["rapporto"]["ipotesi"].len == 0 and j["blocchi"].len > 0 and j["blocchi"][0]["stato"].getStr == "contratto": return tx(kProfiloApprovatoBreve)
   togliFile(file)
 
+proc aggiungiVarianteAzione(a: JsonNode): string =
+  ## «Nuova variante»: i controlli prima di scrivere (e prima di creare le entità nuove), poi le eventuali entità nuove
+  ## (`bcdd new`, come «+ Parte») e una sola `bcdd save` sul file dell'entità. Ogni passo che non riesce rimette quelli già fatti (RS1; le entità create restano, RS2).
+  let ent = a["entita"].getStr
+  let modo = a["modo"].getStr
+  let gruppo = a["gruppo"].getStr
+  let molt = a["molt"].getStr
+  if not nomeValido(gruppo): return tx(kNomeNonValidoMin, gruppo)
+  let errM = controlloMolt(molt)
+  if errM.len > 0: return errM
+  var scelte: seq[SceltaNuova]
+  var nuove: seq[(string, string)]                       # le entità da creare: (nome, scopo)
+  for x in a["scelte"]:
+    let sc = SceltaNuova(scelta: x["scelta"].getStr, parte: x["parte"].getStr, tipo: x["tipo"].getStr, molt: molt)
+    for n in [sc.scelta, sc.parte, sc.tipo]:
+      if not nomeValido(n): return tx(kNomeNonValidoMin, n)
+    if sc.tipo == ent: return tx(kNonParteDiSe, ent)
+    let scopo = x["scopo"].getStr
+    if scopo.len > 0:
+      if sc.tipo notin nuove.mapIt(it[0]): nuove.add (sc.tipo, scopo)
+    elif fileDiEntita(sc.tipo).len == 0: return tx(kNonCEEntitaCartella, sc.tipo)
+    scelte.add sc
+  let file = fileDiEntita(ent)
+  if file.len == 0: return tx(kNonTrovoEntitaCartella, ent)
+  # prova a secco sul testo di adesso: nessuna scrittura e nessuna entità creata se un controllo non passa
+  var raw: string
+  try: raw = readFile(percorso(file))
+  except IOError: return tx(kNonRiescoLeggere, file)
+  var jf: JsonNode = nil
+  for (f, j) in caricati:
+    if f == file: jf = j
+  if jf == nil: return tx(kNonTrovoEntitaCartella, ent)
+  var errore = ""
+  discard aggiungiVariante(raw, jf, ent, modo, gruppo, scelte, errore)
+  if errore.len > 0: return errore
+  for (nome, scopo) in nuove:
+    result = creaEntita(nome, scopo)
+    if result.len > 0: return result & rimettiScritti()
+    let r = rileggi()
+    if r.len > 0: return r & rimettiScritti()
+  result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
+    aggiungiVariante(raw, j, ent, modo, gruppo, scelte, errore))
+  if result.len > 0: result = result & rimettiScritti()        # RS1: le entità nuove restano (RS2)
+
 proc eseguiAzione(a: JsonNode): string =
   ## 005:3:2 Ritorna il messaggio d'errore, o "" se l'azione è riuscita. Si ferma al primo passo che non riesce.
   let az = a["azione"].getStr
@@ -1495,7 +1670,9 @@ proc eseguiAzione(a: JsonNode): string =
     let parte = a["parte"].getStr
     let e = entitaJ(ent)
     if parteDi(e, parte) == nil: return tx(kNonTrovoParteIn, parte, ent)
-    if e["approvata"].getBool: return tx(kRigheApprovateOrdine, ent)
+    if e["approvata"].getBool:
+      offertaNb = %*{"voci": [{"tipo": "entita", "nome": ent}], "ripeti": ["ordine", ent]}
+      return tx(kRigheApprovateOrdine, ent)
     let prima = a["verso"].getStr == "prima"
     let riga = parseInt(a["riga"].getStr)
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
@@ -1505,17 +1682,18 @@ proc eseguiAzione(a: JsonNode): string =
     let ent = a["entita"].getStr
     let parte = a["parte"].getStr
     let molt = a["molt"].getStr
-    if parteDi(entitaJ(ent), parte) == nil: return tx(kNonTrovoParteIn, parte, ent)
+    if parteDiRiga(entitaJ(ent), parte, a["riga"].getStr) == nil: return tx(kNonTrovoParteIn, parte, ent)
     let errM = controlloMolt(molt)
     if errM.len > 0: return errM
+    let riga = parseInt(a["riga"].getStr)
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
-      cambiaMolteplicita(raw, j, ent, parte, molt, errore))
+      cambiaMolteplicita(raw, j, ent, parte, molt, errore, riga))
   of "passa":
     let ent = a["entita"].getStr
     let csc = a["csc"].getStr
     let lato = a["lato"].getStr
     let e = entitaJ(ent)
-    let p = parteDi(e, a["parte"].getStr)
+    let p = parteDiRiga(e, a["parte"].getStr, a["riga"].getStr)
     if p == nil: return tx(kNonTrovoParteIn, a["parte"].getStr, ent)
     let tipo = p["entita"].getStr
     result = modificaEntita(tipo, proc(raw: string, j: JsonNode, errore: var string): string =
@@ -1524,10 +1702,10 @@ proc eseguiAzione(a: JsonNode): string =
     let ent = a["entita"].getStr
     let csc = a["csc"].getStr
     let e = entitaJ(ent)
-    let po = parteDi(e, a["offre"].getStr)
-    let pu = parteDi(e, a["usa"].getStr)
+    let po = parteDiRiga(e, a["offre"].getStr, a["riga_offre"].getStr)
+    let pu = parteDiRiga(e, a["usa"].getStr, a["riga_usa"].getStr)
     if po == nil or pu == nil: return tx(kDuePartiDi, ent)
-    if po["parte"].getStr == pu["parte"].getStr: return tx(kOffreUsaDiverse)
+    if po["riga"].getInt == pu["riga"].getInt: return tx(kOffreUsaDiverse)
     result = assicuraCsc(csc)
     if result.len > 0: return result & rimettiScritti()
     let tOff = po["entita"].getStr
@@ -1577,7 +1755,7 @@ proc eseguiAzione(a: JsonNode): string =
       if result.len > 0: result = result & rimettiScritti()        # RS1
   of "scollega_passaggio":
     let ent = a["entita"].getStr
-    let p = parteDi(entitaJ(ent), a["parte"].getStr)
+    let p = parteDiRiga(entitaJ(ent), a["parte"].getStr, a["riga"].getStr)
     if p == nil: return tx(kNonTrovoParteIn, a["parte"].getStr, ent)
     let tipo = p["entita"].getStr
     let csc = a["csc"].getStr
@@ -1588,8 +1766,8 @@ proc eseguiAzione(a: JsonNode): string =
     let ent = a["entita"].getStr
     let csc = a["csc"].getStr
     let e = entitaJ(ent)
-    let po = parteDi(e, a["offre"].getStr)
-    let pu = parteDi(e, a["usa"].getStr)
+    let po = parteDiRiga(e, a["offre"].getStr, a["riga_offre"].getStr)
+    let pu = parteDiRiga(e, a["usa"].getStr, a["riga_usa"].getStr)
     if po == nil or pu == nil: return tx(kDuePartiDi, ent)
     let tOff = po["entita"].getStr
     let tu = pu["entita"].getStr
@@ -1602,10 +1780,14 @@ proc eseguiAzione(a: JsonNode): string =
       togliPubblico(raw, j, tu, csc, "USES", errore))
     if result.len > 0: result = result & rimettiScritti()          # RS1
   of "togli_parte":
+    # per riga, non per nome: toglie solo la riga della parte, anche dentro una variante
     let ent = a["entita"].getStr
     let parte = a["parte"].getStr
+    let riga = parseInt(a["riga"].getStr)
     result = modificaEntita(ent, proc(raw: string, j: JsonNode, errore: var string): string =
-      togliParte(raw, j, ent, parte, errore))
+      togliParteRiga(raw, j, ent, parte, riga, errore))
+  of "variante":
+    result = aggiungiVarianteAzione(a)
   of "porta_fuori":
     # 005:3:13 Portare fuori un posto è togliere la sua riga dall'entità che lo contiene (una save); poi si sceglie l'entità portata fuori
     let ent = a["entita"].getStr
@@ -1672,6 +1854,7 @@ proc eseguiAzione(a: JsonNode): string =
     let m = buildBanco(titoloCartella, caricati)
     var contenitori: seq[string]
     var posti: seq[seq[string]]
+    var bloccanti: seq[JsonNode]
     for e in m["entita"]:
       var mie: seq[string]
       for p in e["parti"]:
@@ -1680,12 +1863,22 @@ proc eseguiAzione(a: JsonNode): string =
           if p.hasKey("variante") and p["variante"].kind == JObject and e["nome"].getStr != ent: return tx(kPostoInVariante, e["nome"].getStr, p["parte"].getStr, ent)
           mie.add p["parte"].getStr
       if e["nome"].getStr == ent:
-        if e["approvata"].getBool: return tx(kRigheApprovateNonSiToglie, ent)
+        if e["approvata"].getBool: bloccanti.add e
         continue
       if mie.len > 0:
-        if e["approvata"].getBool: return tx(kRigheApprovatePostoQuindi, e["nome"].getStr, mie[0], ent)
+        if e["approvata"].getBool:
+          bloccanti.add e
+          continue
         contenitori.add e["nome"].getStr
         posti.add mie
+    if bloccanti.len > 0:
+      # tutti i bloccanti, non il primo: l'entità e ogni contenitore con righe approvate
+      var nomiB: seq[string]
+      var aMano: seq[string]
+      for e in bloccanti:
+        nomiB.add e["nome"].getStr
+        if e["manuali"].len > 0: aMano.add e["nome"].getStr & " (" & e["manuali"].mapIt($it.getInt).join(", ") & ")"
+      return tx(kTogliBloccataDa, ent, nomiB.join(", ")) & (if aMano.len > 0: " " & tx(kBloccantiAMano, aMano.join("; ")) else: "")
     for i, c in contenitori:
       let r0 = rileggi()
       if r0.len > 0: return r0 & rimettiScritti()
@@ -1735,13 +1928,7 @@ proc eseguiAzione(a: JsonNode): string =
   of "profilo_togli": result = togliProfilo(a)
   of "approva_blocco": result = approvaBlocco(a, vista)
   of "nuova_versione":
-    let tipo = a["tipo"].getStr
-    let nome = a["nome"].getStr
-    let tipoB = if tipo == "entita": "ENTITY" else: "CSC"
-    var ids: seq[string]
-    for x in a["righe"]: ids.add x.getStr
-    result = modificaScheda(tipo, nome, proc(raw: string, j: JsonNode, errore: var string): string =
-      nuovaVersione(raw, j, tipoB, nome, a["versione"].getStr, a["frase"].getStr.strip, ids, errore))
+    result = nuovaVersioneVoci(a)
   of "annulla":
     result = annullaUltima()
   of "csc_nuova":
@@ -1921,6 +2108,257 @@ proc gestisciCartelle(j: JsonNode) =
       elif errori.len > 0: esito = esitoJson(false, errori.join(" "))
       else: return                                   # annullata: niente cambia
   rinfresca(esito)
+
+
+# 005:4:4 «Copia per una nuova progettazione…». La pagina manda i campi del modulo (`copia_prova`: anteprima senza scrivere;
+# `copia`: la scrittura); tutto si decide qui, dal disco. Nessun `.csc` si scrive se non con `bcdd save --expect nuovo` (CP13); l'originale non cambia (CP18),
+# salvo la riga della decisione in fondo al registro (CP15). «Apri la copia» e «Resta qui» agiscono sul risultato che il programma ha ricordato, mai su percorsi
+# mandati dalla pagina.
+type RisCopia = object
+  errore: string                         # il primo rifiuto (nella lingua dell'editor), "" se si può copiare
+  nFile, nCartelle, nRighe: int
+  esclusi: seq[string]                   # CP5: i file che `bcdd` non legge, non copiati
+  registro: string                       # il registro come lo vede la persona, "" se la copia non ne ha (CP14)
+  decisione: string                      # D-c, "" senza registro
+  piano: PianoCopia
+  fileP: string                          # il file `.csc` che dice qual è il registro (della cartella principale)
+  nuova: Nuova                           # la riga di decisione di CP15
+  dirR: string
+
+var
+  copiaApri: seq[string]                 # il risultato dell'ultima copia riuscita: le cartelle da aprire con «Apri la copia» (la prima è la destinazione)
+  copiaNota = ""                         # e il suo messaggio
+
+proc etichettaCopia(i: int, n: string): string =
+  if cartelle.len > 1: extractFilename(cartelle[i]) & "/" & n else: n
+
+proc costruisciCopia(doveCopia, nome, frase, chi: string, scrivi: bool): RisCopia =
+  ## O-2 (scelta (a)): solo i `.csc` e le loro note, nel ciclo qui sotto; O-3 (scelta (a)): i `VERSION` restano, `testoCopia` non li tocca.
+  ## CP3-CP15: i file da copiare e le righe che tornano da approvare (sempre, per l'anteprima), poi i controlli (il primo rifiuto in `errore`) e, con `scrivi`
+  ## e senza rifiuti, il piano completo (testi, note, rinvii e riga di decisione). Non scrive niente.
+  let iP = indicePrincipale()
+  let oggi = oggiTesto()
+  var letti: seq[(int, string, string, JsonNode)]
+  for (i, n) in tuttiCsc:
+    let fuori = (dove.getOrDefault(n, -1) != i)
+    var raw = ""
+    try: raw = readFile(cartelle[i] / n)
+    except IOError:
+      result.errore = tx(kNonRiescoLeggere, n)
+      return
+    let imp = improntaDi(raw)
+    var j: JsonNode = nil
+    if not fuori:
+      if fileSaltato(n):
+        result.esclusi.add etichettaCopia(i, n)
+        continue
+      if scrivi and vistaFile.getOrDefault(n, imp) != imp:
+        fileCambiatoFuori = true
+        result.errore = tx(kFileCambiatoLetto, n)
+        return
+      let (jj, m) = leggiFile(n)
+      if jj == nil:
+        if comandoInterrotto:
+          result.errore = m
+          return
+        result.esclusi.add etichettaCopia(i, n)
+        continue
+      if jj["impronta"].getStr != imp:
+        result.errore = tx(kFileCambiatoLeggevo, n)
+        return
+      j = jj
+    else:
+      # un nome che sta in più cartelle: la lettura dell'editor tiene il primo, ma la copia porta anche gli altri (CP5), controllati nella loro cartella
+      let (o, _, c) = eseguiBcdd(argomentiCheck(n, cartelle, i), "", cartelle[i])
+      if comandoInterrotto:
+        result.errore = tx(kNonRiescoLeggere, n)
+        return
+      let l = if c in [0, 1]: leggiUscita(programma, n, o, c) else: Lettura()
+      if not l.ok:
+        result.esclusi.add etichettaCopia(i, n)
+        continue
+      j = l.json
+    letti.add (i, n, raw, j)
+    result.nRighe += testoCopia(raw, j, "", "", oggi, "x", lingua).righe
+  result.nFile = letti.len
+  var conFile = initHashSet[int]()
+  for (i, _, _, _) in letti: conFile.incl i
+  result.nCartelle = conFile.len
+  if letti.len == 0:
+    result.errore = tx(kCopiaNienteFile)
+    return
+  # O-1 (scelta (a)): un registro solo, quello d'origine, con un rinvio nella copia e una riga di decisione. Per un'altra scelta si cambia questo pezzo
+  # (il registro, `registroDiFile`) e i rinvii in fondo a questa procedura. CP14: il registro d'origine, dal file della cartella principale (altrimenti da un file qualsiasi)
+  let fin = fileInTutti()
+  result.fileP = ""
+  for (f, _) in caricati:
+    if dove.getOrDefault(f, -1) == iP:
+      result.fileP = f
+      break
+  if result.fileP.len == 0 and caricati.len > 0: result.fileP = caricati[0][0]
+  var reg = RegistroCopia(stato: "senza")
+  if result.fileP.len > 0: reg = registroDiFile(fin, result.fileP, paroleRiservate, principale = principaleAss)
+  let (rel, eStr) = strutturaCopia(cartelle, iP)
+  var err = eStr
+  var dest, lav = ""
+  if err.len == 0:
+    let (d, l, e) = validaDestinazione(doveCopia, nome, cartelle, iP)
+    err = e
+    dest = d
+    lav = l
+  if err.len == 0: err = fraseCopiaValida(frase)
+  if err.len == 0 and reg.stato == "rifiuto": err = reg.errore
+  if reg.stato == "ok":
+    result.registro = reg.mostra
+    result.decisione = "D-" & $reg.libero
+    result.dirR = parentDir(reg.dove)
+  if err.len == 0 and reg.stato == "ok":
+    let relP = relativePath(veroPercorso(cartelle[iP]), result.dirR).replace('\\', '/')
+    let relD = relativePath(dest, result.dirR).replace('\\', '/')
+    let (_, e) = campiPuliti(Nuova(id: result.decisione, data: oggi, chi: chi, cosa: tx(kRegCopia, if relP.len == 0: "." else: relP, if relD.len == 0: "." else: relD),
+      perche: frase.strip, stato: "chiuso"))
+    err = e
+    if err.len == 0:
+      result.nuova = Nuova(id: result.decisione, data: oggi, chi: chi, cosa: tx(kRegCopia, if relP.len == 0: "." else: relP, if relD.len == 0: "." else: relD),
+        perche: frase.strip, stato: "chiuso")
+  result.errore = err
+  if err.len > 0 or not scrivi: return
+  # il piano completo
+  result.piano = PianoCopia(destinazione: dest, lavoro: lav, rel: rel)
+  for (i, n, raw, j) in letti:
+    let origine = relativePath(veroPercorso(cartelle[i]) / n, if rel[i].len > 0: dest / rel[i] else: dest).replace('\\', '/')
+    let (testo, righe) = testoCopia(raw, j, origine, result.decisione, oggi, frase, lingua)
+    var fc = FileCopia(cartella: i, nome: n, testo: testo, righe: righe)
+    let fn = cartelle[i] / nomeFileNote(n)
+    if fileExists(fn):
+      try:
+        fc.note = readFile(fn)
+        fc.haNote = true
+      except IOError: discard
+    result.piano.file.add fc
+  if reg.stato == "ok": result.piano.rinvii.add ("", veroPercorso(reg.dove))
+  for k in 0 ..< cartelle.len:
+    if k == iP: continue
+    var fk = ""
+    for (f, _) in caricati:
+      if dove.getOrDefault(f, -1) == k:
+        fk = f
+        break
+    if fk.len == 0: continue
+    let rk = registroDiFile(fin, fk, paroleRiservate, principale = principaleAss)
+    if rk.stato == "ok" and (reg.stato != "ok" or rk.chiave != reg.chiave): result.piano.rinvii.add (rel[k], veroPercorso(rk.dove))
+  azzeraRif()
+
+proc aggiornaCopia(payload: JsonNode) =
+  ## La risposta alla pagina (`bcddCopia`): come per la rinomina, il disegno successivo (e, nella versione di prova, il clic successivo) aspetta questo.
+  inc numDisegno
+  traccia("disegno " & $numDisegno & " copia")
+  traccia("risposta copia " & $payload)
+  let chiamata = "bcddCopia(" & escapeJson($payload) & ");"
+  when defined(bcddEditorProva):
+    valuta(chiamata, "document.body.textContent + bcddProvaStato()", cbDisegno, numDisegno)
+  else:
+    valuta(chiamata, "", cbDisegno, numDisegno)
+
+proc campiCopia(j: JsonNode): JsonNode =
+  %*{"dove": j["dove"].getStr, "nome": j["nome"].getStr, "frase": j["frase"].getStr, "chi": j["chi"].getStr}
+
+proc gestisciCopia(j: JsonNode) =
+  let az = j["azione"].getStr
+  case az
+  of "copia_scegli":
+    let sc = scegliCartelle(tx(kCopiaScegliTitolo), tx(kScegliAnnulla), tx(kScegliApri), j["dove"].getStr)
+    if not sc.ok:
+      rinfresca(esitoJson(false, tx(kEsciDisplay)))
+      return
+    let scelta = if sc.cartelle.len > 0: percorsoPulito(sc.cartelle[0]) else: ""
+    aggiornaCopia(%*{"fase": "dove", "dove": scelta})
+  of "copia_prova":
+    let r = costruisciCopia(j["dove"].getStr, j["nome"].getStr, j["frase"].getStr, j["chi"].getStr, false)
+    var p = campiCopia(j)
+    p["fase"] = %"prova"
+    p["errore"] = %r.errore
+    p["nFile"] = %r.nFile
+    p["nCartelle"] = %r.nCartelle
+    p["nRighe"] = %r.nRighe
+    p["registro"] = %r.registro
+    p["decisione"] = %r.decisione
+    p["esclusi"] = %r.esclusi
+    aggiornaCopia(p)
+  of "copia":
+    var p = campiCopia(j)
+    p["fase"] = %"errore"
+    let gb = giornaleBlocca()
+    if gb.len > 0:
+      p["testo"] = %gb
+      aggiornaCopia(p)
+      return
+    vistaFile = initTable[string, string]()                       # CF1: i file come la persona li aveva davanti
+    for (f, jj) in caricati: vistaFile[f] = jj["impronta"].getStr
+    var r = costruisciCopia(j["dove"].getStr, j["nome"].getStr, j["frase"].getStr, j["chi"].getStr, true)
+    if r.errore.len > 0:
+      p["testo"] = %r.errore
+      fileCambiatoFuori = false                      # la rilettura la fa il ritorno del fuoco (la firma delle cartelle è cambiata); qui basta dirlo nel modulo
+      aggiornaCopia(p)
+      return
+    # CP15: prima la riga della decisione (il registro d'origine riceve solo questa riga, in fondo), poi i file
+    var decisioneScritta = false
+    if r.decisione.len > 0:
+      let e = registra(fileInTutti(), r.fileP, r.nuova, oggiTesto(), paroleRiservate, $lingua, "", principale = principaleAss)
+      azzeraRif(); azzera(cacheNote)
+      if not e.ok:
+        p["testo"] = %e.errore
+        aggiornaCopia(p)
+        return
+      decisioneScritta = true
+      discard ricordaChi(r.nuova.chi.strip)
+    var ostacolo = 0
+    when defined(bcddEditorProva):
+      let gancio = getEnv("BCDD_EDITOR_PROVA_COPIA")                  # nome solo nella versione di prova: `ostacolo:N` fa rifiutare la N-esima `save` (AC-700)
+      if gancio.startsWith("ostacolo:"):
+        try: ostacolo = parseInt(gancio[9 .. ^1])
+        except ValueError: discard
+    let salvaCb = proc (dir, file, testo: string): string =
+      let (_, e, c) = eseguiBcdd(@["save", file, "--expect", "nuovo"], testo, dir)
+      if c != 0: e.strip(leading = false, chars = {'\n'}) else: ""
+    let motivo = scriviCopia(r.piano, $lingua, salvaCb, ostacolo)
+    try: setCurrentDir(cartelle[cartellaSel])
+    except OSError: discard
+    if motivo.len > 0:
+      p["testo"] = %(tx(kCopiaNonRiuscita, motivo, r.piano.destinazione) & (if decisioneScritta: " " & tx(kCopiaDecisioneResta, r.decisione) else: ""))
+      aggiornaCopia(p)
+      return
+    var righe = 0
+    for f in r.piano.file: righe += f.righe
+    copiaNota = if decisioneScritta: tx(kCopiaFatta, r.piano.destinazione, r.piano.file.len, righe, r.decisione)
+      else: tx(kCopiaFattaSenzaRegistro, r.piano.destinazione, r.piano.file.len, righe)
+    if r.esclusi.len > 0: copiaNota.add " " & tx(kCopiaNonCopiati, r.esclusi.join(", "))
+    copiaApri = @[]
+    for k in 0 ..< cartelle.len:
+      copiaApri.add (if r.piano.rel[k].len > 0: r.piano.destinazione / r.piano.rel[k] else: r.piano.destinazione)
+    p["fase"] = %"fatto"
+    p["testo"] = %copiaNota
+    aggiornaCopia(p)
+  of "copia_apri":
+    if copiaApri.len == 0: return
+    azzeraRif(); azzera(cacheNote)
+    cartelle = copiaApri
+    chiaveMemoria = copiaApri[indicePrincipale()]
+    principaleAss = percorsoPulito(chiaveMemoria)
+    cartellaSel = 0
+    ricordaInsieme()
+    titoloCartella = titoloDa(cartelle[0])
+    rinvioScelto = ""; rinvioPerFile = ""; rinvioErrore = ""; rinvioMostra = ""; rinvioUsati = @[]; rinvioLibero = 0
+    ultima = @[]                          # «Torna indietro» non agisce mai sui file della copia con un'azione fatta sull'originale
+    descrUltima = ""
+    let nota = copiaNota
+    copiaApri = @[]
+    rinfresca(esitoJson(true, nota))
+  else:                                  # copia_resta
+    azzeraRif(); azzera(cacheNote)
+    let nota = copiaNota
+    copiaApri = @[]
+    rinfresca(esitoJson(true, nota))
 
 # 005:4:5 La rinomina. Nessuna regola è calcolata qui: l'anteprima e la scrittura sono `bcdd rename`
 # (`--dry-run --json`, poi `--expect IMPRONTA`, con le `--dir` come per `check` e `ratify`); la pagina riceve l'oggetto `bcdd-rename` versione 1 com'è.
@@ -2297,6 +2735,12 @@ proc senzaNuova(j: JsonNode): JsonNode =
   for k, v in j:
     if k != "nuova": result[k] = v
 
+proc senzaScelte(j: JsonNode): JsonNode =
+  ## Il messaggio `variante` senza `scelte` (un elenco di oggetti): il resto si controlla come le altre azioni.
+  result = newJObject()
+  for k, v in j:
+    if k != "scelte": result[k] = v
+
 proc nuovaOk(j: JsonNode, decisione: string): bool =
   ## `nuova` è facoltativo; se c'è ha esattamente i campi della finestra «Nuova decisione», tutti stringhe, di misura ragionevole
   ## (il merito lo controlla edreg), e l'ID è lo stesso `decisione` dell'azione. `rinvio` vale `1` (usa il file scelto, che sta in Nim) o è vuoto.
@@ -2306,6 +2750,8 @@ proc nuovaOk(j: JsonNode, decisione: string): bool =
   n["id"].getStr == decisione and n["data"].getStr.len <= 10 and n["chi"].getStr.len <= 400 and n["cosa"].getStr.len <= 8000 and
     n["perche"].getStr.len <= 4000 and n["stato"].getStr in ["chiuso", "aperto", "incorso"] and n["rinvio"].getStr in ["", "1"] and
     n["atteso"].getStr.len <= 1024
+
+const ripetiChiavi = ["togli_entita", "togli_csc", "sposta", "porta_fuori", "ordine", "rinomina"]    # le azioni che «Nuova versione» sblocca
 
 proc messaggioValido(j: JsonNode): bool =
   ## Il ponte accetta solo le cinque azioni del banco, con i campi esatti, tutti stringhe e di forma ammessa.
@@ -2317,6 +2763,14 @@ proc messaggioValido(j: JsonNode): bool =
   of "cartella_aggiungi", "cartella_sotto":
     result = campiEsatti(j, ["azione", "indice"]) and j["indice"].getStr == "0"
   of "ricarica":
+    result = campiEsatti(j, ["azione"])
+  of "copia", "copia_prova":
+    # i quattro campi del modulo, tutti stringhe di misura ragionevole (il merito lo controlla il programma)
+    result = campiEsatti(j, ["azione", "dove", "nome", "frase", "chi"]) and j["dove"].getStr.len <= 4096 and j["nome"].getStr.len <= 255 and
+      j["frase"].getStr.len <= 2000 and j["chi"].getStr.len <= 400
+  of "copia_scegli":
+    result = campiEsatti(j, ["azione", "dove"]) and j["dove"].getStr.len <= 4096
+  of "copia_apri", "copia_resta":
     result = campiEsatti(j, ["azione"])
   of "apri_rif":
     result = campiEsatti(j, ["azione", "file", "chiave"]) and j["file"].getStr.len in 1 .. 255 and j["chiave"].getStr.len in 1 .. 400
@@ -2337,19 +2791,32 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(j, ["azione", "entita", "parte", "verso", "riga"]) and nome("entita") and nome("parte") and j["verso"].getStr in ["prima", "dopo"] and
       j["riga"].getStr.len in 1 .. 6 and j["riga"].getStr.allCharsInSet({'0' .. '9'})
   of "molteplicita":
-    result = campiEsatti(j, ["azione", "entita", "parte", "molt"]) and nome("entita") and nome("parte") and j["molt"].getStr.len <= 24
+    result = campiEsatti(j, ["azione", "entita", "parte", "molt", "riga"]) and nome("entita") and nome("parte") and j["molt"].getStr.len <= 24 and cifre(j["riga"].getStr)
   of "passa":
-    result = campiEsatti(j, ["azione", "entita", "csc", "lato", "parte"]) and nome("entita") and nome("csc") and nome("parte") and
-      j["lato"].getStr in ["OFFERS", "USES"]
+    result = campiEsatti(j, ["azione", "entita", "csc", "lato", "parte", "riga"]) and nome("entita") and nome("csc") and nome("parte") and
+      j["lato"].getStr in ["OFFERS", "USES"] and cifre(j["riga"].getStr)
   of "connettore":
-    result = campiEsatti(j, ["azione", "entita", "csc", "offre", "usa"]) and nome("entita") and nome("csc") and nome("offre") and nome("usa")
+    result = campiEsatti(j, ["azione", "entita", "csc", "offre", "usa", "riga_offre", "riga_usa"]) and nome("entita") and nome("csc") and nome("offre") and nome("usa") and
+      cifre(j["riga_offre"].getStr) and cifre(j["riga_usa"].getStr)
   of "scollega_passaggio":
-    result = campiEsatti(j, ["azione", "entita", "csc", "lato", "parte"]) and nome("entita") and nome("csc") and nome("parte") and
-      j["lato"].getStr in ["OFFERS", "USES"]
+    result = campiEsatti(j, ["azione", "entita", "csc", "lato", "parte", "riga"]) and nome("entita") and nome("csc") and nome("parte") and
+      j["lato"].getStr in ["OFFERS", "USES"] and cifre(j["riga"].getStr)
   of "scollega_accoppiamento":
-    result = campiEsatti(j, ["azione", "entita", "csc", "offre", "usa"]) and nome("entita") and nome("csc") and nome("offre") and nome("usa")
+    result = campiEsatti(j, ["azione", "entita", "csc", "offre", "usa", "riga_offre", "riga_usa"]) and nome("entita") and nome("csc") and nome("offre") and nome("usa") and
+      cifre(j["riga_offre"].getStr) and cifre(j["riga_usa"].getStr)
   of "togli_parte":
-    result = campiEsatti(j, ["azione", "entita", "parte"]) and nome("entita") and nome("parte")
+    result = campiEsatti(j, ["azione", "entita", "parte", "riga"]) and nome("entita") and nome("parte") and cifre(j["riga"].getStr)
+  of "variante":
+    # `scelte` è un elenco di oggetti (una voce per `scelta`, due per `gruppo`); le altre chiavi sono stringhe
+    result = j.len == 6 and j.hasKey("scelte") and j["scelte"].kind == JArray and campiEsatti(senzaScelte(j), ["azione", "entita", "modo", "gruppo", "molt"]) and
+      nome("entita") and nome("gruppo") and j["modo"].getStr in ["gruppo", "scelta"] and j["molt"].getStr.len <= 24 and
+      j["scelte"].len == (if j["modo"].getStr == "gruppo": 2 else: 1)
+    if result:
+      for x in j["scelte"]:
+        if x.kind != JObject or not campiEsatti(x, ["scelta", "parte", "tipo", "scopo"]): return false
+        for k in ["scelta", "parte", "tipo"]:
+          if not nomeValido(x[k].getStr): return false
+        if x["scopo"].getStr.len > 200: return false
   of "porta_fuori":
     result = campiEsatti(j, ["azione", "entita", "parte"]) and nome("entita") and nome("parte")
   of "metti_dentro":
@@ -2390,16 +2857,44 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(senzaNuova(j), ["azione", "file", "csc", "modo", "decisione"]) and j["file"].getStr.len in 5 .. 120 and nome("csc") and
       j["modo"].getStr in ["forme", "profilo"] and decisioneOk(j["decisione"].getStr) and nuovaOk(j, j["decisione"].getStr)
   of "nuova_versione":
-    result = j.len == 6 and j.hasKey("righe") and j["righe"].kind == JArray and j["righe"].len <= 60
-    if result:
-      var senzaRighe = newJObject()
+    if j.hasKey("voci"):
+      # `voci` è un elenco di oggetti (tipo, nome, file, versione e le righe da rimettere); `ripeti` (facoltativo) dice quale azione bloccata
+      # si può ripetere: [chiave, argomento...], solo per il messaggio d'esito (NB5)
+      var senzaVoci = newJObject()
       for k, v in j:
-        if k != "righe": senzaRighe[k] = v
-      result = campiEsatti(senzaRighe, ["azione", "tipo", "nome", "versione", "frase"]) and schedaBase(j) and
-        j["versione"].getStr.len <= 24 and j["frase"].getStr.len <= 800
-    if result:
-      for x in j["righe"]:
-        if x.kind != JString or not idRigaOk(x.getStr): return false
+        if k notin ["voci", "ripeti"]: senzaVoci[k] = v
+      result = j["voci"].kind == JArray and j["voci"].len in 1 .. 200 and campiEsatti(senzaVoci, ["azione", "frase"]) and j["frase"].getStr.len <= 800 and
+        (j.len == 3 or (j.len == 4 and j.hasKey("ripeti")))
+      if result and j.hasKey("ripeti"):
+        let r = j["ripeti"]
+        result = r.kind == JArray and r.len in 2 .. 4 and r[0].kind == JString and r[0].getStr in ripetiChiavi
+        if result:
+          for x in r: (if x.kind != JString or x.getStr.len > 200: return false)
+      if result:
+        var visti: seq[string]
+        for x in j["voci"]:
+          if x.kind != JObject or x.len != 5 or not x.hasKey("righe") or x["righe"].kind != JArray or x["righe"].len > 60: return false
+          var senzaRighe = newJObject()
+          for k, v in x:
+            if k != "righe": senzaRighe[k] = v
+          if not campiEsatti(senzaRighe, ["tipo", "nome", "file", "versione"]) or x["tipo"].getStr notin ["entita", "csc"] or not nomeValido(x["nome"].getStr) or
+              x["file"].getStr.len > 255 or x["versione"].getStr.len > 24: return false
+          let chiave = x["tipo"].getStr & ":" & x["nome"].getStr
+          if chiave in visti: return false
+          visti.add chiave
+          for r in x["righe"]:
+            if r.kind != JString or not idRigaOk(r.getStr): return false
+    else:
+      result = j.len == 6 and j.hasKey("righe") and j["righe"].kind == JArray and j["righe"].len <= 60
+      if result:
+        var senzaRighe = newJObject()
+        for k, v in j:
+          if k != "righe": senzaRighe[k] = v
+        result = campiEsatti(senzaRighe, ["azione", "tipo", "nome", "versione", "frase"]) and schedaBase(j) and
+          j["versione"].getStr.len <= 24 and j["frase"].getStr.len <= 800
+      if result:
+        for x in j["righe"]:
+          if x.kind != JString or not idRigaOk(x.getStr): return false
   of "rinomina_anteprima":
     result = rinomValido(j, false)
   of "rinomina_scrivi":
@@ -2451,12 +2946,26 @@ proc messaggioValido(j: JsonNode): bool =
           if r["testo"].kind != JString or r["testo"].getStr.len notin 1 .. 1200: return false
         else: return false
   of "completa_scrivi":
-    result = campiBase(j, "accettate") and j["accettate"].kind == JArray and j["accettate"].len <= 60 and schedaBase(j)
+    let conCorrette = j.len == 5 and j.hasKey("corrette")                  # `corrette` è facoltativo
+    var senzaC = j
+    if conCorrette:
+      senzaC = copy(j)
+      senzaC.delete("corrette")
+    result = campiBase(senzaC, "accettate") and j["accettate"].kind == JArray and j["accettate"].len <= 60 and schedaBase(j)
     if result:
       for x in j["accettate"]:
         if x.kind != JString: return false
         let t = x.getStr
         if t.len notin 2 .. 5 or t[0] notin {'p', 's', 'i'} or t[1] notin {'1' .. '9'} or not t[1 .. ^1].allCharsInSet({'0' .. '9'}): return false
+      if conCorrette:
+        if j["corrette"].kind != JArray or j["corrette"].len notin 1 .. 60: return false
+        for x in j["corrette"]:
+          if x.kind != JObject or x.len != 4: return false
+          for k in ["n", "testo", "verifica", "verifica_testo"]:
+            if not x.hasKey(k) or x[k].kind != JString: return false
+          let t = x["n"].getStr
+          if t.len notin 2 .. 5 or t[0] notin {'p', 's'} or t[1] notin {'1' .. '9'} or not t[1 .. ^1].allCharsInSet({'0' .. '9'}): return false
+          if x["verifica"].getStr notin ["JUDGEMENT", "INSPECTION"] or x["testo"].getStr.len > 8000 or x["verifica_testo"].getStr.len > 8000: return false
   else: result = false
 
 proc lato(j: JsonNode): string =
@@ -2478,6 +2987,7 @@ proc descrivi(j: JsonNode): string =
   of "scollega_passaggio": tx(kDScollegaPassaggio, s("csc"), s("parte"))
   of "scollega_accoppiamento": tx(kDScollegaAccoppiamento, s("csc"), s("offre"), s("usa"))
   of "togli_parte": tx(kDTogliParte, s("parte"), s("entita"))
+  of "variante": tx(kDVariante, s("gruppo"), s("entita"))
   of "porta_fuori": tx(kDPortaFuori, s("parte"), s("entita"))
   of "metti_dentro": tx(kDMettiDentro, s("entita"), s("dentro"), s("posto"))
   of "sposta": tx(kDSposta, s("posto"), s("da"), s("a"))
@@ -2494,7 +3004,14 @@ proc descrivi(j: JsonNode): string =
     let tolta = s("testo").strip.len == 0
     if n1 == n2: tx(if tolta: kDCasellaRigaTolta else: kDCasellaRigaCambiata, n1, s("nome"))
     else: tx(if tolta: kDCasellaRigheTolte else: kDCasellaRigheCambiate, n1, n2, s("nome"))
-  of "nuova_versione": tx(kDNuovaVersione, s("versione"), s("nome"))
+  of "nuova_versione":
+    if j.hasKey("voci"):
+      var fileV: seq[string]
+      for x in j["voci"]:
+        if x["file"].getStr notin fileV: fileV.add x["file"].getStr
+      if j["voci"].len == 1: tx(kDNuovaVersione, j["voci"][0]["versione"].getStr, j["voci"][0]["nome"].getStr)
+      else: tx(kDNuovaVersioneN, $fileV.len)
+    else: tx(kDNuovaVersione, s("versione"), s("nome"))
   of "blocco_scrivi":
     let n1 = s("da")
     let n2 = s("a")
@@ -2558,6 +3075,9 @@ proc alMessaggio(testo: string) {.nimcall.} =
     return
   if az == "rinomina_scrivi":
     eseguiRinomina(j, true)
+    return
+  if az in ["copia", "copia_prova", "copia_scegli", "copia_apri", "copia_resta"]:
+    gestisciCopia(j)
     return
   if az == "rinomina_ripristina":
     ripristinaRinomina(parseInt(j["indice"].getStr))
@@ -2638,6 +3158,7 @@ proc alMessaggio(testo: string) {.nimcall.} =
     rinfresca(esitoJson(false, gb))
     return
   completaEsito = nil
+  offertaNb = nil
   fileCambiatoFuori = false
   scritti = @[]
   tolti = @[]
@@ -2649,6 +3170,7 @@ proc alMessaggio(testo: string) {.nimcall.} =
   registrataDove = ""
   registrataNota = ""
   rifCasella = RifCasella()
+  nvInCorso = az == "nuova_versione"
   let errore = eseguiAzione(j)
   if j["azione"].getStr != "annulla" and modifiche.len > 0:
     # anche un'azione fermata a metà ha scritto dei file: l'annullamento li riguarda

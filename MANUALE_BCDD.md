@@ -1628,7 +1628,8 @@ La sezione 14, «da giudicare», elenca ciò che si può stabilire soltanto a gi
 aggiungere precisione alla riga che precisa, senza contraddirla; ma `bcdd` non interpreta il significato del
 testo. Perciò, quando il dettaglio o la riga che precisa è scritta a parole, il rapporto segnala che la coerenza
 fra le due resta da giudicare. Una voce della sezione 14 non è un errore e non cambia il codice d'uscita. La
-sezione compare soltanto quando ha almeno una voce.
+voce resta finché almeno una delle due righe è da approvare: approvare le due righe vale come giudizio sulla loro
+coerenza, e la voce non compare più. La sezione compare soltanto quando ha almeno una voce.
 
 L'amministratore approva i due dettagli con una nuova decisione:
 
@@ -1641,7 +1642,8 @@ contratto: 10
 ```
 
 Con `--all` il comando modifica soltanto le righe ancora da approvare: lo `STATUS` di `g2a` e di `g2b` diventa
-`STATUS RATIFIED BY D-9`, mentre l'intestazione, già approvata, non cambia.
+`STATUS RATIFIED BY D-9`, mentre l'intestazione, già approvata, non cambia. Dopo l'approvazione il rapporto non ha più
+la sezione 14: `g2`, `g2a` e `g2b` sono approvate, e chi ha approvato ha giudicato anche la coerenza dei due dettagli.
 
 ### Le costanti con nome
 
@@ -7280,7 +7282,7 @@ sezione 7.
 | 10. ASSENZE DICHIARATE | ciò che manca soltanto perché manca una parte facoltativa | 19 |
 | 12. FORME CONCRETE MANCANTI | per ogni `BINDING`, gli elementi della CSC legata senza una riga `BIND` | 25 |
 | 13. COPERTURA DEL PIANO DI PROVA | per ogni piano di prova, le promesse formali osservate da ciascun mezzo e quelle non eseguite | 26 |
-| 14. DA GIUDICARE | le regole che richiedono un giudizio umano: la coerenza di un dettaglio con una riga a parole, le regole di significato delle estensioni | 8, 21, 27 |
+| 14. DA GIUDICARE | le regole che richiedono un giudizio umano, finché una delle righe interessate è da approvare: la coerenza di un dettaglio con una riga a parole, le regole di significato delle estensioni | 8, 21, 27 |
 | 15. CONTROLLI NON ESEGUITI | i controlli sulle formule che `bcdd` non esegue, con le righe a cui si applicherebbero | 21, 24 |
 
 Le sezioni 8, 9, 10 e 12-15 compaiono soltanto quando servono. Il numero 11 non si usa.

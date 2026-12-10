@@ -1337,11 +1337,18 @@ proc answersFrom(root: JNode, parsed: Parsed): seq[(string, string)] =
   for i, q in parsed.domande:
     if byN[i].len > 0 and byN[i] != "\0": result.add (q.testo, byN[i])
 
-proc acceptedFrom(root: JNode, g: Giro): (seq[int], seq[int], seq[int]) =
-  ## 120:3:3 {"accettate": ["p1", "s1", "i1"]}: gli indici (da 0) di proposte, sostituzioni e righe d'interfaccia.
+type Corr = object
+  ## 121:2:1 W-42: una proposta o sostituzione corretta dalla persona: i tre campi che si possono cambiare.
+  kind: char                   ## 'p' o 's'
+  idx: int                     ## da 0
+  testo, verifica, verificaTesto: string
+
+proc acceptedFrom(root: JNode, g: Giro, corr: var seq[Corr]): (seq[int], seq[int], seq[int]) =
+  ## 120:3:3 {"accettate": ["p1", "s1", "i1"], "corrette": [{"n": "p3", "testo": "...", "verifica": "...", "verifica_testo": "..."}]}:
+  ## gli indici (da 0) di proposte, sostituzioni e righe d'interfaccia; le corrette (W-42) in `corr` e anche in p/s, ordinati.
   ## Le righe d'interfaccia restano nell'ordine in cui la persona le ha accettate (sezione 13.1); gli altri sono ordinati.
   for k in root.keys:
-    if k != "accettate": die(testo(kChiaveSconosciuta2, P, shown(k)), 2)
+    if k notin ["accettate", "corrette"]: die(testo(kChiaveSconosciuta2, P, shown(k)), 2)
   let a = jget(root, "accettate")
   if a == nil or a.kind != jArr: die(testo(kMancaAccettateUnaLista, P), 2)
   var seen: seq[string]
@@ -1355,9 +1362,45 @@ proc acceptedFrom(root: JNode, g: Giro): (seq[int], seq[int], seq[int]) =
     elif ok and e.s[0] == 's' and n <= g.parsed.sostituzioni.len: result[1].add n - 1
     elif ok and e.s[0] == 'i' and n <= g.parsed.interfaccia.len: result[2].add n - 1
     else: die(testo(kNessunaPropostaSostituzioneORiga, P, shown(e.s)), 2)
+  let cs = jget(root, "corrette")
+  if cs != nil:
+    if cs.kind != jArr: die(testo(kCorretteNonUnaLista, P), 2)
+    for e in cs.items:
+      if e.kind != jObj: die(testo(kUnaCorrettaNonEUn, P), 2)
+      for k in e.keys:
+        if k notin ["n", "testo", "verifica", "verifica_testo"]: die(testo(kChiaveSconosciutaInUnaCorretta, P, shown(k)), 2)
+      var f: array[4, string]
+      for i, k in ["n", "testo", "verifica", "verifica_testo"]:
+        let v = jget(e, k)
+        if v == nil or v.kind != jStr: die(testo(kUnaCorrettaVuoleStringa, P, k), 2)
+        f[i] = v.s
+      if f[0] in seen: die(testo(kENominataDueVolte, P, shown(f[0])), 2)
+      seen.add f[0]
+      let ok = f[0].len >= 2 and f[0][1 .. ^1].allCharsInSet({'0' .. '9'}) and f[0][1 .. ^1].len <= 4 and f[0][1] != '0'
+      let n = if ok: parseInt(f[0][1 .. ^1]) else: 0
+      if ok and f[0][0] == 'p' and n <= g.parsed.proposte.len:
+        result[0].add n - 1
+        corr.add Corr(kind: 'p', idx: n - 1, testo: sanitize(f[1]), verifica: sanitize(f[2]), verificaTesto: sanitize(f[3]))
+      elif ok and f[0][0] == 's' and n <= g.parsed.sostituzioni.len:
+        result[1].add n - 1
+        corr.add Corr(kind: 's', idx: n - 1, testo: sanitize(f[1]), verifica: sanitize(f[2]), verificaTesto: sanitize(f[3]))
+      else: die(testo(kNessunaPropostaSostituzioneORiga, P, shown(f[0])), 2)
   result[0].sort()
   result[1].sort()
   result[2].sort()
+
+proc campoDi(r: Ragione): string =
+  ## 121:1:1 W-42: il campo a cui si riferisce una ragione dei controlli 6-11 (S6-S11); `null` per ogni altra.
+  case r.chiave
+  of "testo_vuoto", "testo_con_virgolette", "testo_su_piu_righe", "testo_troppo_lungo": "\"testo\""
+  of "verifica_non_valida": "\"verifica\""
+  of "verifica_testo_vuoto", "verifica_testo_con_virgolette", "verifica_testo_su_piu_righe", "verifica_testo_troppo_lungo": "\"verifica_testo\""
+  else: "null"
+
+proc interi(r: Ragione, testo, verifica, verificaTesto: string): string =
+  ## 121:1:2 W-42: i tre campi interi (come li ha mandati l'LLM) e `campo`, in coda a ogni proposta e sostituzione, valida o no.
+  ", \"testo_intero\": " & jstr(testo) & ", \"verifica_intera\": " & jstr(verifica) & ", \"verifica_testo_intero\": " & jstr(verificaTesto) &
+    ", \"campo\": " & (if r.passa: "null" else: campoDi(r))
 
 proc proposalsJson(cx: Ctx, parsed: Parsed, verdicts, sverdicts: seq[Ragione]): (string, string) =
   ## 120:4:1 Le proposte e le sostituzioni per il programma: una scartata dal controllo arriva con la sua ragione e non si accetta (g-r3).
@@ -1371,22 +1414,22 @@ proc proposalsJson(cx: Ctx, parsed: Parsed, verdicts, sverdicts: seq[Ragione]): 
     if verdicts[k].passa:
       let (l1, l2) = composedPair(p)
       ps.add "{\"n\": " & n & ", \"valida\": true, \"ragione\": null, \"ragione_chiave\": null, \"ragione_argomenti\": [], \"tipo\": " & jstr(p.tipo) & ", \"id\": " & jstr(p.id) &
-        ", \"dettaglia\": " & jstr(p.dettaglia) & ", \"riga_dettagliata\": " & rowLine & ", \"righe\": " & jstrs(@[l1, l2]) & "}"
+        ", \"dettaglia\": " & jstr(p.dettaglia) & ", \"riga_dettagliata\": " & rowLine & ", \"righe\": " & jstrs(@[l1, l2]) & interi(verdicts[k], p.testo, p.verifica, p.verificaTesto) & "}"
     else:
       ps.add "{\"n\": " & n & ", \"valida\": false, \"ragione\": " & jstr(ragioneTesto(verdicts[k])) & ", \"ragione_chiave\": " & jstr(verdicts[k].chiave) & ", \"ragione_argomenti\": " & jstrs(verdicts[k].args) & ", \"tipo\": " & jstr(shown(p.tipo)) &
         ", \"id\": " & jstr(shown(p.id)) & ", \"dettaglia\": " & jstr(shown(p.dettaglia)) & ", \"riga_dettagliata\": " & rowLine &
         ", \"righe\": [], \"testo\": " & jstr(shown(p.testo)) & ", \"verifica\": " & jstr(shown(p.verifica)) &
-        ", \"verifica_testo\": " & jstr(shown(p.verificaTesto)) & "}"
+        ", \"verifica_testo\": " & jstr(shown(p.verificaTesto)) & interi(verdicts[k], p.testo, p.verifica, p.verificaTesto) & "}"
   for k, sb in parsed.sostituzioni:
     let n = "\"s" & $(k + 1) & "\""
     if sverdicts[k].passa:
       let v = viewOf(cx.raw, rep, cx.bi, sb)
       ss.add "{\"n\": " & n & ", \"valida\": true, \"ragione\": null, \"ragione_chiave\": null, \"ragione_argomenti\": [], \"id\": " & jstr(sb.id) & ", \"riga\": " & $v.line &
-        ", \"adesso\": " & jstrs(v.nowL) & ", \"diventa\": " & jstrs(@[v.new1, v.new2]) & ", \"dettagli\": " & jstrs(v.details) & "}"
+        ", \"adesso\": " & jstrs(v.nowL) & ", \"diventa\": " & jstrs(@[v.new1, v.new2]) & ", \"dettagli\": " & jstrs(v.details) & interi(sverdicts[k], sb.testo, sb.verifica, sb.verificaTesto) & "}"
     else:
       ss.add "{\"n\": " & n & ", \"valida\": false, \"ragione\": " & jstr(ragioneTesto(sverdicts[k])) & ", \"ragione_chiave\": " & jstr(sverdicts[k].chiave) & ", \"ragione_argomenti\": " & jstrs(sverdicts[k].args) & ", \"id\": " & jstr(shown(sb.id)) &
         ", \"riga\": null, \"adesso\": [], \"diventa\": [], \"dettagli\": [], \"testo\": " & jstr(shown(sb.testo)) &
-        ", \"verifica\": " & jstr(shown(sb.verifica)) & ", \"verifica_testo\": " & jstr(shown(sb.verificaTesto)) & "}"
+        ", \"verifica\": " & jstr(shown(sb.verifica)) & ", \"verifica_testo\": " & jstr(shown(sb.verificaTesto)) & interi(sverdicts[k], sb.testo, sb.verifica, sb.verificaTesto) & "}"
   (jarr(ps), jarr(ss))
 
 proc ifaceJson(parsed: Parsed, iverdicts: seq[Ragione]): string =
@@ -1603,33 +1646,54 @@ proc runRefineJson(args: seq[string]) =
     if g.fase == "domande":
       emitJson head(fileName, 3) & ", \"errore\": \"fase_diversa\", \"fase\": " & jstr(g.fase) & "}"
       die(testo(kIlGiroDiAspettaAncora, P, fileName), 2)
-    let (pIdx, sIdx, iIdx) = acceptedFrom(root, g)
+    var corr: seq[Corr]
+    let (pIdx, sIdx, iIdx) = acceptedFrom(root, g, corr)
     if g.fase == "risposte_fallite" and (pIdx.len > 0 or sIdx.len > 0 or iIdx.len > 0):
       die(testo(kLaSecondaChiamataNonE, P), 2)
+    var gp = g.parsed       # 121:3:1 W-42: le proposte e le sostituzioni con i campi corretti dalla persona
+    for c in corr:
+      if c.kind == 'p':
+        gp.proposte[c.idx].testo = c.testo
+        gp.proposte[c.idx].verifica = c.verifica
+        gp.proposte[c.idx].verificaTesto = c.verificaTesto
+      else:
+        gp.sostituzioni[c.idx].testo = c.testo
+        gp.sostituzioni[c.idx].verifica = c.verifica
+        gp.sostituzioni[c.idx].verificaTesto = c.verificaTesto
     let rawNow = loadSource(P, file)
     if fingerprint(rawNow) != g.improntaCsc or dlgImpronta(file & ".dialogo") != g.improntaDlg:
       closeCopy(giroPath, testo(kCambiatoDuranteComando, P, file),
-        copyJson(fileName, 3, "file_cambiato", g.qa, g.parsed, pIdx, sIdx, iIdx), 1)
+        copyJson(fileName, 3, "file_cambiato", g.qa, gp, pIdx, sIdx, iIdx), 1)
     let cx = prepare(file, g.haveCsc, g.cscArg)
     let raw = cx.raw
     let rep = cx.rep
     let bi = cx.bi
     let blk = rep.blocks[bi]
     var verdicts, sverdicts, iverdicts: seq[Ragione]
-    discard filterAll(raw, rep, bi, g.parsed, verdicts, sverdicts, iverdicts)
+    discard filterAll(raw, rep, bi, gp, verdicts, sverdicts, iverdicts)
+    proc isCorr(kind: char, k: int): bool =
+      for c in corr:
+        if c.kind == kind and c.idx == k: return true
+    proc corrRifiutata(kind: char, k: int, r: Ragione) =
+      let n = $kind & $(k + 1)
+      emitJson head(fileName, 3) & ", \"errore\": \"corretta_rifiutata\", \"n\": " & jstr(n) & ", \"campo\": " & campoDi(r) &
+        ", \"ragione\": " & jstr(ragioneTesto(r)) & ", \"ragione_chiave\": " & jstr(r.chiave) & ", \"ragione_argomenti\": " & jstrs(r.args) & "}"
+      die(testo(kLaCorrettaPERifiutata, P, n, ragioneTesto(r)), 2)
     for k in iIdx:
       if not iverdicts[k].passa:
         die(testo(kLaRigaDInterfacciaI, P, $(k + 1), ragioneTesto(iverdicts[k])), 2)
     for k in pIdx:
       if not verdicts[k].passa:
+        if isCorr('p', k): corrRifiutata('p', k, verdicts[k])
         die(testo(kLaPropostaPEScartata, P, $(k + 1), ragioneTesto(verdicts[k])), 2)
     for k in sIdx:
       if not sverdicts[k].passa:
+        if isCorr('s', k): corrRifiutata('s', k, sverdicts[k])
         die(testo(kLaSostituzioneSEScartata, P, $(k + 1), ragioneTesto(sverdicts[k])), 2)
     var accepted: seq[Proposal]
     var ss: seq[Subst]
-    for k in pIdx: accepted.add g.parsed.proposte[k]
-    for k in sIdx: ss.add g.parsed.sostituzioni[k]
+    for k in pIdx: accepted.add gp.proposte[k]
+    for k in sIdx: ss.add gp.sostituzioni[k]
     let nP = accepted.len
     let nS = ss.len
     var ifs: seq[string]
@@ -1648,7 +1712,7 @@ proc runRefineJson(args: seq[string]) =
       let wr = safeReplace(file, nt, raw, true, why)
       if wr == wrChanged:
         closeCopy(giroPath, testo(kCambiatoDuranteComando, P, file),
-          copyJson(fileName, 3, "file_cambiato", g.qa, g.parsed, pIdx, sIdx, iIdx), 1)
+          copyJson(fileName, 3, "file_cambiato", g.qa, gp, pIdx, sIdx, iIdx), 1)
       if wr != wrOk: die(writeErrorMessage(P, file, wr, why), 1)
       scrittoCsc = jstr(filePart(nS, nP, nI))
     if nR > 0 or nC > 0:

@@ -1628,7 +1628,9 @@ Section 14, `TO BE JUDGED`, lists what can be established only by judgement. A d
 precision to the line it makes precise, without contradicting it; but `bcdd` does not interpret the meaning of
 the text. Therefore, when the detail or the line it makes precise is written in words, the report states that
 the consistency between the two remains to be judged. An entry in section 14 is not an error and does not change
-the exit code. The section appears only when it has at least one entry.
+the exit code. The entry remains as long as at least one of the two lines is pending approval: approving both lines
+counts as the judgement on their consistency, and the entry no longer appears. The section appears only when it has
+at least one entry.
 
 The building manager approves the two details with a new decision:
 
@@ -1641,7 +1643,8 @@ contract: 10
 ```
 
 With `--all` the command modifies only the lines still pending approval: the `STATUS` of `g2a` and of `g2b` becomes
-`STATUS RATIFIED BY D-9`, while the header, already approved, does not change.
+`STATUS RATIFIED BY D-9`, while the header, already approved, does not change. After the approval the report no longer
+has section 14: `g2`, `g2a` and `g2b` are approved, and the approver has also judged the consistency of the two details.
 
 ### Named constants
 
@@ -7257,7 +7260,7 @@ section 7.
 | 10. DECLARED ABSENCES | what is missing only because an optional part is missing | 19 |
 | 12. MISSING CONCRETE FORMS | for each `BINDING`, the elements of the bound CSC without a `BIND` line | 25 |
 | 13. VERIFICATION PLAN COVERAGE | for each verification plan, the formal guarantees observed by each instrument and those not executed | 26 |
-| 14. TO BE JUDGED | the rules that require human judgement: the consistency of a detail with a line in words, the meaning rules of extensions | 8, 21, 27 |
+| 14. TO BE JUDGED | the rules that require human judgement, as long as one of the lines concerned is pending approval: the consistency of a detail with a line in words, the meaning rules of extensions | 8, 21, 27 |
 | 15. CHECKS NOT EXECUTED | the checks on formulas that `bcdd` does not execute, with the lines to which they would apply | 21, 24 |
 
 Sections 8, 9, 10 and 12-15 appear only when they are needed. Number 11 is not used.

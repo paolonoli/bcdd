@@ -384,3 +384,29 @@ proc cartellaDelRegistro*(fin: seq[FileIn], file: string, sis = sistemaCorrente(
       let r = relativePath(d, f.dir).replace('\\', '/')
       return if r.len == 0: "." else: r
   "."
+
+# ---- (CP14, CP15): il registro che la copia per una nuova progettazione usa e la sua prossima decisione
+
+type
+  RegistroCopia* = object
+    ## Il registro finale di un file `.csc` come lo userebbe «Approva»: `stato` è `ok` (c'è un registro con le sue decisioni), `senza` (non c'è: G3, o si
+    ## creerebbe soltanto) o `rifiuto` (c'è, ma non si può usare: `errore`).
+    stato*: string
+    dove*: string                      ## il file del registro (assoluto), se `ok`
+    mostra*: string                    ## lo stesso come lo vede la persona
+    chiave*: string                    ## identifica «lo stesso registro» (edrif)
+    libero*: int                       ## il primo numero di decisione libero (P2), se `ok`
+    errore*: string
+
+proc registroDiFile*(fin: seq[FileIn], file: string, parole: openArray[string], sis = sistemaCorrente(), principale = ""): RegistroCopia =
+  ## Il registro finale di `file` (G1, G2, rinvio) sul disco com'è adesso, e il primo numero libero (numeri delle righe e `RATIFIED BY` dei file che lo usano).
+  let (passo, usati, trovato) = passoDi(fin, file, parole, sis, principale)
+  if not trovato: return RegistroCopia(stato: "senza")
+  let piano = pianoScrittura(passo.ris)
+  case piano.stato
+  of "ok":
+    RegistroCopia(stato: "ok", dove: piano.dove, mostra: piano.mostra, chiave: passo.ris.reg.chiave, libero: primoLibero(usati))
+  of "rifiuto":
+    RegistroCopia(stato: "rifiuto", errore: testoMotivoPiano(piano.motivo))
+  else:
+    RegistroCopia(stato: "senza")

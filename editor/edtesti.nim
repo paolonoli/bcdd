@@ -443,8 +443,32 @@ catalogo:
     "$1 ha righe approvate: la parte $2 non si toglie",
     "$1 has approved lines: the part $2 cannot be removed"
   voce kPostoInVariante,
-    "$1 usa $3 nella parte $2, dentro una variante: da qui non tolgo $3, perché il programma potrebbe cambiare la riga di un'altra scelta. Modifica il file a mano",
+    "$1 usa $3 nella parte $2, dentro una variante: da qui non tolgo $3, perché il programma potrebbe cambiare la riga di un'altra scelta. Modificare il file a mano",
     "$1 uses $3 in the part $2, inside a variant: I am not removing $3 from here, because the program could change the line of another choice. Edit the file by hand"
+  voce kGruppoGiaUsato,
+    "$1 ha già un gruppo di scelte $2: usare «Scelta nuova in un gruppo esistente».",
+    "$1 already has a choice group $2: use “New choice in an existing group”."
+  voce kGruppoNonCe,
+    "$1 non ha un gruppo di scelte $2: usare «Gruppo nuovo».",
+    "$1 has no choice group $2: use “New group”."
+  voce kSceltaGiaUsata,
+    "Il gruppo $1 ha già la scelta $2: scegliere un altro nome.",
+    "Group $1 already has the choice $2: choose another name."
+  voce kScelteUguali,
+    "Le due scelte devono avere nomi diversi.",
+    "The two choices must have different names."
+  voce kNomeParteCompatibile,
+    "Il nome $1 è già usato alla riga $2 da una parte che può stare insieme alla scelta nuova: scegliere un altro nome.",
+    "The name $1 is already used on line $2 by a part that can coexist with the new choice: choose another name."
+  voce kVarianteScrittaMale,
+    "$1 ha una riga VARIANT scritta male, alla riga $2: correggerla nel file prima di aggiungere una variante.",
+    "$1 has a malformed VARIANT line, at line $2: fix it in the file before adding a variant."
+  voce kUltimaDelSegmento,
+    "$1 è l'unica riga della scelta $2 = $3: togliendola la scelta resterebbe vuota. Perché la parte possa mancare in una scelta, dare alla parte le copie [0 .. 1].",
+    "$1 is the only line of choice $2 = $3: removing it would leave the choice empty. So that the part can be missing from a choice, give the part the copy range [0 .. 1]."
+  voce kDVariante,
+    "aggiunta una variante al gruppo $1 di $2",
+    "added a variant to the group $1 of $2"
   voce kFileContieneAltro,
     "$1 contiene anche altro: non lo tolgo",
     "$1 contains something else too: I am not removing it"
@@ -556,6 +580,36 @@ catalogo:
   voce kDNuovaVersione,
     "versione $1 di $2 preparata",
     "version $1 of $2 prepared"
+  voce kDNuovaVersioneN,
+    "Nuova versione di $1 file",
+    "New version of $1 files"
+  voce kRipetiAzione,
+    "Ora si può ripetere: $1.",
+    "$1 can now be repeated."
+  voce kBloccantiAMano,
+    "Queste righe non si rimettono da approvare con Nuova versione: $1. Vanno rimesse a mano nel file.",
+    "These lines cannot be returned to pending approval with New version: $1. They must be changed by hand in the file."
+  voce kTogliBloccataDa,
+    "$1 non si toglie: righe approvate in $2.",
+    "$1 cannot be removed: approved lines in $2."
+  voce kRipTogliEntita,
+    "togliere l'entità $1",
+    "Removing the entity $1"
+  voce kRipTogliCsc,
+    "togliere il connettore $1",
+    "Removing the connector $1"
+  voce kRipSposta,
+    "spostare la parte $1 di $2",
+    "Moving the part $1 of $2"
+  voce kRipPortaFuori,
+    "portare fuori la parte $1 da $2",
+    "Moving the part $1 out of $2"
+  voce kRipOrdine,
+    "cambiare l'ordine delle parti di $1",
+    "Changing the order of the parts of $1"
+  voce kRipRinomina,
+    "rinominare $1 in $2",
+    "Renaming $1 to $2"
   voce kDBloccoRigaTolta,
     "riga $1 di $2: tolta",
     "line $1 of $2: removed"
@@ -924,6 +978,62 @@ catalogo:
   voce kApNonPiuNelRegistro,
     "$1 non è più nel registro $2: non approvo. Premi Ricarica.",
     "$1 is no longer in the register $2: I am not approving. Press Reload."
+
+  # : «Copia per una nuova progettazione»
+  voce kCopiaEsiste,
+    "$1 esiste già: scegliere un altro nome.",
+    "$1 already exists: choose another name."
+  voce kCopiaDentro,
+    "La copia non può stare dentro una cartella aperta ($1).",
+    "The copy cannot be placed inside an open folder ($1)."
+  voce kCopiaNomiUguali,
+    "Le cartelle $1 e $2 finirebbero nella stessa cartella della copia.",
+    "Folders $1 and $2 would end up in the same folder of the copy."
+  voce kCopiaLavoroEsiste,
+    "$1 esiste già e non è una copia che l'editor ha lasciato a metà: toglierla o scegliere un altro nome.",
+    "$1 already exists and is not a copy left unfinished by the editor: remove it or choose another name."
+  voce kCopiaFatta,
+    "Copia creata in $1. File copiati: $2. Righe da approvare di nuovo: $3. Decisione registrata: $4.",
+    "Copy created in $1. Files copied: $2. Lines back to pending approval: $3. Decision recorded: $4."
+  voce kCopiaFattaSenzaRegistro,
+    "Copia creata in $1. File copiati: $2. Righe da approvare di nuovo: $3.",
+    "Copy created in $1. Files copied: $2. Lines back to pending approval: $3."
+  voce kCopiaNonRiuscita,
+    "La copia non è riuscita: $1. Non è stato creato niente in $2.",
+    "The copy failed: $1. Nothing was created in $2."
+  voce kCopiaDecisioneResta,
+    "La decisione $1 resta nel registro.",
+    "Decision $1 remains in the register."
+  voce kComCopia,
+    "-- Copia per una nuova progettazione da $1 VERSION $2 ($3): $4",
+    "-- Copy for a new design from $1 VERSION $2 ($3): $4"
+  voce kComApprovate,
+    "-- Righe approvate nell'originale con $1: $2.",
+    "-- Lines approved in the original with $1: $2."
+  voce kRegCopia,
+    "copia per una nuova progettazione di $1 in $2",
+    "copy for a new design of $1 into $2"
+  voce kCopiaNomeNonValido,
+    "Il nome della cartella non è valido: non può essere vuoto, cominciare con un punto, contenere barre o i caratteri < > : \" | ? * o caratteri di controllo.",
+    "The folder name is not valid: it cannot be empty, start with a dot, or contain slashes, the characters < > : \" | ? * or control characters."
+  voce kCopiaDoveNonCartella,
+    "$1 non è una cartella che esiste.",
+    "$1 is not an existing folder."
+  voce kCopiaNonCopiati,
+    "Non copiati, perché bcdd non li legge: $1",
+    "Not copied, because bcdd does not read them: $1"
+  voce kCopiaFraseStato,
+    "La frase non può contenere le parole STATUS, RATIFIED o HYPOTHESIS.",
+    "The sentence cannot contain the words STATUS, RATIFIED or HYPOTHESIS."
+  voce kCopiaScegliTitolo,
+    "Scegli la cartella in cui creare la copia",
+    "Choose the folder in which to create the copy"
+  voce kCopiaScriviFrase,
+    "Scrivere perché si fa la copia, in una frase.",
+    "Write why the copy is made, in one sentence."
+  voce kCopiaNienteFile,
+    "Nelle cartelle aperte non c'è nessun file .csc da copiare.",
+    "The open folders contain no .csc files to copy."
 
 proc componi(modello: string, a: openArray[string]): string =
   ## 008:4:1 Sostituzione dei segnaposto in un solo passaggio: il testo inserito non si rilegge.

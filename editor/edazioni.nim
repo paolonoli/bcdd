@@ -2,7 +2,7 @@
 # Copyright (c) 2026, Noli Paolo
 # 003:1:1 edazioni: il testo nuovo di ogni azione del banco. Funzioni pure: da un testo e dal JSON di
 # `bcdd check --json` ricavano il testo con UNA riga (o due) in più, senza riformattare niente. La scrittura la fa `bcdd save`.
-import std/[json, strutils, algorithm]
+import std/[json, strutils, algorithm, sequtils]
 import edtesti
 from std/unicode import runeLen
 
@@ -256,6 +256,167 @@ proc togliParte*(raw: string, j: JsonNode, entita, parte: string, errore: var st
   ## 003:3:4 La riga `parte : Entità` da `COMPOSED OF`; se non resta nessuna parte, anche la riga `COMPOSED OF`.
   togliParti(raw, j, entita, @[parte], errore)
 
+proc segmentoDelloRiga(b: JsonNode, riga: int): tuple[vr, fine: int, dim, scelta: string] =
+  ## Il segmento che contiene `riga`: la riga del suo `VARIANT` (0 se la riga è comune), la riga dove finisce (quella del `VARIANT` successivo,
+  ## o `END`; escluso) e dimensione e scelta. Il testo di un segmento sta fra `vr` e `fine`, estremi esclusi.
+  result.fine = num(b, "a")
+  if not b.hasKey("varianti") or b["varianti"].kind != JArray: return
+  for v in b["varianti"]:
+    let r = num(v, "riga")
+    if r < riga and r > result.vr:
+      result.vr = r
+      result.dim = str(v, "dimensione")
+      result.scelta = str(v, "scelta")
+  for v in b["varianti"]:
+    let r = num(v, "riga")
+    if r >= riga and r < result.fine: result.fine = r
+
+proc togliParteRiga*(raw: string, j: JsonNode, entita, parte: string, riga: int, errore: var string): string =
+  ## Toglie la riga `riga` (la citazione `PART` con quel nome), solo quella: la scelta di una variante ripete i nomi.
+  ## Se è l'unica dichiarazione riconosciuta del suo segmento rifiuta (il segmento resterebbe vuoto, E22). Se non resta nessuna parte, toglie anche `COMPOSED OF`.
+  let b = bloccoEntita(j, entita)
+  if b == nil:
+    errore = tx(kNonTrovoEntitaFile, entita)
+    return
+  var mia: JsonNode = nil
+  var altre = 0
+  for c in b["citazioni"]:
+    if str(c, "tipo") != "PART": continue
+    if num(c, "riga") == riga and str(c, "parte") == parte: mia = c
+    else: inc altre
+  let mancanti = righePartiMancanti(raw, j, b)
+  altre += mancanti.len
+  if mia == nil:
+    errore = tx(kNonTrovoParteIn, parte, entita)
+    return
+  let rr = raw.splitLines()
+  let p = if riga >= 1 and riga <= rr.len: postoDiRiga(rr[riga - 1]) else: (false, "", "", "")
+  if not p.ok or p.parte != parte:
+    errore = tx(kRigaNonTogliere, riga, entita)
+    riferisci("entita", entita, riga, riga)
+    return
+  if mia.hasKey("variante") and mia["variante"].kind == JObject:
+    let sg = segmentoDelloRiga(b, riga)
+    var dichiarazioni: seq[int]
+    for r in j["righe"]:
+      let n = num(r, "n")
+      if n > sg.vr and n < sg.fine and n != riga and str(r, "tipo") == "riconosciuta" and str(r, "testo").strip != "COMPOSED OF" and not str(r, "testo").strip.startsWith("VARIANT"):
+        dichiarazioni.add n
+    for n in mancanti:
+      if n > sg.vr and n < sg.fine and n != riga and n notin dichiarazioni: dichiarazioni.add n
+    if dichiarazioni.len == 0:
+      errore = tx(kUltimaDelSegmento, parte, sg.dim, sg.scelta)
+      return
+  var righe = @[riga]
+  if altre == 0:
+    for r in j["righe"]:
+      let n = num(r, "n")
+      if n >= num(b, "da") and n <= num(b, "a") and str(r, "tipo") == "riconosciuta" and str(r, "testo").strip == "COMPOSED OF":
+        righe.add n
+        break
+  togliRighe(raw, righe)
+
+type SceltaNuova* = object
+  ## Una scelta da scrivere: il suo nome, la sua parte (nome ed entità) e le copie (`m .. n` o "").
+  scelta*, parte*, tipo*, molt*: string
+
+proc aggiungiVariante*(raw: string, j: JsonNode, entita, modo, gruppo: string, scelte: seq[SceltaNuova], errore: var string): string =
+  ## Il segmento nuovo: `modo` "gruppo" (un gruppo nuovo con due scelte, prima di `END`) o "scelta" (una scelta nuova dopo l'ultimo
+  ## segmento del gruppo). Controlla i nomi e le regole di §19.2; il resto del testo non cambia. Una sola scrittura, decisa da chi chiama.
+  let b = bloccoEntita(j, entita)
+  if b == nil:
+    errore = tx(kNonTrovoEntitaFile, entita)
+    return
+  let rr = raw.splitLines()
+  let daB = num(b, "da")
+  let aB = num(b, "a")
+  var righeVariant: seq[int]            # le righe VARIANT riconosciute (`varianti` del JSON)
+  var dimensioni: seq[(string, string, int)]
+  if b.hasKey("varianti") and b["varianti"].kind == JArray:
+    for v in b["varianti"]:
+      righeVariant.add num(v, "riga")
+      dimensioni.add (str(v, "dimensione"), str(v, "scelta"), num(v, "riga"))
+  # NV8: una riga che comincia con VARIANT e non è riconosciuta: senza composizioni, il punto d'inserimento non è affidabile
+  for n in daB + 1 .. min(aB - 1, rr.len):
+    let t = rr[n - 1].strip
+    if (t == "VARIANT" or t.startsWith("VARIANT ") or t.startsWith("VARIANT\t")) and n notin righeVariant:
+      errore = tx(kVarianteScrittaMale, entita, n)
+      return
+  let esiste = dimensioni.anyIt(it[0] == gruppo)
+  if modo == "gruppo":
+    if scelte.len != 2:
+      errore = tx(kScelteUguali)
+      return
+    if esiste:
+      errore = tx(kGruppoGiaUsato, entita, gruppo)
+      return
+    if scelte[0].scelta == scelte[1].scelta:
+      errore = tx(kScelteUguali)
+      return
+  elif modo == "scelta":
+    if scelte.len != 1:
+      errore = tx(kScelteUguali)
+      return
+    if not esiste:
+      errore = tx(kGruppoNonCe, entita, gruppo)
+      return
+    if dimensioni.anyIt(it[0] == gruppo and it[1] == scelte[0].scelta):
+      errore = tx(kSceltaGiaUsata, gruppo, scelte[0].scelta)
+      return
+  else:
+    errore = tx(kGruppoNonCe, entita, gruppo)
+    return
+  # NV7: il nome della parte non è usato da una riga compatibile con la scelta nuova (comuni e segmenti degli altri gruppi)
+  var compatibili: seq[(string, int)]
+  for c in b["citazioni"]:
+    if str(c, "tipo") != "PART": continue
+    if c.hasKey("variante") and c["variante"].kind == JObject and str(c["variante"], "dimensione") == gruppo: continue
+    compatibili.add (str(c, "parte"), num(c, "riga"))
+  for r in righePartiMancanti(raw, j, b):
+    let sg = segmentoDelloRiga(b, r)
+    if sg.vr > 0 and sg.dim == gruppo: continue
+    let q = postoDiRiga(rr[r - 1])
+    if q.ok: compatibili.add (q.parte, r)
+  for sc in scelte:
+    for (nome, riga) in compatibili:
+      if nome == sc.parte:
+        errore = tx(kNomeParteCompatibile, sc.parte, riga)
+        return
+  # NV12: il testo, con l'indentazione del primo VARIANT e delle parti dei segmenti che ci sono
+  var rientroV = "  "
+  if righeVariant.len > 0:
+    let l = rr[min(righeVariant) - 1]
+    rientroV = l[0 ..< l.len - l.strip(trailing = false).len]
+  var rientroP = "    "
+  var trovatoP = false
+  for c in b["citazioni"]:
+    if str(c, "tipo") == "PART" and c.hasKey("variante") and c["variante"].kind == JObject and (modo == "gruppo" or str(c["variante"], "dimensione") == gruppo):
+      let l = rr[num(c, "riga") - 1]
+      rientroP = l[0 ..< l.len - l.strip(trailing = false).len]
+      trovatoP = true
+      break
+  if not trovatoP:
+    for c in b["citazioni"]:
+      if str(c, "tipo") == "PART" and c.hasKey("variante") and c["variante"].kind == JObject:
+        let l = rr[num(c, "riga") - 1]
+        rientroP = l[0 ..< l.len - l.strip(trailing = false).len]
+        break
+  var testo: seq[string]
+  for sc in scelte:
+    testo.add rientroV & "VARIANT " & gruppo & " = " & sc.scelta
+    testo.add rientroP & sc.parte & " : " & sc.tipo & (if sc.molt.len > 0: " [" & moltScritta(sc.molt) & "]" else: "")
+  var dopo = aB - 1                                     # NV9: gruppo nuovo, subito prima di END
+  if modo == "scelta":
+    var vr = 0
+    for d in dimensioni:
+      if d[0] == gruppo and d[2] > vr: vr = d[2]
+    let sg = segmentoDelloRiga(b, vr + 1)
+    dopo = vr                                           # NV11: dopo l'ultima riga né vuota né commento del segmento, o dopo il VARIANT
+    for r in j["righe"]:
+      let n = num(r, "n")
+      if n > vr and n < sg.fine and n < aB and str(r, "tipo") notin ["commento", "vuota"]: dopo = max(dopo, n)
+  inserisciDopo(raw, dopo, testo.join("\n"))
+
 proc validaMolteplicita*(da, a: string): string =
   ## Le copie di una parte come le chiede E19: due interi senza punto né segno, minimo >= 0, massimo >= 1, massimo >= minimo.
   ## Vuoti tutti e due = nessuna molteplicità (ok). "" se va bene, altrimenti il rifiuto nella lingua corrente.
@@ -269,9 +430,10 @@ proc validaMolteplicita*(da, a: string): string =
   if y < 1: return tx(kMoltMassimoZero)
   if y < x: return tx(kMoltMassimoMinore)
 
-proc cambiaMolteplicita*(raw: string, j: JsonNode, entita, parte, molt: string, errore: var string): string =
+proc cambiaMolteplicita*(raw: string, j: JsonNode, entita, parte, molt: string, errore: var string, riga = 0): string =
   ## Riscrive la riga `parte : Entità [m .. n]` del posto, con gli spazi canonici e l'indentazione di prima; `molt` è
   ## `m .. n` o "" per toglierla. Solo la riga del posto cambia (righe semplici, come per togliere: altro sulla riga = non è un posto).
+  ## con `riga` > 0 cambia solo la riga di quel numero (il nome si ripete fra le scelte di una variante).
   let b = bloccoEntita(j, entita)
   if b == nil:
     errore = tx(kNonTrovoEntitaFile, entita)
@@ -284,7 +446,7 @@ proc cambiaMolteplicita*(raw: string, j: JsonNode, entita, parte, molt: string, 
       result.add r
       continue
     let q = postoDiRiga(r)
-    if not (q.ok and q.parte == parte and not r.strip.startsWith("#")):
+    if not (q.ok and q.parte == parte and not r.strip.startsWith("#") and (riga == 0 or n == riga)):
       result.add r
       continue
     trovata = true

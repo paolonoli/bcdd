@@ -56,6 +56,36 @@ adds its subfolders that contain at least one `.csc` file (up to four levels, hi
 note. “Add subfolders” repeats the search and adds the new ones, which is useful if further subfolders have been created
 in the meantime.
 
+**Copy for a new design.** The button “Copy for a new design…”, below “Add folder…” and “Add subfolders”, copies the open
+folders into a new folder, so that a design can be reviewed without touching the approved one. The form asks for “Where” (the
+folder in which the copy is created; proposed: the one that contains the main folder; “Choose…” opens the chooser window), the
+folder name (proposed: the name of the main folder, `-` and today's date), “Reason for the copy” (a one-line sentence of at
+most 200 characters) and, if there is a decision register, “Who decides”. The preview says how many files are copied and how
+many approved lines return to pending approval.
+
+In the copy every approved line (headers and guarantees of every type of block) returns to `STATUS HYPOTHESIS`. Above the
+block header, a comment says which file and version the copy comes from, with which decision and why, and with which
+decisions the lines were approved. The `VERSION` numbers do not change and the rest of each file stays the same, byte for byte.
+
+Only the `.csc` files of the open folders and their notes `NAME.csc.notes.json` are copied. `.prima`, `.giro`, `.dialogo`,
+the documents and the subfolders that are not open are not copied; the files that `bcdd` does not read are listed in the
+final message. The main folder becomes the destination; an open folder below it gets the same path below the destination; a
+folder outside the main folder becomes a subfolder with its own name. The copy cannot be inside an open folder and the name
+must not already exist.
+
+There is a single decision register, the original one: in the copy a pointer file `WORK_REGISTER.md` indicates it, and at the
+end of the original register the editor adds the decision row of the copy, without changing any other row. Without a
+register, there is no row and no pointer.
+
+The copy is all or nothing. The editor writes in a working folder `.NAME.bcdd-copia` and, at the end, renames it; if
+anything fails, it removes the working folder and nothing remains in the destination. The decision row, if already written,
+remains in the register and the message says so.
+
+At the end “Open the copy” replaces the open folders with the copied ones (the destination as the main folder), while “Stay
+here” leaves the set as it was; the original stays on disk and is reopened with the Folders pane or with `--dir`. The command
+is disabled with an unsaved change, with Complete open and with an interrupted rename. The copy is not part of “Undo the last
+action”: an unwanted copy is deleted by hand.
+
 If two folders contain a file with the same name, the one in the folder that comes first in the list is used, as
 `bcdd` does when it looks for cited files; the other one is not opened and a warning bar reports it. A new file cannot have a name
 already used in one of the folders.
@@ -118,9 +148,9 @@ single container. Navigation writes no file.
 
 If the entity has variants (chapter 20), a row of buttons for each choice group appears above the drawing of the
 inside view. The Workbench shows the common parts and those of the current choices, with only the connections of that
-combination. A part inside a variant cannot be removed, renamed or unlinked from the Workbench, and its copies cannot be
-changed there; “Assign a public connector to a part” and “New connector between two parts” offer only the common parts.
-These changes are made by hand in the file.
+combination. For the parts inside a variant, the actions write the line of that part and no other, even when the same name appears in other choices. “Remove the part …”, “Copies of the part…”, “Disconnect …”, “Assign a public connector to a part” and “New connector between two parts” therefore also apply to the parts of the choice shown. “Remove the part …” refuses to remove the only line of a choice, which would be left empty: so that the part can be missing from a choice, give the part the copy range [0 .. 1]. “Rename the part…”, “Move to…” and “Remove the entity…” stay disabled or refuse the action for the parts inside a variant: these changes are made by hand in the file.
+
+“New variant…” (inside view, next to “+ Part”) adds to the entity a segment `VARIANT group = choice`. The form has two modes. With “New group” (the starting mode if the entity has no variants) the name of the group and two choices are given, each with one part (name and entity, existing or new, and the optional copies): two choices together, because a group with only one choice is an error. With “New choice in an existing group” (the starting mode if the entity has variants) the group, the name of the choice and one part are given; the part name offers those of the other choices of the group. A choice cannot be empty: it always has at least one part. The form does not write `OFFERS`, `USES`, guarantees or stories in the segment; they are added afterwards with the Card or by hand. A new group goes at the end of the entity, before `END`; the parts and lines the entity already has remain common to all choices. A new choice goes at the end of its group. The name of a part cannot be that of a common part or of another group; it can be that of a part of another choice of the same group. An entity with a malformed `VARIANT` line is not modified from here. After the write, the selector shows the new choice.
 
 Each Workbench button, except “Divide into parts”, writes through `bcdd save` (or creates a connector with
 `bcdd new`) and changes only the lines needed:
@@ -132,6 +162,7 @@ Each Workbench button, except “Divide into parts”, writes through `bcdd save
 | “Connect to…” (outside view) | the other entity and the connector | the missing lines: an `OFFERS` line in one entity and a `USES` line in the other |
 | “Divide into parts” | nothing | opens the inside view |
 | “+ Part” (inside view) | name of the part and entity, existing or new | `COMPOSED OF`, if missing, and the line `name : Entity` |
+| “New variant…” (inside view) | new group (name of the group, two choices, one part for each choice) or new choice in an existing group (group, choice, one part); the copies (optional) | the lines `VARIANT group = choice` and `part : Entity` for each choice, before `END` (new group) or at the end of the group (new choice); a new entity with `bcdd new` |
 | “Assign a public connector to a part” | the connector and the part | in the file of the entity of the part, the same `OFFERS` or `USES` line as the entity |
 | “New connector between two parts” | name, who provides and who uses | `OFFERS` in one part and `USES` in the other; the file of the connector, if missing |
 
@@ -151,6 +182,7 @@ Some actions write more than one file:
 - “Disconnect …”, on a connector between two parts;
 - “+ Public connector”, with a new connector;
 - “+ Part”, with a new entity;
+- “New variant…”, with a new entity;
 - “Move to…”;
 - “Remove the entity…”.
 
@@ -170,8 +202,11 @@ it (section 10):
   “Unused connectors”): it removes the file of the connector;
 - “Remove the profile…”, in the Card of a profile that no file imports: it removes the file of the profile.
 
-A file with approved lines cannot be removed, and a part cannot be removed from an entity with approved lines. The
-three actions are part of “Undo the last action”.
+A file with approved lines cannot be removed, and a part cannot be removed from an entity with approved lines. When an
+action (“Remove the entity…”, “Remove the connector…”, “Move to…”, “Move out…”, the order of the parts) is refused because of approved lines,
+the message lists all the files that block it, not only the first, and carries the button “New version of these N files…” (with a
+single file, “New version of FILE…”), which opens the “New version” form (section 8). The three actions that remove a file
+are part of “Undo the last action”.
 
 The status of an entity, at the bottom and in the indicator of the tree, is one of these: “Without parts”, “Closed” (the
 connectors of the parts left without a connection are exactly the public connectors), “Not closed” (with the list of
@@ -215,6 +250,19 @@ discarded (“Accept”, “Discard”) and only “Write the accepted lines” 
 A session of Complete, from the first question to the writing of the lines, is called a **round**. Complete does not
 start if the file has errors, and it requires Claude Code, as described on the “Download” page.
 
+**Proposed lines in full and “Edit and accept”.** Every proposed line shows the sentence, the way it is checked and the text of the
+check in full, wrapped where necessary, with no words cut. When `bcdd` discards a line because the sentence or the text of the
+check breaks a limit (empty, containing double quotation marks, on more than one line, too long), the reason is shown above the
+line, the field that exceeds the limit has a red border, and the count appears below it (“471 characters, at most 300”). “Edit and
+accept” opens, inside the panel, the form of the guarantee or of the assumption already filled in with the proposal. The short name and
+the line that is being detailed are written above the fields and cannot be changed. While the text is being typed, the form checks what
+`bcdd` will check: a sentence that is not empty, at most 1000 characters, without double quotation marks and on one line; a text of the
+check of at most 300 characters. “Accept this line” is enabled only when the checks pass; “Cancel” puts the proposal back as it was. The
+edited line shows the lines as they will become and the note “edited”, and it can be reopened or discarded. “Edit and accept” is also
+available on valid proposals and on replacements. The type, the short name and the line that is being detailed remain those of the
+proposal. “Write the accepted lines” sends `bcdd` the accepted lines and the edited ones, and `bcdd` performs all the checks again. If an
+edited line does not pass, nothing is written, the round stays open and the form of that line reopens with the message from `bcdd`.
+
 ![The form “New guarantee of Comando” in the Card, filled in: the sentence of the guarantee, the way it is checked (“by looking at something”) and what is looked at](immagini/editor-04-promessa-en.png)
 
 ## 5. The bcdd check
@@ -248,6 +296,15 @@ the command and offers two buttons. “Retry” waits another 30 seconds for the
 and when the time runs out the window appears again. “Stop” stops the command. During start-up, “Stop” closes the
 editor. Once the editor is running, the action is not completed; if the action writes more than one file, the files
 already written are put back as they were (section 3); finally the editor reads the folders again.
+
+**To be judged.** The panel “To be judged (N)” lists what `bcdd check` cannot establish by itself and leaves to the judgement of a
+person; the items are not errors and do not prevent approval. For a detail written in words, the item says, for example, “g1a details g1,
+but one of the two is written only in words, so `bcdd` cannot compare them”, and below it explains what to do: read the two lines, check
+that the line that details says the same thing as the other one, more precisely, without contradicting it and without adding anything
+new, and then approve the two lines. The approval counts as the judgement: when all the lines of the item are approved, the item
+disappears, and with it the panel if no other items remain. A click on the item highlights in the text of the file the two lines, the
+one that details and the one that is detailed. The items of the extensions of a profile have the same form and disappear when the
+profile is approved.
 
 To see the same report in a terminal, the command is run from the folder of the file:
 
@@ -414,6 +471,10 @@ The approval is performed by `bcdd ratify`; the editor prepares the command and 
 - In the Card of a connector, “Approve the whole connector” first shows the list of the lines that become a contract
   (“These will be approved:”) and of those that remain pending approval one by one, then asks for the reference. In an
   entity the guarantees are approved, not the header.
+- If the chosen lines close items of “To be judged” (section 5), the confirmation has one more paragraph: “Approving also confirms
+  that:”, with one line per item, for example “g1a says the same thing as g1, in more detail.” Whoever approves judges that
+  consistency. The paragraph appears for one line, for the chosen lines and for the whole connector, and it is updated each time a
+  checkbox is ticked or cleared.
 
 The form shows the register of the file (section 6), for example “Decision register: WORK_REGISTER.md”. Above the field
 “Decision reference (for example D-12)” there is the menu “Choose a decision from the register”: a drop-down list with
@@ -479,7 +540,23 @@ approved lines return to pending approval. “Prepare the version” writes the 
 the sentence above the header, puts the new number in the header and sets back to `STATUS HYPOTHESIS` the header of a
 connector and the chosen lines. These lines are changed and approved again like the others (chapter 10).
 
+“New version” can cover several files together. In the Card of an entity, below the form, the section “Related files too” lists
+the entities of the parts and the offered and used connectors that have approved lines, one per block, with the file name. Each
+entry has the “Include” box (the entity of the Card is included, the others are not), its own “Version number” and its own
+approved lines, with the “All approved lines” box; the sentence “What changes” is a single one and ends up in the `-- VERSION`
+comment of every included block. The editor prepares all the files before writing one: if a check fails, nothing is written. If a
+write fails after the first ones, the files already written are put back as they were. The whole “New version” is a single action
+for “Undo the last action”: if one of the files was changed by another program after the write, none of them is put back.
+
+When an action is refused because of approved lines (sections 3 and 9), the button “New version of these N files…” opens the same
+form with the entries of the blocking blocks already included and the lines to return to pending approval already chosen; if
+with the choices made the action would still be blocked, the form says so (“With these choices … remains blocked by: …”). After
+the write the action is not repeated by itself: the message says “… can now be repeated”. The lines that “New version” does not put back
+(for example an approved `BIND` line) get no offer: the message names them, and they must be changed by hand in the file.
+
 ![The form “Approve the whole connector: Comando” with the list “These will be approved:”, the decision register WORK_REGISTER.md with the menu “Choose a decision from the register” and the “New decision” button, the “Decision reference” field with D-3, the notice that D-3 is not in the register with the “New decision D-3” button, “Approve” disabled and “Cancel”](immagini/editor-07-approva-en.png)
+
+**After a copy for a new design.** In the copy (section 1) the approved lines have returned to pending approval and are approved again like the others. The decision register is the original one, indicated by a pointer file: the decision menu of “Approve” shows the decisions of the original, including that of the copy, and the first free number continues the numbering of the original. After “Open the copy”, “Undo the last action” is disabled.
 
 ## 9. Renaming
 
@@ -497,8 +574,10 @@ texts that contain the old name (comments and strings) have a checkbox, preset a
 to choose whether to change them. Approved lines stay unchanged (“stays …: approved line”), and the preview confirms that the
 `bcdd` check stays the same. “Rename” writes all the changes or none; files outside the open folders do not change.
 
-If the name appears in approved lines, the rename is refused: the form lists the approved lines that block it and, when a
-connector or an entity is renamed and those lines are all in its file, offers “New version…”. A rename is not part of “Undo the last action”: to go
+If the name appears in approved lines, the rename is refused: the form lists the approved lines that block it and offers
+“New version of these N files…” (with a single file, “New version of FILE…”) for the files that contain them, even if they differ
+from the file of the element (section 8). When a connector or an entity is renamed, the approved lines with a decision of their own in the block
+must be put back to pending approval as well: they also block the rename once the header is back to pending approval. A rename is not part of “Undo the last action”: to go
 back to the previous name, the element is renamed again, as the message shown after the rename indicates. If a rename stops halfway (for
 example because the program was interrupted), a bar reports it on opening and blocks every write until “Recover” is
 chosen, which puts the files back as they were. The complete rules are in section 15 of the grammar.
@@ -517,7 +596,7 @@ default, to the light theme and back; the choice is remembered and also applies 
 included.
 
 **What the editor writes.** The `.csc` files are written only through `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). The editor writes directly only the decision register and the pointers (sections 6 and 8). Next to the
+`refine`). The editor writes directly only the decision register and the pointers (sections 6 and 8) and, in the copy for a new design (section 1), the folders, the copied note files and the pointers; the `.csc` files of the copy are written with `bcdd save`. Next to the
 files the following may appear:
 
 | File | Who writes it and why |
@@ -528,6 +607,8 @@ files the following may appear:
 | `.bcdd-rinomina` | `bcdd rename`: the journal of a rename in progress; it remains only if the rename stopped halfway |
 | `WORK_REGISTER.md` | the editor, with “New decision”: a decision row added to the register, or a new register with the first row. With “The register is in another folder…”, a new pointer or a pointer added at the end of a `WORK_REGISTER.md` without decisions |
 | `WORK_REGISTER.md.prima` | the editor: the register as it was before the last row added, for restoring it by hand; it is not used by “Undo the last action” |
+| `.NAME.bcdd-copia` (containing `.bcdd-copia`) | the editor, during “Copy for a new design…”: the working folder in which the copy is made; at the end it becomes the folder `NAME`, and if the copy is interrupted it is removed by itself at the next copy towards the same name |
+| `WORK_REGISTER.md` in the copy | the editor, with “Copy for a new design…”: a pointer file towards the original register; in the original register the decision row of the copy is added |
 
 The editor creates no position files: the drawing of the Workbench is recalculated every time from the text. The
 Markdown documents are only read; in the decision register the editor adds rows, without changing or removing the

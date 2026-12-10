@@ -812,7 +812,7 @@ proc scansionaRiga(riga: string, n: int, regioni: seq[(int, int)], parole: openA
             continue
       inc i
 
-proc numeroStatus(riga: string, regioni: seq[(int, int)]): (int, int, int) =
+proc numeroStatus*(riga: string, regioni: seq[(int, int)]): (int, int, int) =
   ## `RATIFIED BY D-nnn` fuori da stringhe e commenti: (byte d'inizio di D-nnn, byte di fine, numero), o (-1, 0, 0).
   var m = riga
   for (da, a) in regioni:

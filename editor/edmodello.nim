@@ -527,6 +527,7 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
       o["id"] = %str(g, "id")
       o["genere"] = %(if str(g, "tipo") == "GUARANTEE": "promessa" else: "presupposto")
       o["frase"] = %fraseDi(str(g, "testo"))
+      o["riga"] = %num(g, "da")                      # la rinomina riporta le righe bloccanti per numero di riga
       elenco.add o
     nv = newJObject()
     nv["attuale"] = %str(b, "versione")
@@ -564,6 +565,9 @@ proc scheda(j, b: JsonNode, errori: seq[(int, string, string)], segs: seq[seq[Se
   var ids = newJObject()
   for g in b["garanzie"]: ids[str(g, "id")] = %num(g, "da")
   result["ids"] = ids
+  var idsA = newJObject()                      # l'ultima riga di ogni promessa o presupposto, per evidenziare le due righe di una voce di dettaglio
+  for g in b["garanzie"]: idsA[str(g, "id")] = %num(g, "a")
+  result["ids_a"] = idsA
   var nonEs = newJArray()
   for x in j["rapporto"]["non_eseguiti"]:
     var rr = newJArray()
@@ -878,6 +882,13 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
       v["nome"] = %nome
       v["file"] = %file
       v["riga"] = %da
+      v["fine"] = %a                          # l'ultima riga del blocco, per riportare una riga bloccante al suo blocco
+      # le righe approvate che «Nuova versione» non rimette (approvate con l'intestazione dell'entità): vanno rimesse a mano
+      var manuali = newJArray()
+      if not (tipo == "CSC" and str(b, "stato") == "contratto"):
+        for g in b["garanzie"]:
+          if str(g, "stato") == "contratto" and str(g, "stato_di") != "suo": manuali.add %num(g, "da")
+      v["manuali"] = manuali
       v["scopo"] = if b.hasKey("scopo") and b["scopo"].kind == JObject:
           %(str(b["scopo"], "testo").strip.dup(removePrefix("PURPOSE")).strip.strip(chars = {'"'}))
         else: %""
@@ -1150,6 +1161,24 @@ proc buildBanco*(cartella: string, caricati: seq[(string, JsonNode)]): JsonNode 
           if str(b, "nome") notin legatiA: legatiA[str(b, "nome")] = newJArray()
           legatiA[str(b, "nome")].add vb
         else: senzaCsc.add vb
+  # i file collegati di un'entità, un solo livello: le entità delle sue parti (di tutte le scelte delle varianti) e i connettori di
+  # `OFFERS` e `USES`, purché abbiano righe approvate che «Nuova versione» rimette. Un'indicazione per blocco (tipo e nome); la pagina ne ha i dati.
+  var conNv: seq[(string, string)]
+  for v in entita:
+    if v["scheda"]["nv"].kind != JNull: conNv.add ("entita", v["nome"].getStr)
+  for v in csc:
+    if v["scheda"]["nv"].kind != JNull: conNv.add ("csc", v["nome"].getStr)
+  for v in entita:
+    var coll = newJArray()
+    var visti: seq[(string, string)]
+    proc aggiungi(t, n: string) =
+      if (t, n) in conNv and (t, n) notin visti and not (t == "entita" and n == v["nome"].getStr):
+        visti.add (t, n)
+        coll.add %*{"tipo": t, "nome": n}
+    for p in v["parti"]: aggiungi("entita", p["entita"].getStr)
+    for x in v["offre"]: aggiungi("csc", x.getStr)
+    for x in v["usa"]: aggiungi("csc", x.getStr)
+    v["collegati"] = coll
   for v in csc:
     let n = v["nome"].getStr
     v["blocchi"] = if n in legatiA: legatiA[n] else: newJArray()

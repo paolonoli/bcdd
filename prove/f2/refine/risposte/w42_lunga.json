@@ -1,0 +1,33 @@
+{
+ "formato": "bcdd-refine-5",
+ "domande": [],
+ "nuove_csc": [],
+ "sostituzioni": [],
+ "interfaccia": [],
+ "proposte": [
+  {
+   "tipo": "GUARANTEE",
+   "id": "g2a",
+   "dettaglia": "g2",
+   "testo": "La luce si spegne fra 170 e 190 secondi dopo l'ultima pressione",
+   "verifica": "JUDGEMENT",
+   "verifica_testo": "l'operatore, con un cronometro"
+  },
+  {
+   "tipo": "GUARANTEE",
+   "id": "g2b",
+   "dettaglia": "g2",
+   "testo": "Una pressione a luce accesa fa ripartire da capo i tre minuti",
+   "verifica": "JUDGEMENT",
+   "verifica_testo": "l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misurando dopo ogni pressione l'operatore, con un cronometro, misur"
+  },
+  {
+   "tipo": "GUARANTEE",
+   "id": "g2a",
+   "dettaglia": "g2",
+   "testo": "Un'altra frase con lo stesso nome",
+   "verifica": "JUDGEMENT",
+   "verifica_testo": "l'operatore"
+  }
+ ]
+}

@@ -2330,6 +2330,12 @@ An unrecognised line is neither in words nor formal: a detail in which one of th
 in section 14 only if the other is in words, and never in section 15. The entries of section 14 are not errors, are not outcomes and do not change the exit code: they state what
 remains to be judged.
 
+**Entries already judged.** An entry is written only if at least one of the lines it concerns is pending approval (section 7):
+for a detail, the line with `DETAILS` or the line it details; for an extension, the extension. Approving with `bcdd ratify` all the
+lines of an entry is the judgement that the entry asks for: the approver also confirms the consistency or the meaning it names. If
+one of the lines returns to pending approval (section 7.2, new version), the entry returns to the report. An unrecognised line is
+never approved: a detail with one unrecognised line and the other in words stays in section 14.
+
 **Section 15, checks not executed.** `15. CHECKS NOT EXECUTED: k`. `check` does not evaluate formulas: it does not check
 whether the scenarios have the outcome they declare, whether every trigger occurs in a scenario, whether the guarantees and the assumptions
 can hold together, nor whether a formal detail is consistent with the line it details. The section lists, for
@@ -2913,7 +2919,8 @@ The list states explicitly what `bcdd` does not check, so that nobody believes i
   lines;
 - **the rules by judgement**: that a detail in words is consistent with the line it details, that the meaning of
   an extension does not describe the implementation, that an extension without reduction does not repeat a form of the language,
-  that `MEANING` and `REDUCES TO` say the same thing: these are entries of section 14 of the report;
+  that `MEANING` and `REDUCES TO` say the same thing: these are entries of section 14 of the report as long as one of the
+  lines they concern is pending approval (section 9.7);
 - **recordings**: `check` does not read traces recorded on a built system; the coverage of section 13
   states which guarantees an instrument observes, not that they are satisfied;
 - **the values of constants**: `DEFINE ATTESA_MAX_LLM := 120 s` is recognised, but is not compared with

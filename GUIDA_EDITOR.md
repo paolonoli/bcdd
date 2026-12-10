@@ -57,6 +57,36 @@ le sue sottocartelle che contengono almeno un file `.csc` (fino a quattro livell
 una breve nota. «Aggiungi le sottocartelle» ripete la ricerca e aggiunge quelle nuove, utile se altre sottocartelle sono
 state create nel frattempo.
 
+**Copia per una nuova progettazione.** Il bottone «Copia per una nuova progettazione…», sotto «Aggiungi cartella…» e «Aggiungi
+le sottocartelle», copia le cartelle aperte in una cartella nuova, per rivedere una progettazione senza toccare quella
+approvata. Il modulo chiede «Dove» (la cartella in cui nasce la copia; proposta: quella che contiene la cartella principale;
+«Scegli…» apre la finestra di scelta), il nome della cartella (proposta: il nome della principale, `-` e la data di oggi),
+«Perché la copia» (una frase di una riga, al più 200 caratteri) e, se c'è un registro delle decisioni, «Chi decide».
+L'anteprima dice quanti file si copiano e quante righe approvate tornano da approvare.
+
+Nella copia ogni riga approvata (intestazioni e promesse di ogni tipo di blocco) torna `STATUS HYPOTHESIS`. Sopra
+l'intestazione del blocco, un commento dice da quale file e versione viene la copia, con quale decisione e perché, e con
+quali decisioni le righe erano approvate. I numeri di `VERSION` non cambiano e il resto dei file resta uguale, byte per byte.
+
+Si copiano solo i file `.csc` delle cartelle aperte e le loro note `NOME.csc.notes.json`. Non si copiano `.prima`, `.giro`,
+`.dialogo`, i documenti e le sottocartelle non aperte; i file che `bcdd` non legge sono elencati nel messaggio finale. La
+cartella principale diventa la destinazione; una cartella aperta sotto di lei va allo stesso percorso sotto la destinazione;
+una fuori dalla principale diventa una sottocartella col suo nome. La copia non può stare dentro una cartella aperta e il nome
+non può esistere già.
+
+Il registro delle decisioni è uno solo, quello d'origine: nella copia un file `WORK_REGISTER.md` di rinvio lo indica, e in
+fondo al registro d'origine l'editor aggiunge la riga di decisione della copia, senza cambiare nessun'altra riga. Senza
+registro, niente riga e niente rinvio.
+
+La copia è tutto o niente. L'editor scrive in una cartella di lavoro `.NOME.bcdd-copia` e, a fine lavoro, la rinomina; se
+qualcosa non riesce, la toglie e niente resta nella destinazione. La riga di decisione, se già scritta, resta nel registro e
+il messaggio lo dice.
+
+Alla fine «Apri la copia» sostituisce le cartelle aperte con quelle copiate (la destinazione come principale), mentre «Resta
+qui» lascia l'insieme com'era; l'originale resta sul disco e si riapre con il riquadro Cartelle o con `--dir`. Il comando è
+spento con una modifica non salvata, con Completa aperto e con una rinomina interrotta. La copia non si annulla con «Torna
+indietro di un'azione»: una copia non voluta si cancella a mano.
+
 Se due cartelle contengono un file con lo stesso nome, si usa quello della cartella che viene prima nell'elenco, come
 fa `bcdd` quando cerca i file citati; l'altro non si apre e una barra di avviso lo segnala. Un file nuovo non può avere un nome
 già usato in una delle cartelle.
@@ -119,9 +149,24 @@ solo. La navigazione non scrive alcun file.
 
 Se l'entità ha varianti (capitolo 20), sopra il disegno della vista da dentro compare una fila di bottoni per ogni
 gruppo di scelte. Il Banco mostra le parti comuni e quelle delle scelte correnti, con i soli collegamenti di quella
-combinazione. Dal Banco non si può togliere, rinominare o scollegare una parte che sta dentro una variante, né cambiarne le
-copie; «Affida un connettore pubblico a una parte» e «Nuovo connettore fra due parti» propongono solo le parti comuni.
-Queste modifiche si fanno a mano nel file.
+combinazione. Per le parti che stanno dentro una variante le azioni scrivono la riga di quella parte e nessun'altra,
+anche quando lo stesso nome compare in altre scelte. Valgono quindi anche per le parti della scelta mostrata: «Togli la
+parte», «Copie della parte…», «Scollega …», «Affida un connettore pubblico a una parte» e «Nuovo connettore fra due parti». «Togli la
+parte» rifiuta di togliere l'unica riga di una scelta, che resterebbe vuota: perché la parte possa mancare in una scelta, si
+danno alla parte le copie [0 .. 1]. «Rinomina la parte…», «Sposta in…» e «Togli l'entità…» restano spenti o rifiutano
+l'azione per le parti dentro una variante: queste modifiche si fanno a mano nel file.
+
+«Nuova variante…» (vista da dentro, accanto a «+ Parte») aggiunge all'entità un segmento `VARIANT gruppo = scelta`. Il
+modulo ha due modi. Con «Gruppo nuovo» (il modo di partenza se l'entità non ha varianti) si danno il nome del gruppo e due
+scelte, ciascuna con una parte (nome ed entità, esistente o nuova, e le copie facoltative): due scelte insieme, perché un
+gruppo con una sola scelta è un errore. Con «Scelta nuova in un gruppo esistente» (il modo di partenza se l'entità
+ha varianti) si danno il gruppo, il nome della scelta e una parte; il nome della parte propone quelli delle altre scelte
+del gruppo. Una scelta non può essere vuota: ha sempre almeno una parte. Il modulo non scrive `OFFERS`, `USES`, promesse
+né storie nel segmento; si aggiungono dopo con la Scheda o a mano. Un gruppo nuovo va in fondo all'entità, prima di
+`END`; le parti e le righe che l'entità ha già restano comuni a tutte le scelte. Una scelta nuova va in coda al suo gruppo. Il
+nome di una parte non può essere quello di una parte comune né di un altro gruppo; può essere quello di una parte di
+un'altra scelta dello stesso gruppo. Un'entità con una riga `VARIANT` scritta male non si modifica da qui. Dopo la
+scrittura il selettore mostra la scelta nuova.
 
 Ogni bottone del Banco, tranne «Dividi in parti», scrive tramite `bcdd save` (o crea un connettore con `bcdd new`) e
 cambia solo le righe necessarie:
@@ -133,6 +178,7 @@ cambia solo le righe necessarie:
 | «Collega a…» (vista da fuori) | l'altra entità e il connettore | le righe mancanti: una riga `OFFERS` in un'entità e una riga `USES` nell'altra |
 | «Dividi in parti» | niente | apre la vista da dentro |
 | «+ Parte» (vista da dentro) | nome della parte ed entità, esistente o nuova | `COMPOSED OF`, se manca, e la riga `nome : Entità` |
+| «Nuova variante…» (vista da dentro) | gruppo nuovo (nome del gruppo, due scelte, una parte per scelta) o scelta nuova in un gruppo esistente (gruppo, scelta, una parte); le copie (facoltative) | le righe `VARIANT gruppo = scelta` e `parte : Entità` per ogni scelta, prima di `END` (gruppo nuovo) o in coda al gruppo (scelta nuova); un'entità nuova con `bcdd new` |
 | «Affida un connettore pubblico a una parte» | il connettore e la parte | nel file dell'entità della parte, la stessa riga `OFFERS` o `USES` dell'entità |
 | «Nuovo connettore fra due parti» | nome, chi offre e chi usa | `OFFERS` in una parte e `USES` nell'altra; il file del connettore, se manca |
 
@@ -152,6 +198,7 @@ Alcune azioni scrivono più file:
 - «Scollega …», su un connettore fra due parti;
 - «+ Connettore pubblico», con un connettore nuovo;
 - «+ Parte», con un'entità nuova;
+- «Nuova variante…», con un'entità nuova;
 - «Sposta in…»;
 - «Togli l'entità…».
 
@@ -170,7 +217,10 @@ Tre azioni tolgono un file, sempre con conferma e tramite `bcdd save`, che lasci
   «Connettori non usati»): toglie il file del connettore;
 - «Togli il profilo…», nella Scheda di un profilo che nessun file importa: toglie il file del profilo.
 
-Un file con righe approvate non si toglie, e una parte non si toglie da un'entità con righe approvate. Le tre azioni
+Un file con righe approvate non si toglie, e una parte non si toglie da un'entità con righe approvate. Quando un'azione
+(«Togli l'entità…», «Togli il connettore…», «Sposta in…», «Porta fuori…», l'ordine delle parti) è rifiutata per righe approvate,
+il messaggio elenca tutti i file che la bloccano, non solo il primo, e porta il bottone «Nuova versione di questi N file…» (con
+un file solo, «Nuova versione di FILE…»), che apre il modulo di «Nuova versione» (sezione 8). Le tre azioni che tolgono un file
 rientrano in «Torna indietro di un'azione».
 
 Lo stato di un'entità, in basso e nell'indicatore dell'albero, è uno di questi: «Senza parti», «Chiusa» (i connettori
@@ -216,6 +266,19 @@ proposte («Accetta», «Scarta») e solo «Scrivi le righe accettate» scrive: 
 Una sessione di Completa, dalla prima domanda alla scrittura delle righe, si chiama **giro**. Completa non parte se
 il file ha errori, e richiede Claude Code, come descritto nella pagina «Scaricare».
 
+**Righe proposte per intero e «Modifica e accetta».** Ogni riga proposta mostra la frase, il modo di controllo e il testo della
+verifica per intero, a capo dove serve, senza parole tagliate. Quando `bcdd` scarta una riga perché la frase o il testo della
+verifica non rispetta un limite (vuoto, con virgolette doppie, su più righe, troppo lungo), la ragione sta sopra la riga, il
+campo che sfora ha il bordo rosso e sotto compare il conteggio («471 caratteri, al più 300»). «Modifica e accetta» apre, dentro
+il riquadro, il modulo della promessa o del presupposto già compilato con la proposta. Il nome breve e la riga che si precisa
+sono scritti sopra i campi e non si cambiano. Il modulo controlla mentre si scrive ciò che controllerà `bcdd`: frase non vuota,
+al più 1000 caratteri, senza virgolette doppie e su una riga; testo della verifica al più 300 caratteri. «Accetta questa riga» si
+attiva solo quando i controlli passano; «Annulla» riporta la proposta com'era. La riga modificata mostra le righe come
+diventeranno e la nota «modificata», e si può riaprire o scartare. «Modifica e accetta» c'è anche sulle proposte valide e
+sulle sostituzioni. Tipo, nome breve e riga che si precisa restano quelli della proposta. «Scrivi le righe accettate» manda a
+`bcdd` le righe accettate e quelle modificate, e `bcdd` rifà tutti i controlli. Se una riga modificata non passa, non viene
+scritto niente, il giro resta aperto e il modulo di quella riga si riapre con il messaggio di `bcdd`.
+
 ![Il modulo «Nuova promessa di Comando» nella Scheda, compilato: la frase della promessa, il modo di controllo «guardando qualcosa» e che cosa si guarda](immagini/editor-04-promessa-it.png)
 
 ## 5. Il controllo di bcdd
@@ -249,6 +312,15 @@ offre due bottoni. «Riprova» aspetta altri 30 secondi lo stesso comando, senza
 finestra ricompare. «Interrompi» ferma il comando. Durante l'avvio, «Interrompi» chiude l'editor. Dopo l'avvio,
 l'azione non viene completata; se l'azione scrive più file, i file già scritti tornano com'erano (sezione 3); infine
 l'editor rilegge le cartelle.
+
+**Da giudicare.** Il riquadro «Da giudicare (N)» elenca ciò che `bcdd check` non può stabilire da solo e che resta al giudizio
+di una persona; le voci non sono errori e non impediscono l'approvazione. Per un dettaglio scritto a parole la voce dice, per
+esempio, «g1a precisa g1, ma una delle due è scritta solo a parole: `bcdd` non può confrontarle», e sotto spiega che cosa fare:
+leggere le due righe, verificare che la riga che precisa dica la stessa cosa dell'altra, ma in modo più preciso, senza
+contraddirla e senza aggiungere nulla di nuovo, e poi approvare le due righe. L'approvazione vale come giudizio: quando tutte
+le righe della voce sono approvate, la voce sparisce, e con lei il riquadro se non ne restano altre. Un clic sulla voce evidenzia
+nel testo del file le due righe, quella che precisa e quella precisata. Le voci delle estensioni di un profilo hanno la stessa
+forma e spariscono quando il profilo è approvato.
 
 Per vedere lo stesso rapporto in un terminale si lancia il comando dalla cartella del file:
 
@@ -410,6 +482,10 @@ L'approvazione è eseguita da `bcdd ratify`; l'editor prepara il comando e mostr
 - Nella Scheda di un connettore, «Approva il connettore intero» mostra prima l'elenco delle righe che diventano
   contratto («Saranno approvate:») e di quelle che restano da approvare una per una, poi chiede il riferimento. In
   un'entità si approvano le promesse, non l'intestazione.
+- Se le righe scelte chiudono voci di «Da giudicare» (sezione 5), la conferma ha un capoverso in più: «Approvando si conferma anche
+  che:», con una riga per voce, per esempio «g1a dice la stessa cosa di g1, più in dettaglio.». Chi approva giudica quella
+  coerenza. Il capoverso compare per una riga, per le righe scelte e per il connettore intero, e si aggiorna a ogni casella
+  scelta o tolta.
 
 Il modulo indica il registro del file (sezione 6), per esempio «Registro delle decisioni: WORK_REGISTER.md». Sopra il
 campo «Riferimento della decisione (per esempio D-12)» c'è il menu «Scegli una decisione del registro»: una tendina con
@@ -474,7 +550,26 @@ approvate tornano da approvare. «Prepara la versione» scrive sopra l'intestazi
 numero e la frase, mette il numero nuovo nell'intestazione e riporta a `STATUS HYPOTHESIS` l'intestazione di un
 connettore e le righe scelte. Queste righe si cambiano e si approvano di nuovo come le altre (capitolo 10).
 
+«Nuova versione» può riguardare più file insieme. Nella Scheda di un'entità, sotto il modulo, la sezione «Anche i file
+collegati» elenca le entità delle parti e i connettori offerti e usati che hanno righe approvate, uno per blocco, con il nome del
+file. Ogni voce ha la casella «Includi» (l'entità della Scheda è inclusa, le altre no), il proprio «Numero della versione» e le
+proprie righe approvate, con la casella «Tutte le righe approvate»; la frase «Che cosa cambia» è una sola e finisce nel commento
+`-- VERSION` di ogni blocco incluso. L'editor prepara tutti i file prima di scriverne uno: se un controllo non passa, non scrive
+niente. Se una scrittura non riesce dopo le prime, rimette com'erano i file già scritti. Tutta la «Nuova versione» è una sola
+azione per «Torna indietro di un'azione»: se uno dei file è stato cambiato da un altro programma dopo la scrittura, non se ne
+rimette nessuno.
+
+Quando un'azione è rifiutata per righe approvate (sezioni 3 e 9), il bottone «Nuova versione di questi N file…» apre lo
+stesso modulo con già incluse le voci dei blocchi che la bloccano e già scelte le righe da rimettere da approvare; se con le
+scelte fatte l'azione resterebbe bloccata, il modulo lo dice («Con queste scelte … resta bloccata da: …»). Dopo la scrittura
+l'azione non si ripete da sola: il messaggio dice «Ora si può ripetere: …». Le righe che «Nuova versione» non rimette
+(per esempio una riga `BIND` approvata) non hanno l'offerta: il messaggio le nomina, e vanno rimesse a mano nel file.
+
 ![Il modulo «Approva il connettore intero: Comando» con l'elenco «Saranno approvate:», il registro delle decisioni WORK_REGISTER.md con il menu «Scegli una decisione del registro» e il bottone «Nuova decisione», il campo «Riferimento della decisione» con D-3, l'avviso che D-3 non è nel registro con il bottone «Nuova decisione D-3», «Approva» disattivato e «Annulla»](immagini/editor-07-approva-it.png)
+
+**Dopo una copia per una nuova progettazione.** Nella copia (sezione 1) le righe approvate sono tornate da approvare e si approvano
+di nuovo come le altre. Con «Apri la copia» «Torna indietro di un'azione» si spegne: l'ultima azione era sull'originale e non deve agire sui file della copia. Il registro delle decisioni è quello d'origine, indicato da un file di rinvio: il menu delle decisioni di
+«Approva» mostra le decisioni d'origine, compresa quella della copia, e il primo numero libero continua la numerazione dell'originale.
 
 ## 9. Rinominare
 
@@ -493,8 +588,10 @@ proposta di `bcdd`, per scegliere se cambiarli. Le righe approvate restano invar
 il controllo di `bcdd` resta uguale. «Rinomina» scrive tutte le modifiche oppure nessuna; i file fuori dalle cartelle aperte non
 cambiano.
 
-Se il nome compare in righe approvate, la rinomina è rifiutata: il modulo elenca le righe approvate che la bloccano e, quando si rinomina un
-connettore o un'entità e quelle righe stanno tutte nel suo file, offre «Nuova versione…». Una rinomina non rientra in
+Se il nome compare in righe approvate, la rinomina è rifiutata: il modulo elenca le righe approvate che la bloccano e offre
+«Nuova versione di questi N file…» (con un file solo, «Nuova versione di FILE…») per i file che le contengono, anche diversi
+da quello dell'elemento (sezione 8). Chi rinomina un connettore o un'entità deve rimettere da approvare anche le righe approvate
+con una decisione propria del blocco: anche quelle bloccano la rinomina, una volta rimessa da approvare l'intestazione. Una rinomina non rientra in
 «Torna indietro di un'azione»: per tornare al nome di prima si rinomina di nuovo, come indica il messaggio mostrato a rinomina eseguita.
 Se una rinomina si ferma a metà (per esempio per un'interruzione del programma), una barra lo segnala all'apertura e
 blocca ogni scrittura finché non si sceglie «Ripristina», che rimette i file com'erano. Le regole complete sono nella
@@ -513,7 +610,7 @@ salvata o un giro di Completa aperto.
 al tema chiaro e viceversa; la scelta viene ricordata e vale anche agli avvii successivi, schermata di avvio compresa.
 
 **Che cosa scrive l'editor.** I file `.csc` sono scritti solo tramite `bcdd` (`save`, `new`, `ratify`, `rename`,
-`refine`). L'editor scrive direttamente solo il registro delle decisioni e i rinvii (sezioni 6 e 8). Accanto ai
+`refine`). L'editor scrive direttamente solo il registro delle decisioni e i rinvii (sezioni 6 e 8) e, nella copia per una nuova progettazione (sezione 1), le cartelle, i file di note copiati e i rinvii; i `.csc` della copia si scrivono con `bcdd save`. Accanto ai
 file possono comparire:
 
 | File | Chi lo scrive e perché |
@@ -524,6 +621,8 @@ file possono comparire:
 | `.bcdd-rinomina` | `bcdd rename`: il giornale di una rinomina in corso; resta solo se la rinomina si è fermata a metà |
 | `WORK_REGISTER.md` | l'editor, con «Nuova decisione»: una riga di decisione aggiunta al registro, o un registro nuovo con la prima riga. Con «Il registro è in un'altra cartella…», un rinvio nuovo o un rinvio aggiunto in fondo a un `WORK_REGISTER.md` senza decisioni |
 | `WORK_REGISTER.md.prima` | l'editor: il registro com'era prima dell'ultima riga aggiunta, per rimetterlo a mano; non serve a «Torna indietro di un'azione» |
+| `.NOME.bcdd-copia` (con dentro `.bcdd-copia`) | l'editor, durante «Copia per una nuova progettazione…»: la cartella di lavoro in cui nasce la copia; a fine lavoro diventa la cartella `NOME`, e se la copia si interrompe si toglie da sola alla copia successiva verso lo stesso nome |
+| `WORK_REGISTER.md` nella copia | l'editor, con «Copia per una nuova progettazione…»: un file di rinvio verso il registro d'origine; nel registro d'origine si aggiunge la riga di decisione della copia |
 
 L'editor non crea file di posizioni: il disegno del Banco si ricalcola ogni volta dal testo. I documenti Markdown si
 leggono soltanto; nel registro delle decisioni l'editor aggiunge righe, senza modificare né togliere quelle esistenti e

@@ -2821,24 +2821,36 @@ proc finishAll*(rep: var Report, fileArg: string, dirs: seq[string], search: boo
       if "C4" in r.extChecks: inn.add r.line
     if r.detailsOf.len > 0:
       var parentGrade = grUnrec
+      var parentApproved = false     # 021:3:1 (W-42, B1) una riga non riconosciuta non è mai approvata
       for q in rep.rows:
-        if q.blockIdx == r.blockIdx and q.id == r.detailsOf: parentGrade = q.grade
+        if q.blockIdx == r.blockIdx and q.id == r.detailsOf:
+          parentGrade = q.grade
+          parentApproved = q.contract
       let verbal = r.grade == grVerbal or parentGrade == grVerbal
       if verbal:
-        rep.daGiudicare.add (r.line, testo(kVoceCoerenzaDettaglio, r.kw, r.id, r.detailsOf))
+        # 021:3:2 (W-42, B1, GRAMMATICA_F1 9.7 «Voci già giudicate») la voce si scrive solo se una delle due righe è da approvare
+        if not (r.contract and parentApproved):
+          rep.daGiudicare.add (r.line, testo(kVoceCoerenzaDettaglio, r.kw, r.id, r.detailsOf))
       elif r.grade in {grFormal, grExt} and parentGrade in {grFormal, grExt}:
         dett.add r.line
   # 9.7 (P3): i dettagli di DEFINE e di storie. Una DEFINE non è mai a parole; una storia lo è se ha un passo VERBAL.
   for r in rep.detRows:
     if rep.blocks[r.blockIdx].bk notin ["CSC", "ENTITY"]: continue
     if r.detVerbalSelf or r.detVerbalPar:
-      rep.daGiudicare.add (r.line, testo(kVoceCoerenzaDettaglio, r.kw, r.id, r.detailsOf))
+      # 021:3:3 (W-42, B1) un padre che non è a sua volta un dettaglio non ha STATUS proprio: non è una riga da approvare
+      var parentOpen = false
+      for q in rep.detRows:
+        if q.blockIdx == r.blockIdx and q.kw == r.kw and q.id == r.detailsOf and not q.contract: parentOpen = true
+      if not r.contract or parentOpen:
+        rep.daGiudicare.add (r.line, testo(kVoceCoerenzaDettaglio, r.kw, r.id, r.detailsOf))
     elif r.detParentKnown:
       dett.add r.line
   for bi in 0 ..< rep.blocks.len:
     if rep.blocks[bi].bk != "PROFILE": continue
     for e in rep.blocks[bi].exts:
       if e.def.name.len == 0 or e.bad: continue
+      # 021:3:4 (W-42, B1) le estensioni seguono lo STATUS del profilo: approvato il profilo, nessuna voce
+      if rep.blocks[bi].status == skRat and rep.blocks[bi].headerOk: continue
       rep.daGiudicare.add (e.line, testo(kVoceExtMeaning, e.def.name))
       if e.def.hasRed:
         rep.daGiudicare.add (e.line, testo(kVoceExtMeaningRiduce, e.def.name))

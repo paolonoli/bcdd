@@ -2505,6 +2505,12 @@ Una riga non riconosciuta non è né a parole né formale: un dettaglio in cui u
 nella sezione 14 solo se l'altra è a parole, e mai nella 15. Le voci della sezione 14 non sono errori, non compaiono
 nella riga `esito` e non modificano il codice d'uscita: indicano ciò che resta da giudicare.
 
+**Voci già giudicate.** Una voce si scrive solo se almeno una delle righe che riguarda è da approvare (sezione 7): per un
+dettaglio, la riga con `DETAILS` o la riga che essa dettaglia; per un'estensione, l'estensione. Approvare con `bcdd ratify` tutte le
+righe di una voce è il giudizio che la voce chiede: chi approva conferma anche la coerenza o il significato indicati. Se una delle
+righe torna da approvare (sezione 7.2, nuova versione), la voce torna nel rapporto. Una riga non riconosciuta non è mai approvata:
+un dettaglio con una riga non riconosciuta e l'altra a parole resta nella sezione 14.
+
 **Sezione 15, controlli non eseguiti.** `15. CONTROLLI NON ESEGUITI: k`. `check` non valuta le formule. In
 particolare non controlla:
 - se le storie hanno l'esito che dichiarano;
@@ -3128,7 +3134,8 @@ controllato:
   riconosciute;
 - **le regole da giudicare**: che un dettaglio a parole sia coerente con la riga che dettaglia, che il significato di
   un'estensione non descriva la realizzazione, che un'estensione senza riduzione non ripeta una forma del
-  linguaggio, che `MEANING` e `REDUCES TO` esprimano lo stesso contenuto. Sono voci della sezione 14 del rapporto;
+  linguaggio, che `MEANING` e `REDUCES TO` esprimano lo stesso contenuto. Sono voci della sezione 14 del rapporto finché
+  una delle righe che riguardano è da approvare (sezione 9.7);
 - **le registrazioni**: `check` non legge le tracce registrate su un sistema realizzato. La copertura della sezione
   13 del rapporto indica quali promesse un mezzo di registrazione osserva, non che siano rispettate;
 - **i valori delle costanti**: `DEFINE ATTESA_MAX_LLM := 120 s` è riconosciuta, ma il suo valore non viene

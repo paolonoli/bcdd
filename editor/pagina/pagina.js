@@ -295,7 +295,6 @@ function applicaVariante(e) {
   ['accoppiamenti', 'passaggi', 'liberi', 'problemi', 'non_trovate', 'stato', 'messaggi'].forEach((k) => { e[k] = conf[k]; });
 }
 function partiTutte(e) { return e.tutte || e.parti; }
-function partiComuni(e) { return e.parti.filter((p) => !p.variante); }
 function parteInVariante(e, nome) { for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === nome) return !!e.parti[i].variante; return false; }
 function ridisegnaVariante(e) {
   var b = $('sel-variante');
@@ -325,18 +324,20 @@ function ridisegnaVariante(e) {
     b.appendChild(g);
   });
 }
+// la riga della parte `nome` nella configurazione mostrata (le righe sono quelle del testo: il nome si ripete fra le scelte, la riga no)
+function rigaParte(e, nome) { for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === nome) return String(e.parti[i].riga); return '0'; }
 function tipoDi(e, parte) { for (var i = 0; i < e.parti.length; i++) if (e.parti[i].parte === parte) return e.parti[i].entita; return parte; }
 // la frase di conferma e il messaggio per il programma, per ciò che è puntato
 function perTogliere(e) {
   var p = puntato;
   if (p.tipo === 'parte') return {testo: T('togli_parte_voce', p.parte), frase: T('togli_parte_frase', p.parte, tipoDi(e, p.parte), e.nome),
-    msg: {azione: 'togli_parte', entita: e.nome, parte: p.parte}};
+    msg: {azione: 'togli_parte', entita: e.nome, parte: p.parte, riga: rigaParte(e, p.parte)}};
   if (p.tipo === 'pubblico') return {testo: T('togli_pubblico_voce', p.csc, latoVoce(p.lato)), frase: T('togli_pubblico_frase', p.csc, latoPart(p.lato), e.nome),
     msg: {azione: 'togli_pubblico', entita: e.nome, csc: p.csc, lato: p.lato}};
   if (p.tipo === 'passaggio') return {testo: T('scollega_passaggio_voce', p.csc, p.parte), frase: T('scollega_passaggio_frase', p.csc, p.parte, latoPart(p.lato), tipoDi(e, p.parte)),
-    msg: {azione: 'scollega_passaggio', entita: e.nome, csc: p.csc, lato: p.lato, parte: p.parte}};
+    msg: {azione: 'scollega_passaggio', entita: e.nome, csc: p.csc, lato: p.lato, parte: p.parte, riga: rigaParte(e, p.parte)}};
   return {testo: T('scollega_acc_voce', p.csc), frase: T(tipoDi(e, p.da) === tipoDi(e, p.a) ? 'scollega_acc_frase_una' : 'scollega_acc_frase_due', p.csc, p.da, p.a, tipoDi(e, p.da), tipoDi(e, p.a)),
-    msg: {azione: 'scollega_accoppiamento', entita: e.nome, csc: p.csc, offre: p.da, usa: p.a}};
+    msg: {azione: 'scollega_accoppiamento', entita: e.nome, csc: p.csc, offre: p.da, usa: p.a, riga_offre: rigaParte(e, p.da), riga_usa: rigaParte(e, p.a)}};
 }
 function apriConferma(frase, msg) {
   var m = $('modulo');
@@ -979,6 +980,8 @@ function apriSposta(da, posto, verso) {
     m0.appendChild(f0);
     var rb = el('div', 'riga-btn');
     rb.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
+    var o0 = nbBottone('nb-offerta', [{tipo: 'entita', nome: da, ids: null}], T('sposta_titolo', posto), ['sposta', posto, da]);
+    if (o0) rb.appendChild(o0);
     m0.appendChild(rb);
     return;
   }
@@ -1020,8 +1023,11 @@ function apriTogliCsc(nome) {
   var fr = el('div', null, T(c.approvata ? 'csc_approvata_non_si_toglie' : 'togli_connettore_frase', nome));
   fr.id = 'f-frase';
   m.appendChild(fr);
-  if (c.approvata) riga.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
-  else {
+  if (c.approvata) {
+    riga.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
+    var oc = nbBottone('nb-offerta', [{tipo: 'csc', nome: nome, ids: null}], T('togli_connettore_titolo', nome), ['togli_csc', nome]);
+    if (oc) riga.appendChild(oc);
+  } else {
     riga.appendChild(pulsante('f-ok', T('si'), 'primario', () => { chiudiScheda(); invia({azione: 'togli_csc', nome: nome}); }));
     riga.appendChild(pulsante('f-annulla', T('no'), '', () => chiudiScheda()));
   }
@@ -1044,8 +1050,11 @@ function apriPortaFuori(da, posto) {
   var fr = el('div', null, testo);
   fr.id = 'f-frase';
   m.appendChild(fr);
-  if (e0.approvata) riga.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
-  else {
+  if (e0.approvata) {
+    riga.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
+    var of0 = nbBottone('nb-offerta', [{tipo: 'entita', nome: da, ids: null}], T('porta_fuori_titolo', posto), ['porta_fuori', posto, da]);
+    if (of0) riga.appendChild(of0);
+  } else {
     riga.appendChild(pulsante('f-ok', T('si'), 'primario', () => { chiudiScheda(); invia({azione: 'porta_fuori', entita: da, parte: posto}); }));
     riga.appendChild(pulsante('f-annulla', T('no'), '', () => chiudiScheda()));
   }
@@ -1067,16 +1076,25 @@ function apriTogliEntita(nome) {
   var m = schedaVuota(T('togli_entita_titolo', nome));
   var riga = el('div', 'riga-btn');
   var blocco = '';
-  if (e.approvata) blocco = T('csc_approvata_non_si_toglie', nome);
-  else for (var i = 0; i < posti.length && !blocco; i++) {
-    var c = entita(posti[i].c);
-    if (c && c.approvata) blocco = T('togli_entita_non_si_toglie_posto', c.nome, posti[i].posto, nome);
-  }
+  // tutti i bloccanti, non il primo: l'entità e ogni entità che la contiene con righe approvate
+  var bloccanti = [], primoPosto = null;
+  if (e.approvata) bloccanti.push(nome);
+  posti.forEach((q) => {
+    var c = entita(q.c);
+    if (c && c.approvata && bloccanti.indexOf(c.nome) < 0) {
+      bloccanti.push(c.nome);
+      if (!primoPosto) primoPosto = q;
+    }
+  });
+  if (bloccanti.length === 1) blocco = e.approvata ? T('csc_approvata_non_si_toglie', nome) : T('togli_entita_non_si_toglie_posto', bloccanti[0], primoPosto.posto, nome);
+  else if (bloccanti.length > 1) blocco = T('nb_togli_bloccata', nome, bloccanti.join(', '));
   if (blocco) {
     var fb = el('div', null, blocco);
     fb.id = 'f-frase';
     m.appendChild(fb);
     riga.appendChild(pulsante('f-annulla', T('chiudi'), '', () => chiudiScheda()));
+    var ob = nbBottone('nb-offerta', bloccanti.map((n) => ({tipo: 'entita', nome: n, ids: null})), T('togli_entita_titolo', nome), ['togli_entita', nome]);
+    if (ob) riga.appendChild(ob);
   } else {
     var frase;
     if (posti.length === 0) frase = T('togli_entita_frase', nome);
@@ -1115,10 +1133,13 @@ function ridisegnaAzioni() {
     a.appendChild(pulsante('b-scomponi', T('b_dividi'), 'primario', () => { scomposte[e.nome] = true; vista = 'dentro'; puntato = null; ridisegna(); }));
   } else {
     a.appendChild(pulsante('b-parte', T('b_parte'), '', () => apriModulo('parte')));
+    // «Nuova variante…» è acceso per ogni entità mostrata da dentro; spento con Completa aperto, come gli altri bottoni che scrivono
+    var bva = pulsante('b-variante', T('b_variante'), '', () => apriModuloVariante(e.varianti && e.varianti.length ? 'scelta' : 'gruppo'), completa !== null);
+    bva.title = T('b_variante_aiuto');
+    a.appendChild(bva);
+    // le azioni scrivono per riga, quindi valgono per le parti della configurazione mostrata, comuni o di variante
     var bpa = pulsante('b-passa', T('b_affida'), '', () => apriModulo('passa'), e.parti.length === 0 || daPassare(e).length === 0);
-    var bcn = pulsante('b-connettore', T('b_nuovo_conn_parti'), 'primario', () => apriModulo('connettore'), partiComuni(e).length < 2);
-    // BCDD/: le parti dentro una VARIANT hanno nomi che altre varianti ridichiarano, e queste azioni scrivono «per nome»: qui si scelgono solo le parti comuni
-    if (e.parti.some((p) => p.variante)) { bpa.title = T('b_variante_solo_comuni'); bcn.title = T('b_variante_solo_comuni'); }
+    var bcn = pulsante('b-connettore', T('b_nuovo_conn_parti'), 'primario', () => apriModulo('connettore'), e.parti.length < 2);
     a.appendChild(bpa);
     a.appendChild(bcn);
   }
@@ -1132,8 +1153,8 @@ function ridisegnaAzioni() {
       bpr.title = inVar ? T('b_variante_non_qui') : T('b_rinomina_aiuto');
       a.appendChild(bpr);
       // le copie della parte puntata, accanto a «Rinomina la parte…» e a «Togli la parte»
-      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null || inVar);
-      bco.title = inVar ? T('b_variante_non_qui') : T('b_copie_aiuto');
+      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null);          // per riga, anche dentro una variante
+      bco.title = T('b_copie_aiuto');
       a.appendChild(bco);
       // «Sposta prima» / «Sposta dopo» scambiano la riga della parte con quella vicina dello stesso gruppo
       [['prima', 'b-sposta-prima', 'b_sposta_prima', -1], ['dopo', 'b-sposta-dopo', 'b_sposta_dopo', 1]].forEach((x) => {
@@ -1147,11 +1168,8 @@ function ridisegnaAzioni() {
         a.appendChild(bs);
       });
     }
-    // BCDD/: togliere una parte, o scollegare ciò che passa da una parte di una VARIANT, scrive «per nome»: da qui non si fa
-    var perVar = (puntato.tipo === 'parte' || puntato.tipo === 'passaggio') ? parteInVariante(e, puntato.parte) :
-      (puntato.tipo === 'acc' ? (parteInVariante(e, puntato.da) || parteInVariante(e, puntato.a)) : false);
-    var btg = pulsante('b-togli', t.testo, 'togli dx', () => apriConferma(t.frase, t.msg), perVar);
-    if (perVar) btg.title = T('b_variante_non_qui');
+    // togliere una parte o scollegare ciò che passa da una parte di una VARIANT scrive per riga: il bottone resta acceso (l'ultima riga di una scelta la rifiuta il programma)
+    var btg = pulsante('b-togli', t.testo, 'togli dx', () => apriConferma(t.frase, t.msg));
     a.appendChild(btg);
   }
   aggiungiAnnulla(a);
@@ -1164,7 +1182,7 @@ function ridisegnaAzioni() {
 // Restano gli stessi bottoni, con le stesse parole, gli stessi id e gli stessi gestori: cambia solo dove stanno.
 // Si lasciano per primi quelli di sotto, nell'ordine; «Nuova entità», «Dividi in parti» e «Nuovo connettore fra due parti» restano sempre in barra.
 var azOrdine = [];
-var azCedi = ['b-passa', 'b-togli', 'b-sposta-prima', 'b-sposta-dopo', 'b-copie', 'b-rinomina-posto', 'b-annulla', 'b-pubblico', 'b-collega', 'b-parte'];
+var azCedi = ['b-passa', 'b-togli', 'b-sposta-prima', 'b-sposta-dopo', 'b-copie', 'b-rinomina-posto', 'b-annulla', 'b-pubblico', 'b-collega', 'b-variante', 'b-parte'];
 var azLarg = -1;
 function adattaAzioni() {
   var a = $('azioni');
@@ -1236,7 +1254,7 @@ function parteVicina(e, parte, verso) {
 }
 var ripunta = null;      // dopo «Sposta prima/dopo» la parte resta puntata nel disegno che segue
 function partiSenza(e, lato, csc) {
-  return partiComuni(e).filter((p) => p.trovata !== false && (lato === 'OFFERS' ? p.offre : p.usa).indexOf(csc) < 0);
+  return e.parti.filter((p) => p.trovata !== false && (lato === 'OFFERS' ? p.offre : p.usa).indexOf(csc) < 0);
 }
 // i connettori pubblici di `e` (OFFERS e USES) che almeno una parte può ancora avere: lo stesso connettore si affida a più parti
 function daPassare(e) {
@@ -1312,7 +1330,7 @@ function scelta(m, id, etichetta, opzioni) {
   m.appendChild(l);
   return s;
 }
-function nomiParti(e) { return partiComuni(e).map((p) => [p.parte, p.parte + ' : ' + p.entita]); }
+function nomiParti(e) { return e.parti.map((p) => [p.parte, p.parte + ' : ' + p.entita]); }
 
 // : chi offre e chi usa una CSC fra le entità della cartella, letto dal banco già calcolato
 function chiHa(csc) {
@@ -1416,7 +1434,7 @@ function apriModulo(quale) {
     var pc = null;
     for (var ic = 0; ic < e.parti.length; ic++) if (puntato && e.parti[ic].parte === puntato.parte) pc = e.parti[ic];
     var cc = campiCopie(m, pc ? pc.molteplicita : '');
-    invio = () => ({azione: 'molteplicita', entita: e.nome, parte: pc ? pc.parte : '', molt: moltDaCampi(cc.da.value, cc.a.value).molt});
+    invio = () => ({azione: 'molteplicita', entita: e.nome, parte: pc ? pc.parte : '', molt: moltDaCampi(cc.da.value, cc.a.value).molt, riga: pc ? String(pc.riga) : '0'});
     controllo = () => moltDaCampi(cc.da.value, cc.a.value).errore;
   } else if (quale === 'passa') {
     var dp = daPassare(e);
@@ -1431,7 +1449,7 @@ function apriModulo(quale) {
     rifaiParti();
     invio = () => {
       var q = $('f-passa').value.split(' ');
-      return {azione: 'passa', entita: e.nome, csc: q[1], lato: q[0], parte: $('f-parte').value};
+      return {azione: 'passa', entita: e.nome, csc: q[1], lato: q[0], parte: $('f-parte').value, riga: rigaParte(e, $('f-parte').value)};
     };
   } else if (quale === 'collega') {
     var altre = [];
@@ -1473,7 +1491,8 @@ function apriModulo(quale) {
     scelta(m, 'f-offre', T('f_chi_offre'), nomiParti(e));
     scelta(m, 'f-usa', T('f_chi_usa'), nomiParti(e));
     if (e.parti.length > 1) $('f-usa').selectedIndex = 1;
-    invio = () => ({azione: 'connettore', entita: e.nome, csc: $('f-csc').value.trim(), offre: $('f-offre').value, usa: $('f-usa').value});
+    invio = () => ({azione: 'connettore', entita: e.nome, csc: $('f-csc').value.trim(), offre: $('f-offre').value, usa: $('f-usa').value,
+      riga_offre: rigaParte(e, $('f-offre').value), riga_usa: rigaParte(e, $('f-usa').value)});
   }
   m.appendChild(err);
   var riga = el('div', 'riga-btn');
@@ -1504,6 +1523,125 @@ function apriModulo(quale) {
     invia(msg);
   });
   riga.appendChild(ok);
+  riga.appendChild(pulsante('f-annulla', T('annulla'), '', () => chiudiModulo()));
+  m.appendChild(riga);
+}
+
+// ---- «Nuova variante…»: il segmento `VARIANT gruppo = scelta` nuovo, scritto dal programma con una sola save
+var varDopo = null;       // dopo la scrittura il selettore mostra la scelta nuova: {entita, gruppo, scelta}
+// la riga di una parte che può stare insieme alla scelta nuova di `gruppo` (comuni e parti degli altri gruppi) e porta `nome`; 0 se non c'è (NV7)
+function rigaConflitto(e, gruppo, nome) {
+  var tutte = partiTutte(e);
+  for (var i = 0; i < tutte.length; i++) {
+    var p = tutte[i];
+    if (p.parte === nome && !(p.variante && p.variante.dimensione === gruppo)) return p.riga;
+  }
+  return 0;
+}
+// l'entità della parte, come in «+ Parte»: una delle cartelle aperte oppure una nuova con nome e scopo (NV6)
+function selettoreEntita(m, i, e) {
+  var opz = [['', T('f_entita_nuova_opz')]];
+  for (var k = 0; k < M.entita.length; k++) if (M.entita[k].nome !== e.nome) opz.push([M.entita[k].nome, M.entita[k].nome]);
+  var s = scelta(m, 'f-t' + i, T('v_entita'), opz);
+  var nuova = campo(m, 'f-nuova' + i, T('f_nome_entita_nuova'));
+  var scopo = campo(m, 'f-scopo' + i, T('f_scopo_entita_nuova'));
+  var mostra = () => { nuova.parentNode.hidden = scopo.parentNode.hidden = s.value !== ''; };
+  s.addEventListener('change', mostra);
+  mostra();
+  return {tipo: () => s.value !== '' ? s.value : nuova.value.trim(), scopo: () => s.value !== '' ? '' : scopo.value.trim()};
+}
+function apriModuloVariante(modo) {
+  var e = entita(corrente);
+  if (!e) return;
+  chiudiScheda();
+  var m = $('modulo');
+  svuota(m);
+  m.hidden = false;
+  moduloAperto = 'variante';
+  var haVar = !!(e.varianti && e.varianti.length);
+  m.appendChild(el('div', 'titolo', T('v_titolo', e.nome)));
+  var modi = el('div', 'riga-btn');
+  modi.setAttribute('role', 'radiogroup');
+  [['gruppo', 'v_modo_gruppo', 'v-modo-gruppo'], ['scelta', 'v_modo_scelta', 'v-modo-scelta']].forEach((x) => {
+    var on = modo === x[0];
+    var b = pulsante(x[2], T(x[1]), 'neutro mini' + (on ? ' on' : ''), () => { if (!on) apriModuloVariante(x[0]); }, x[0] === 'scelta' && !haVar);
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    modi.appendChild(b);
+  });
+  m.appendChild(modi);
+  var err = el('div', 'errore-modulo');
+  err.id = 'f-err';
+  var gruppoVal, scelteDi = [];          // scelteDi: per ogni scelta nuova, i campi {sc, p, ent}
+  if (modo === 'gruppo') {
+    var fg = campo(m, 'f-gruppo', T('v_nome_gruppo'));
+    gruppoVal = () => fg.value.trim();
+    var scs = [campo(m, 'f-sc1', T('v_prima_scelta')), campo(m, 'f-sc2', T('v_seconda_scelta'))];
+    var pDue = false;
+    [0, 1].forEach((i) => {
+      var tit = el('div', 'muto piccolo', T('v_parte_di', ''));
+      m.appendChild(tit);
+      scs[i].addEventListener('input', () => { tit.textContent = T('v_parte_di', scs[i].value.trim()); });
+      var fp = campo(m, 'f-p' + (i + 1), T('v_nome_parte'));
+      var ent = selettoreEntita(m, i + 1, e);
+      scelteDi.push({sc: scs[i], p: fp, ent: ent});
+    });
+    // la seconda parte parte con il nome della prima, finché non la si cambia a mano
+    scelteDi[1].p.addEventListener('input', () => { pDue = true; });
+    scelteDi[0].p.addEventListener('input', () => { if (!pDue) scelteDi[1].p.value = scelteDi[0].p.value; });
+    if (!haVar && e.parti.length > 0) m.appendChild(el('div', 'muto piccolo', T('v_nota_comuni')));
+  } else {
+    var sg = scelta(m, 'f-gruppo', T('v_gruppo'), e.varianti.map((d) => [d.dimensione, d.dimensione]));
+    gruppoVal = () => sg.value;
+    var fs = campo(m, 'f-sc1', T('v_scelta'));
+    var tit1 = el('div', 'muto piccolo', T('v_parte_di', ''));
+    m.appendChild(tit1);
+    fs.addEventListener('input', () => { tit1.textContent = T('v_parte_di', fs.value.trim()); });
+    var fp1 = campo(m, 'f-p1', T('v_nome_parte'));
+    // il nome propone, con un menu, i nomi delle parti delle altre scelte del gruppo
+    var dl = el('datalist');
+    dl.id = 'f-p1-nomi';
+    fp1.setAttribute('list', 'f-p1-nomi');
+    fp1.parentNode.appendChild(dl);
+    var proponi = () => {
+      svuota(dl);
+      var visti = {};
+      partiTutte(e).forEach((p) => { if (p.variante && p.variante.dimensione === sg.value && !visti[p.parte]) { visti[p.parte] = true; var o = el('option'); o.value = p.parte; dl.appendChild(o); } });
+    };
+    sg.addEventListener('change', proponi);
+    proponi();
+    scelteDi.push({sc: fs, p: fp1, ent: selettoreEntita(m, 1, e)});
+  }
+  var cp = campiCopie(m, '');
+  m.appendChild(el('div', 'muto piccolo', T('v_aiuto_vuota')));
+  m.appendChild(err);
+  var riga = el('div', 'riga-btn');
+  riga.appendChild(pulsante('f-ok', T('v_aggiungi'), 'primario', () => {
+    var g = gruppoVal();
+    var scelte = scelteDi.map((x) => ({scelta: x.sc.value.trim(), parte: x.p.value.trim(), tipo: x.ent.tipo(), scopo: x.ent.scopo()}));
+    var nomi = [g];
+    scelte.forEach((x) => { nomi.push(x.scelta, x.parte, x.tipo); });
+    for (var k = 0; k < nomi.length; k++) if (!NOME.test(nomi[k])) { err.textContent = T('nome_non_valido', nomi[k]); return; }
+    for (k = 0; k < scelte.length; k++) {
+      var x = scelte[k];
+      if (x.scopo.indexOf('"') >= 0 || (x.scopo === '' && !entita(x.tipo))) { err.textContent = T('serve_scopo'); return; }
+    }
+    var mc = moltDaCampi(cp.da.value, cp.a.value);
+    if (mc.errore) { err.textContent = mc.errore; return; }
+    // NV7: gli stessi controlli del programma, per il messaggio immediato (il programma li rifà e decide)
+    var dimEs = (e.varianti || []).filter((d) => d.dimensione === g)[0];
+    if (modo === 'gruppo') {
+      if (dimEs) { err.textContent = T('v_e_gruppo_usato', e.nome, g); return; }
+      if (scelte[0].scelta === scelte[1].scelta) { err.textContent = T('v_e_scelte_uguali'); return; }
+    } else if (dimEs && dimEs.scelte.indexOf(scelte[0].scelta) >= 0) { err.textContent = T('v_e_scelta_usata', g, scelte[0].scelta); return; }
+    for (k = 0; k < scelte.length; k++) {
+      var rc = rigaConflitto(e, g, scelte[k].parte);
+      if (rc) { err.textContent = T('v_e_nome_parte', scelte[k].parte, rc); return; }
+    }
+    chiudiModulo();
+    varDopo = {entita: e.nome, gruppo: g, scelta: scelte[0].scelta};
+    invia({azione: 'variante', entita: e.nome, modo: modo, gruppo: g, scelte: scelte, molt: mc.molt});
+  }));
   riga.appendChild(pulsante('f-annulla', T('annulla'), '', () => chiudiModulo()));
   m.appendChild(riga);
 }
@@ -2174,7 +2312,7 @@ function ridisegnaAzioniScheda(oggetto) {
     if (oggetto.scheda.intero === null) bi.title = T('intestazione_gia');
     a.appendChild(bi);
   }
-  if (oggetto.scheda.nv) {
+  if (oggetto.scheda.nv || (sel.tipo === 'entita' && oggetto.collegati && oggetto.collegati.length > 0)) {
     var bv = pulsante('b-versione', T('b_nuova_versione'), '', () => apriVersione(oggettoSel()));
     bv.title = T('b_nuova_versione_aiuto');
     a.appendChild(bv);
@@ -2307,8 +2445,22 @@ function apriCasella(o, da, a, iniz, titolo) {
 // ---- Nuova versione: una cosa approvata non si cambia, se ne prepara una versione nuova nello stesso file
 var NUMERO_VERSIONE = /^[0-9]{1,6}(\.[0-9]{1,6})*$/;
 function apriVersione(o) {
-  var nv = o.scheda.nv;
-  if (!nv) return;
+  // il blocco della scheda (se ha righe approvate) e, per un'entità, i suoi file collegati con righe approvate
+  var voci = [];
+  if (o.scheda.nv) voci.push({tipo: sel.tipo, nome: sel.nome, fl: o.file, nv: o.scheda.nv, incluso: true, pre: [], richieste: []});
+  if (sel.tipo === 'entita' && o.collegati) o.collegati.forEach((c) => {
+    var oc = oggettoDi(c.tipo, c.nome);
+    if (oc && oc.scheda && oc.scheda.nv) voci.push({tipo: c.tipo, nome: c.nome, fl: oc.file, nv: oc.scheda.nv, incluso: false, pre: [], richieste: [], collegato: true});
+  });
+  if (voci.length === 0) return;
+  apriVersioneVoci({voci: voci, blocca: null, ripeti: null});
+}
+// Il modulo «Nuova versione» su uno o più blocchi. `spec.voci`: {tipo, nome, file, nv, incluso, pre (righe già scelte), richieste
+// (righe che devono tornare da approvare perché l'azione bloccata si sblocchi)}; `spec.blocca`: il nome dell'azione bloccata, se il modulo viene da un'offerta;
+// `spec.ripeti`: la chiave e gli argomenti dell'azione da ripetere, per il messaggio d'esito. Con un blocco solo il modulo è quello di sempre.
+function apriVersioneVoci(spec) {
+  var voci = spec.voci;
+  var multi = voci.length > 1;
   chiudiModulo();
   var m = $('scheda-modulo');
   svuota(m);
@@ -2316,9 +2468,11 @@ function apriVersione(o) {
   m.hidden = false;
   m.className = 'modulo';
   moduloScheda = {tipo: sel.tipo, nome: sel.nome};
-  var base = {tipo: sel.tipo, nome: sel.nome};
-  m.appendChild(el('div', 'titolo', T('versione_titolo', o.nome)));
-  m.appendChild(el('div', 'muto piccolo', T(nv.intestazione ? 'versione_nota_int' : 'versione_nota')));
+  var distinti = [];
+  voci.forEach((v) => { if (distinti.indexOf(v.fl) < 0) distinti.push(v.fl); });
+  m.appendChild(el('div', 'titolo', multi ? T('nv_titolo_n', distinti.length) : T('versione_titolo', voci[0].nome)));
+  if (!multi) m.appendChild(el('div', 'muto piccolo', T(voci[0].nv.intestazione ? 'versione_nota_int' : 'versione_nota')));
+  else m.appendChild(el('div', 'muto piccolo', T('versione_nota_n')));
   var cf = campoV(m, 'f-frase', T('che_cosa_cambia'), '', (s) => {
     var t = s.trim();
     if (!t) return T('v_scrivi_cambia');
@@ -2326,40 +2480,193 @@ function apriVersione(o) {
     if (/[\u0000-\u001f\u007f]/.test(t)) return T('v_una_riga');
     return '';
   });
-  var cv = campoV(m, 'f-versione', T('numero_versione'), nv.proposta, (s) => {
-    var t = s.trim();
-    if (!NUMERO_VERSIONE.test(t) || t.length > 24) return T('v_numero_versione');
-    if (t === nv.attuale) return T('v_numero_attuale', nv.attuale);
-    return '';
-  });
-  var scelte = {};
-  if (nv.righe.length > 0) {
-    m.appendChild(el('div', null, T('rimetti_da_approvare')));
-    var lista = el('div', 'ap-elenco');
-    nv.righe.forEach((x) => {
-      var lb = el('label', 'ap-voce');
-      var c = el('input');
-      c.type = 'checkbox';
-      c.id = 'v-sel-' + x.id;
-      c.addEventListener('change', () => { scelte[x.id] = c.checked; });
-      lb.appendChild(c);
-      lb.appendChild(el('span', null, T(x.genere === 'promessa' ? 'voce_promessa' : 'voce_presupposto', x.id, x.frase ? ': «' + x.frase + '»' : '')));
-      lista.appendChild(lb);
+  var stati = [];            // per voce: incluso, campo del numero, scelte
+  var collegatiIntestati = false;
+  var avvisa = () => {};
+  voci.forEach((v, k) => {
+    var nv = v.nv;
+    var st = {v: v, incluso: v.incluso, scelte: {}, campi: [], caselle: {}};
+    (v.pre || []).forEach((id) => { st.scelte[id] = true; });
+    stati.push(st);
+    var box = multi ? el('div', 'nv-voce') : m;
+    if (multi && v.collegato && !collegatiIntestati) {
+      collegatiIntestati = true;
+      var hc = el('div', 'titolo', T('nv_collegati'));
+      hc.id = 'nv-collegati';
+      hc.title = T('nv_collegati_aiuto');
+      m.appendChild(hc);
+      m.appendChild(el('div', 'muto piccolo', T('nv_collegati_aiuto')));
+    }
+    if (multi) {
+      box.id = 'nv-voce-' + v.nome;
+      var li = el('label', 'ap-voce');
+      var ci = el('input');
+      ci.type = 'checkbox';
+      ci.id = 'v-inc-' + v.nome;
+      ci.checked = v.incluso;
+      li.appendChild(ci);
+      li.appendChild(el('span', 'nv-nome', T('nv_includi') + ' ' + v.nome + ' (' + v.fl + ')'));
+      box.appendChild(li);
+      st.inc = ci;
+      m.appendChild(box);
+    }
+    var idV = multi ? 'f-versione-' + v.nome : 'f-versione';
+    st.cv = campoV(box, idV, T('numero_versione'), nv.proposta, (s) => {
+      var t = s.trim();
+      if (!NUMERO_VERSIONE.test(t) || t.length > 24) return T('v_numero_versione');
+      if (t === nv.attuale) return T('v_numero_attuale', nv.attuale);
+      return '';
     });
-    m.appendChild(lista);
+    if (nv.righe.length > 0) {
+      box.appendChild(el('div', null, T('rimetti_da_approvare')));
+      var lista = el('div', 'ap-elenco');
+      if (multi) {
+        var lt = el('label', 'ap-voce');
+        var ct = el('input');
+        ct.type = 'checkbox';
+        ct.id = 'v-tutte-' + v.nome;
+        ct.addEventListener('change', () => {
+          nv.righe.forEach((x) => { st.scelte[x.id] = ct.checked; st.caselle[x.id].checked = ct.checked; });
+          avvisa();
+        });
+        lt.appendChild(ct);
+        lt.appendChild(el('span', null, T('nv_tutte')));
+        lista.appendChild(lt);
+        st.tutte = ct;
+      }
+      nv.righe.forEach((x) => {
+        var lb = el('label', 'ap-voce');
+        var c = el('input');
+        c.type = 'checkbox';
+        c.id = multi ? 'v-sel-' + v.nome + '-' + x.id : 'v-sel-' + x.id;
+        c.checked = !!st.scelte[x.id];
+        c.addEventListener('change', () => {
+          st.scelte[x.id] = c.checked;
+          if (st.tutte) st.tutte.checked = nv.righe.every((y) => st.scelte[y.id]);
+          avvisa();
+        });
+        st.caselle[x.id] = c;
+        lb.appendChild(c);
+        lb.appendChild(el('span', null, T(x.genere === 'promessa' ? 'voce_promessa' : 'voce_presupposto', x.id, x.frase ? ': «' + x.frase + '»' : '')));
+        lista.appendChild(lb);
+      });
+      if (st.tutte) st.tutte.checked = nv.righe.every((y) => st.scelte[y.id]);
+      box.appendChild(lista);
+    }
+    if (multi) {
+      var abilita = () => {
+        st.incluso = st.inc.checked;
+        box.classList.toggle('nv-fuori', !st.incluso);
+        Array.prototype.forEach.call(box.querySelectorAll('input[type=text], input[type=checkbox]'), (x) => { if (x !== st.inc) x.disabled = !st.incluso; });
+        avvisa();
+      };
+      st.inc.addEventListener('change', abilita);
+      abilita();
+    }
+  });
+  // NB3: con le scelte fatte l'azione resterebbe ancora bloccata?
+  var av = el('div', 'campo-err');
+  av.id = 'nv-blocca';
+  if (spec.blocca) {
+    avvisa = () => {
+      var resta = [];
+      stati.forEach((st) => {
+        var manca = !st.incluso || (st.v.richieste || []).some((id) => !st.scelte[id]);
+        if (manca) resta.push(st.v.nome);
+      });
+      av.textContent = resta.length ? T('nv_resta_bloccata', spec.blocca, resta.join(', ')) : '';
+    };
+    m.appendChild(av);
+    avvisa();
   }
   var riga = el('div', 'riga-btn');
   riga.appendChild(pulsante('f-ok', T('b_prepara_versione'), 'primario', () => {
-    var a1 = cf.verifica(), a2 = cv.verifica();
-    if (!a1 || !a2) return;
-    var ids = [];
-    nv.righe.forEach((x) => { if (scelte[x.id]) ids.push(x.id); });
-    var msg = {azione: 'nuova_versione', tipo: base.tipo, nome: base.nome, versione: cv.campo.value.trim(), frase: cf.campo.value.trim(), righe: ids};
+    var invio = [];
+    var ok = cf.verifica();
+    stati.forEach((st) => {
+      if (!st.incluso) return;
+      if (!st.cv.verifica()) ok = false;
+      var ids = [];
+      st.v.nv.righe.forEach((x) => { if (st.scelte[x.id]) ids.push(x.id); });
+      invio.push({tipo: st.v.tipo, nome: st.v.nome, 'file': st.v.fl, versione: st.cv.campo.value.trim(), righe: ids});
+    });
+    if (invio.length === 0) {
+      var en = $('e-f-frase');
+      if (en) en.textContent = T('nv_nessuna_voce');
+      return;
+    }
+    if (!ok) return;
+    var msg;
+    if (!multi && !spec.ripeti) msg = {azione: 'nuova_versione', tipo: invio[0].tipo, nome: invio[0].nome, versione: invio[0].versione, frase: cf.campo.value.trim(), righe: invio[0].righe};
+    else {
+      msg = {azione: 'nuova_versione', frase: cf.campo.value.trim(), voci: invio};
+      if (spec.ripeti) msg.ripeti = spec.ripeti;
+    }
     chiudiScheda();
     invia(msg);
   }));
   riga.appendChild(pulsante('f-annulla', T('annulla'), '', () => chiudiScheda()));
   m.appendChild(riga);
+}
+
+// L'offerta della nuova versione quando un'azione è bloccata da righe approvate. `blocchi`: {tipo, nome, ids} con le righe che devono
+// tornare da approvare (null: tutte). Ritorna {voci, aMano}: le voci del modulo e le righe che «Nuova versione» non rimette (vanno rimesse a mano nel file).
+function nbVoci(blocchi) {
+  var voci = [], aMano = [];
+  blocchi.forEach((b) => {
+    var o = oggettoDi(b.tipo, b.nome);
+    if (!o) return;
+    if (o.manuali && o.manuali.length) aMano.push(b.nome + ' (' + o.manuali.join(', ') + ')');
+    var nv = o.scheda && o.scheda.nv;
+    if (!nv) { if (!(o.manuali && o.manuali.length)) aMano.push(b.nome); return; }
+    var ids = b.ids === null ? nv.righe.map((x) => x.id) : b.ids;
+    (b.mano || []).forEach((x) => aMano.push(x));
+    voci.push({tipo: b.tipo, nome: b.nome, fl: o.file, nv: nv, incluso: true, pre: ids, richieste: ids});
+  });
+  return {voci: voci, aMano: aMano};
+}
+function nbBottone(id, blocchi, azione, ripeti, extraMano, prima) {
+  var r = nbVoci(blocchi);
+  (extraMano || []).forEach((x) => r.aMano.push(x));
+  if (r.aMano.length > 0) {
+    var e = el('div', 'muto piccolo', T('nb_a_mano', r.aMano.join('; ')));
+    e.id = id + '-mano';
+    return e;
+  }
+  if (r.voci.length === 0) return null;
+  var distinti = [];
+  r.voci.forEach((v) => { if (distinti.indexOf(v.fl) < 0) distinti.push(v.fl); });
+  var testo = distinti.length === 1 ? T('nb_offerta_1', distinti[0]) : T('nb_offerta_n', distinti.length);
+  return pulsante(id, testo, 'primario', () => { if (prima) prima(); apriVersioneVoci({voci: r.voci, blocca: azione, ripeti: ripeti}); });
+}
+// per la rinomina: i bloccanti di `bcdd rename` (file, riga, motivo) riportati ai blocchi e alle righe del modello
+function nbBloccantiRinomina(bloccanti, kind) {
+  var blocchi = [], mano = [];
+  bloccanti.forEach((b) => {
+    var trovato = null, tipo = '';
+    M.entita.forEach((x) => { if (x.file === b.file && x.riga <= b.riga && b.riga <= x.fine) { trovato = x; tipo = 'entita'; } });
+    M.csc.forEach((x) => { if (x.file === b.file && x.riga <= b.riga && b.riga <= x.fine) { trovato = x; tipo = 'csc'; } });
+    if (!trovato) { mano.push(b.file + ':' + b.riga); return; }
+    var bl = null;
+    blocchi.forEach((x) => { if (x.tipo === tipo && x.nome === trovato.nome) bl = x; });
+    if (!bl) { bl = {tipo: tipo, nome: trovato.nome, ids: []}; blocchi.push(bl); }
+    var nv = trovato.scheda && trovato.scheda.nv;
+    var conIntest = !!(nv && nv.intestazione);
+    // `bcdd rename` di un connettore o di un'entità dopo l'intestazione approvata applica la regola «il blocco ha righe approvate» (B1 c): riportata a da approvare
+    // l'intestazione, restano bloccanti le righe approvate con una loro decisione. Per il nome di un blocco servono quindi tutte (la rinomina di un id, no)
+    if ((kind === 'csc' || kind === 'entity') && !/^profilo/.test(b.motivo)) bl.ids = null;          // con l'intestazione approvata «Nuova versione» la rimette da approvare e con lei le righe del blocco senza una decisione propria
+    if (/^intestazione/.test(b.motivo)) { if (!conIntest) mano.push(b.file + ':' + b.riga); return; }
+    if (/^blocco/.test(b.motivo)) { bl.ids = null; return; }
+    if (/^riga/.test(b.motivo)) {
+      var id = null;
+      if (nv) nv.righe.forEach((x) => { if (x.riga === b.riga) id = x.id; });
+      if (id !== null) { if (bl.ids !== null && bl.ids.indexOf(id) < 0) bl.ids.push(id); }
+      else if (!conIntest) mano.push(b.file + ':' + b.riga);
+      return;
+    }
+    mano.push(b.file + ':' + b.riga);
+  });
+  return {blocchi: blocchi, mano: mano};
 }
 
 function confermaScheda(frase, msg) {
@@ -2540,6 +2847,11 @@ function ridisegnaStato(esito) {
     ex.hidden = false;
     ex.className = esito.ok ? 'esito' : 'esito no';
     ex.textContent = esito.ok ? esito.testo : T('non_riuscito', esito.testo);
+    // un rifiuto del programma che «Nuova versione» può sbloccare (l'ordine delle parti) porta l'offerta
+    if (!esito.ok && esito.offerta && sel) {
+      var ob = nbBottone('nb-offerta', esito.offerta.voci.map((x) => ({tipo: x.tipo, nome: x.nome, ids: null})), T('nb_az_ordine', esito.offerta.ripeti[1]), esito.offerta.ripeti);
+      if (ob) ex.appendChild(ob);
+    }
   } else {
     ex.hidden = true;
     ex.textContent = '';
@@ -2564,6 +2876,13 @@ function ridisegna() {
   var memo = ricordaScorrimento();
   ridisegnaTutto();
   rimettiScorrimento(memo);
+  // il modulo «Modifica e accetta» appena aperto (o riaperto da bcdd) si porta in vista, dopo che lo scorrimento è stato rimesso:
+  // il riquadro non è nel documento finché il ridisegno non è finito, quindi non si può farlo mentre lo si costruisce
+  if (completa && completa.scorriA) {
+    var mo = $('c-modulo-' + completa.scorriA);
+    completa.scorriA = null;
+    if (mo && mo.scrollIntoView) mo.scrollIntoView({block: 'nearest'});
+  }
 }
 function ridisegnaTutto() {
   rifNascondi();
@@ -2611,6 +2930,13 @@ function bcddAvvio(n, m) {
 }
 function bcddDisegna(testo, ora, esito, seleziona) {
   M = JSON.parse(testo);
+  if (varDopo) {          // dopo «Nuova variante…» il selettore mostra la scelta nuova (in gruppo nuovo, la prima)
+    var ev = M.entita.filter((x) => x.nome === varDopo.entita)[0];
+    if (ev && ev.varianti) ev.varianti.forEach((d, ix) => {
+      if (d.dimensione === varDopo.gruppo && d.scelte.indexOf(varDopo.scelta) >= 0) { var s0 = selVar[ev.nome] || []; s0[ix] = varDopo.scelta; selVar[ev.nome] = s0; }
+    });
+    varDopo = null;
+  }
   M.entita.forEach(applicaVariante);          // BCDD/
   if (M.lingua && M.lingua !== LINGUA) {
     // il cambio di lingua: i moduli aperti (senza modifiche, altrimenti il comando era spento) si chiudono, la pagina prende il dizionario nuovo
@@ -2727,6 +3053,10 @@ function riempiProposte(u) {
   completa.cscAParte = u.csc_a_parte;
   completa.interfaccia = u.interfaccia || [];
   completa.scelta = {};
+  completa.corr = {};        // n -> {testo, verifica, verifica_testo, fatta}: la riga come l'ha modificata la persona
+  completa.bozza = {};       // n -> i campi del modulo «Modifica e accetta» mentre è aperto
+  completa.apri = null;      // il numero della proposta il cui modulo è aperto
+  completa.rifiuto = {};     // n -> {campo, ragione}: ciò che bcdd ha risposto a una corretta rifiutata
   completa.fase = 'proposte';
 }
 function dopoTempo1(u) {
@@ -2809,13 +3139,156 @@ function bcddCompleta(testo) {
 function esitoCompleta(c) {
   if (completa === null) return;
   if (c.stato === 'chiuso') completa = null;
-  else if (c.stato === 'copia') {
+  else if (c.stato === 'corretta_rifiutata' && c.uscita && completa.fase === 'proposte') {
+    // niente è stato scritto e il giro è aperto: si riapre il modulo di quella riga con ciò che bcdd ha detto
+    var u = c.uscita, n = u.n;
+    if (completa.corr[n]) {
+      completa.bozza[n] = {testo: completa.corr[n].testo, verifica: completa.corr[n].verifica, verifica_testo: completa.corr[n].verifica_testo};
+      completa.corr[n].fatta = false;
+    }
+    delete completa.scelta[n];
+    completa.rifiuto[n] = {campo: u.campo, ragione: ragionePiana(u)};
+    completa.apri = n;
+    completa.scorriA = n;
+  } else if (c.stato === 'copia') {
     completa.fase = 'copia';
     completa.copia = c.uscita;
     completa.messaggio = c.uscita.errore === 'file_cambiato' ?
       T('file_cambiato_righe') :
       T('dialogo_non_scritto');
   }
+}
+// le righe proposte per intero e il modulo «Modifica e accetta». I campi interi vengono da bcdd (`testo_intero`, `verifica_intera`,
+// `verifica_testo_intero`), il campo a cui si riferisce la ragione da `campo`: la pagina non lo ricava dal testo.
+var MAX_CAMPO = {testo: 1000, verifica_testo: 300};
+function datiOriginali(x) { return {testo: x.testo_intero || '', verifica: x.verifica_intera || 'JUDGEMENT', verifica_testo: x.verifica_testo_intero || ''}; }
+function correttaFatta(n) { return !!(completa.corr[n] && completa.corr[n].fatta); }
+function datiDi(x) { return correttaFatta(x.n) ? completa.corr[x.n] : datiOriginali(x); }
+// le righe come diventeranno: dal modello delle righe valide (proposta o sostituzione) se c'è, se no dalla forma di una proposta di bcdd
+function componiRighe(x, d) {
+  var modello = x.valida ? (x.righe && x.righe.length > 0 ? x.righe : (x.diventa || [])) : null;
+  var out = null;
+  if (modello && modello.length > 0) {
+    out = modello.slice();
+    var i1 = -1, i2 = -1;
+    for (var i = 0; i < out.length; i++) {
+      if (i1 < 0 && out[i].indexOf('VERBAL "') >= 0) i1 = i;
+      else if (i1 >= 0 && i2 < 0 && out[i].indexOf('VERIFY BY') >= 0) i2 = i;
+    }
+    if (i1 >= 0 && i2 >= 0) {
+      out[i1] = out[i1].substring(0, out[i1].indexOf('VERBAL "')) + 'VERBAL "' + d.testo + '"';
+      out[i2] = out[i2].substring(0, out[i2].indexOf('VERIFY BY')) + 'VERIFY BY ' + d.verifica + ' "' + d.verifica_testo + '"';
+      return out;
+    }
+  }
+  if (x.tipo && x.id) {
+    var testa = x.tipo + ' ' + x.id + (x.dettaglia ? ' DETAILS ' + x.dettaglia : '') + ' STATUS HYPOTHESIS: ';
+    return [testa + 'VERBAL "' + d.testo + '"', ' '.repeat(testa.length) + 'VERIFY BY ' + d.verifica + ' "' + d.verifica_testo + '"'];
+  }
+  return null;
+}
+// la frase e la verifica per intero, a capo dove serve; il campo che la ragione indica col bordo di avviso e il conteggio
+function righeInterePiane(carta, x) {
+  var d = datiOriginali(x);
+  var b = el('div', 'cc-int');
+  b.id = 'c-int-' + x.n;
+  [['testo', T('f_cosa_promette'), d.testo], ['verifica', T('f_come_si_controlla'), verificaParole(d.verifica)], ['verifica_testo', T('f_chi_giudica'), d.verifica_testo]].forEach((k) => {
+    var r = el('div', 'cc-campo' + (x.campo === k[0] ? ' cc-avviso' : ''));
+    r.id = 'c-int-' + x.n + '-' + k[0];
+    r.textContent = k[2];
+    r.title = k[1];
+    b.appendChild(r);
+    if (x.campo === k[0] && MAX_CAMPO[k[0]] !== undefined && lunghezza(k[2]) > MAX_CAMPO[k[0]]) {
+      var nt = el('div', 'cc-nota', T('cc_campo_lungo', lunghezza(k[2]), MAX_CAMPO[k[0]]));
+      nt.id = 'c-lung-' + x.n;
+      b.appendChild(nt);
+    }
+  });
+  carta.appendChild(b);
+}
+function campoModulo(m, n, k, etichetta, valore, controlla, max) {
+  var l = el('label', null, etichetta);
+  var t = el('textarea');
+  t.id = 'c-m-' + n + '-' + k;
+  t.rows = 3;
+  t.spellcheck = false;
+  t.value = valore;
+  l.appendChild(t);
+  var cont = el('div', 'cc-nota');
+  cont.id = 'c-n-' + n + '-' + k;
+  l.appendChild(cont);
+  var e = el('div', 'campo-err');
+  e.id = 'c-e-' + n + '-' + k;
+  l.appendChild(e);
+  var verifica = () => {
+    var r = controlla(t.value);
+    e.textContent = r;
+    cont.textContent = T('cc_campo_lungo', lunghezza(t.value.trim()), max);
+    t.classList.toggle('cc-avviso', r !== '');
+    return r === '';
+  };
+  m.appendChild(l);
+  return {campo: t, verifica: verifica, err: e};
+}
+// il modulo di §4.1 dentro il riquadro, compilato con la proposta; controlla mentre si scrive ciò che controllerà bcdd (i controlli 6-11 di)
+function moduloModifica(carta, x) {
+  var c = completa, n = x.n;
+  var m = el('div', 'cc-mod');
+  m.id = 'c-modulo-' + n;
+  var b = c.bozza[n] || datiDi(x);
+  c.bozza[n] = {testo: b.testo, verifica: b.verifica, verifica_testo: b.verifica_testo};
+  var ass = /\bASSUME\b/.test(x.tipo || (x.adesso || []).join(' '));
+  m.appendChild(el('div', 'cc-nota', T('cc_id_fisso', x.id)));
+  if (x.dettaglia) m.appendChild(el('div', 'cc-nota', T(ass ? 'cc_precisa_fisso_ass' : 'cc_precisa_fisso_gar', x.dettaglia)));
+  else if (x.tipo) m.appendChild(el('div', 'cc-nota', T(ass ? 'cc_ass_nuovo' : 'cc_gar_nuova')));
+  var ct = campoModulo(m, n, 'testo', T(ass ? 'f_cosa_si_suppone' : 'f_cosa_promette'), b.testo, vFrase(MAX_CAMPO.testo, false), MAX_CAMPO.testo);
+  var lc = el('label', null, T('f_come_si_controlla'));
+  var sc = el('select');
+  sc.id = 'c-m-' + n + '-verifica';
+  [['JUDGEMENT', T('come_giudizio')], ['INSPECTION', T('come_ispezione')]].forEach((o) => {
+    var op = el('option', null, o[1]);
+    op.value = o[0];
+    sc.appendChild(op);
+  });
+  sc.value = b.verifica === 'INSPECTION' ? 'INSPECTION' : 'JUDGEMENT';
+  lc.appendChild(sc);
+  m.appendChild(lc);
+  var cv = campoModulo(m, n, 'verifica_testo', T('f_chi_giudica'), b.verifica_testo, vFrase(MAX_CAMPO.verifica_testo, false), MAX_CAMPO.verifica_testo);
+  var rif = c.rifiuto[n];
+  var ok;
+  var aggiorna = () => {
+    var a1 = ct.verifica(), a2 = cv.verifica();
+    c.bozza[n] = {testo: ct.campo.value.trim(), verifica: sc.value, verifica_testo: cv.campo.value.trim()};
+    if (ok) ok.disabled = !(a1 && a2);
+  };
+  if (rif) {
+    var er = rif.campo === 'testo' ? ct : (rif.campo === 'verifica_testo' ? cv : null);
+    if (er) { er.campo.classList.add('cc-avviso'); }
+  }
+  ct.campo.addEventListener('input', () => { delete c.rifiuto[n]; aggiorna(); });
+  cv.campo.addEventListener('input', () => { delete c.rifiuto[n]; aggiorna(); });
+  sc.addEventListener('change', aggiorna);
+  var msg = el('div', 'campo-err');
+  msg.id = 'c-rifiuto-' + n;
+  if (rif) msg.textContent = T('cc_corretta_rifiutata', rif.ragione);
+  m.appendChild(msg);
+  var rb = el('div', 'riga-btn');
+  ok = pulsante('c-ok-' + n, T('b_accetta_questa'), 'primario', () => {
+    aggiorna();
+    c.corr[n] = {testo: c.bozza[n].testo, verifica: c.bozza[n].verifica, verifica_testo: c.bozza[n].verifica_testo, fatta: true};
+    c.scelta[n] = 'acc';
+    delete c.bozza[n];
+    delete c.rifiuto[n];
+    c.apri = null;
+    ridisegna();
+  });
+  rb.appendChild(ok);
+  rb.appendChild(pulsante('c-annulla-' + n, T('annulla'), '', () => { delete c.bozza[n]; delete c.rifiuto[n]; c.apri = null; ridisegna(); }));
+  m.appendChild(rb);
+  carta.appendChild(m);
+  var lt = ct.verifica(), lv = cv.verifica();
+  if (ok) ok.disabled = !(lt && lv);
+  if (rif) { msg.textContent = T('cc_corretta_rifiutata', rif.ragione); }
 }
 function cartaCompleta(cls, titolo) {
   var d = el('div', 'cc-carta ' + cls);
@@ -2965,32 +3438,49 @@ function ridisegnaCompleta() {
     riga.appendChild(pulsante('c-lascia', T('b_lascia'), '', () => invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome})));
   } else if (c.fase === 'proposte') {
     var nAcc = 0;
-    var sceltaBtn = (n, valida, carta) => {
-      if (!valida) return;
+    // sceltaBtn: i bottoni di una riga proposta. `x` è la proposta o la sostituzione (con `campo`), `modificabile` dice se «Modifica e accetta» c'è
+    var sceltaBtn = (n, valida, carta, x) => {
+      if (!x && !valida) return;
       var rr = el('div', 'riga-btn');
-      var ba = pulsante('c-acc-' + n, T(c.scelta[n] === 'acc' ? 'b_accettata' : 'b_accetta'), c.scelta[n] === 'acc' ? 'primario' : '', () => { c.scelta[n] = 'acc'; ridisegna(); });
+      var corr = x ? correttaFatta(n) : false;
+      if (valida || corr) {
+        var ba = pulsante('c-acc-' + n, T(c.scelta[n] === 'acc' ? 'b_accettata' : 'b_accetta'), c.scelta[n] === 'acc' ? 'primario' : '', () => { c.scelta[n] = 'acc'; ridisegna(); });
+        ba.setAttribute('aria-pressed', c.scelta[n] === 'acc' ? 'true' : 'false');
+        rr.appendChild(ba);
+      }
+      if (x && (valida || x.campo !== null && x.campo !== undefined) && c.apri !== n)
+        rr.appendChild(pulsante('c-mod-' + n, T('b_modifica_accetta'), '', () => { c.apri = n; c.scorriA = n; ridisegna(); }));
       var bs = pulsante('c-sca-' + n, T(c.scelta[n] === 'sca' ? 'b_scartata' : 'b_scarta'), '', () => { c.scelta[n] = 'sca'; ridisegna(); });
-      ba.setAttribute('aria-pressed', c.scelta[n] === 'acc' ? 'true' : 'false');
       bs.setAttribute('aria-pressed', c.scelta[n] === 'sca' ? 'true' : 'false');
-      rr.appendChild(ba);
       rr.appendChild(bs);
       carta.appendChild(rr);
+    };
+    // la riga come è ora: l'originale, o la corretta con la nota «modificata da te»; ritorna true se è una corretta accettabile
+    var righeDi = (x, carta) => {
+      if (!correttaFatta(x.n)) return false;
+      var rg = componiRighe(x, completa.corr[x.n]);
+      if (rg) carta.appendChild(righeBlocco(rg));
+      else carta.appendChild(righeBlocco(['«' + completa.corr[x.n].testo + '»', completa.corr[x.n].verifica + ' «' + completa.corr[x.n].verifica_testo + '»']));
+      carta.appendChild(el('div', 'cc-nota', T('cc_modificata')));
+      return true;
     };
     for (i = 0; i < c.sostituzioni.length; i++) {
       var s = c.sostituzioni[i];
       var cs2 = cartaCompleta('cc-p' + (c.scelta[s.n] === 'sca' ? ' cc-salta' : ''), T('cc_riga_da_cambiare'));
-      if (s.valida) {
+      if (s.valida || correttaFatta(s.n)) {
         cs2.appendChild(el('div', 'cc-testo', T('cc_cambia_riga', s.id)));
         cs2.appendChild(el('div', 'cc-eti', T('cc_adesso')));
-        cs2.appendChild(righeBlocco(s.adesso));
+        cs2.appendChild(righeBlocco(s.adesso || []));
         cs2.appendChild(el('div', 'cc-eti', T('cc_diventa_eti')));
-        cs2.appendChild(righeBlocco(s.diventa));
-        if (s.dettagli.length > 0) cs2.appendChild(el('div', 'cc-nota', T('cc_da_rileggere', s.dettagli.join(', '))));
+        if (!righeDi(s, cs2)) cs2.appendChild(righeBlocco(s.diventa));
+        if ((s.dettagli || []).length > 0) cs2.appendChild(el('div', 'cc-nota', T('cc_da_rileggere', s.dettagli.join(', '))));
         if (c.scelta[s.n] === 'acc') nAcc++;
       } else {
-        cs2.appendChild(el('div', 'cc-testo', T('cc_cambierebbe', s.id, s.testo, ragionePiana(s))));
+        cs2.appendChild(el('div', 'cc-testo', T('cc_cambierebbe', s.id, s.testo_intero !== undefined ? s.testo_intero : s.testo, ragionePiana(s))));
+        if (s.testo_intero !== undefined) righeInterePiane(cs2, s);
       }
-      sceltaBtn(s.n, s.valida, cs2);
+      if (c.apri === s.n) moduloModifica(cs2, s);
+      sceltaBtn(s.n, s.valida, cs2, s);
       box.appendChild(cs2);
     }
     for (i = 0; i < c.interfaccia.length; i++) {
@@ -3011,15 +3501,17 @@ function ridisegnaCompleta() {
       var p = c.proposte[i];
       var base = p.dettaglia === '';
       var cp2 = cartaCompleta('cc-p' + (c.scelta[p.n] === 'sca' ? ' cc-salta' : ''), base ? T(p.tipo === 'ASSUME' ? 'cc_ass_nuovo' : 'cc_gar_nuova') : T('cc_riga_proposta'));
-      if (p.valida) {
+      if (p.valida || correttaFatta(p.n)) {
         if (!base) cp2.appendChild(el('div', 'cc-testo', T(p.tipo === 'ASSUME' ? 'cc_precisa_ass' : 'cc_precisa_gar', p.dettaglia)));
-        cp2.appendChild(righeBlocco(p.righe));
+        if (!righeDi(p, cp2)) cp2.appendChild(righeBlocco(p.righe));
         if (c.scelta[p.n] === 'acc') nAcc++;
       } else {
         cp2.appendChild(el('div', 'cc-testo', T('cc_proposta_no', ragionePiana(p))));
-        cp2.appendChild(righeBlocco(['«' + p.testo + '»']));
+        if (p.testo_intero !== undefined) righeInterePiane(cp2, p);
+        else cp2.appendChild(righeBlocco(['«' + p.testo + '»']));
       }
-      sceltaBtn(p.n, p.valida, cp2);
+      if (c.apri === p.n) moduloModifica(cp2, p);
+      sceltaBtn(p.n, p.valida, cp2, p);
       box.appendChild(cp2);
     }
     for (i = 0; i < c.cscAParte.length; i++) {
@@ -3040,12 +3532,19 @@ function ridisegnaCompleta() {
     box.appendChild(el('div', 'cc-nota', nAcc === 0 ? T('cc_nessuna_acc') + (nR > 0 ? T('cc_nessuna_acc_risp') : '') :
       (nAcc === 1 ? T('cc_una_acc') : T('cc_n_acc', nAcc))));
     riga.appendChild(pulsante('c-scrivi', T('b_scrivi_accettate'), 'primario', () => {
-      var acc = [];
-      c.sostituzioni.forEach((x) => { if (x.valida && c.scelta[x.n] === 'acc') acc.push(x.n); });
+      var acc = [], corr = [];
+      var prendi = (x) => {
+        if (c.scelta[x.n] !== 'acc') return;
+        if (correttaFatta(x.n)) corr.push({n: x.n, testo: c.corr[x.n].testo, verifica: c.corr[x.n].verifica, verifica_testo: c.corr[x.n].verifica_testo});
+        else if (x.valida) acc.push(x.n);
+      };
+      c.sostituzioni.forEach(prendi);
       c.interfaccia.forEach((x) => { if (x.valida && c.scelta[x.n] === 'acc') acc.push(x.n); });
-      c.proposte.forEach((x) => { if (x.valida && c.scelta[x.n] === 'acc') acc.push(x.n); });
-      ricordaPerApprova(c, acc);
-      invia({azione: 'completa_scrivi', tipo: c.tipo, nome: c.nome, accettate: acc});
+      c.proposte.forEach(prendi);
+      ricordaPerApprova(c, acc.concat(corr.map((x) => x.n)));
+      var msg = {azione: 'completa_scrivi', tipo: c.tipo, nome: c.nome, accettate: acc};
+      if (corr.length > 0) msg.corrette = corr;
+      invia(msg);
     }, nAcc === 0 && nR === 0));
     riga.appendChild(pulsante('c-lascia', T('b_lascia'), '', () => invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome})));
   }
@@ -3062,7 +3561,7 @@ function ricordaPerApprova(c, accettate) {
   var o = c.tipo === 'entita' ? entita(c.nome) : cscDi(c.nome);
   var prima = [], sost = [];
   if (o) o.scheda.da_approvare.forEach((x) => prima.push(x.id));
-  c.sostituzioni.forEach((x) => { if (x.valida && accettate.indexOf(x.n) >= 0) sost.push(x.id); });
+  c.sostituzioni.forEach((x) => { if ((x.valida || correttaFatta(x.n)) && accettate.indexOf(x.n) >= 0) sost.push(x.id); });
   preAppr = {chiave: c.tipo + ':' + c.nome, prima: prima, sost: sost};
 }
 // dopo la scrittura di Completa: le righe appena scritte (nuove, o cambiate) sono già scelte nell'elenco «Da approvare»
@@ -3731,7 +4230,9 @@ function ridisegnaApprovaCorpo() {
   }
   var ok;
   var rn = null;
+  var aggG = null;
   var aggiorna = () => {
+    if (aggG) aggG();
     if (rn) rn();
     if (!ok) return;
     var n = 0;
@@ -3759,6 +4260,25 @@ function ridisegnaApprovaCorpo() {
     if (modo === 'elenco') da.forEach((x) => { if (appr.scelte[x.id]) ids.push(x.id); });
     else ids = appr.ids;
     return ids;
+  };
+  var gb = el('div', 'cc-msg ap-giudica');
+  gb.id = 'ap-giudica';
+  box.appendChild(gb);
+  var scelti = () => {
+    if (modo === 'intero') {
+      var t = [];
+      o.scheda.intero.diventano.forEach((x) => { if (x.genere === 'promessa' || x.genere === 'presupposto') t.push(x.nome); });
+      return t;
+    }
+    return scelteIds();
+  };
+  aggG = () => {
+    svuota(gb);
+    var ch = dettagliChiusi(o, scelti());
+    gb.hidden = ch.length === 0;
+    if (ch.length === 0) return;
+    gb.appendChild(el('div', null, T('ap_giudica')));
+    ch.forEach((x) => gb.appendChild(el('div', 'ap-giudica-voce', '● ' + T('ap_giudica_dettaglio', x[0], x[1]))));
   };
   rn = campoNumero(box, aggiorna, {
     cosa: () => o.file + ', ' + o.nome + ': ' + (modo === 'intero' ? T('nd_cosa_intero') : scelteIds().join(', ')),
@@ -4270,13 +4790,52 @@ function creaRiga(oggetto, r) {
   return rd;
 }
 // portare alla riga di una voce di un riquadro: la riga si evidenzia (fino al prossimo ridisegno) e si porta in vista
-function portaARiga(n) {
-  var e = document.querySelector('#scheda-righe [data-id="r-' + n + '"]');
-  if (!e) return;
+function portaARighe(righe) {
   var l = document.querySelectorAll('#scheda-righe .evidenza');
   for (var i = 0; i < l.length; i++) l[i].classList.remove('evidenza');
-  e.classList.add('evidenza');
-  if (e.scrollIntoView) e.scrollIntoView({block: 'nearest'});
+  var primo = null;
+  righe.forEach((n) => {
+    var e = document.querySelector('#scheda-righe [data-id="r-' + n + '"]');
+    if (!e) return;
+    e.classList.add('evidenza');
+    if (primo === null) primo = e;
+  });
+  if (primo && primo.scrollIntoView) primo.scrollIntoView({block: 'nearest'});
+}
+function portaARiga(n) { portaARighe([n]); }
+// le righe di una promessa o di un presupposto (dalla prima all'ultima), dalle mappe `ids` e `ids_a` della scheda
+function righeDiId(s, id) {
+  var r = [];
+  if (!s.ids || s.ids[id] === undefined) return r;
+  var a = s.ids[id], z = s.ids_a && s.ids_a[id] !== undefined ? s.ids_a[id] : a;
+  for (var k = a; k <= z; k++) r.push(k);
+  return r;
+}
+// una voce di «Da giudicare» con le parole dell'interfaccia: il riferimento a ciò che si giudica viene dall'inizio della voce di bcdd (nomi, non parole della lingua)
+var VOCE_DETTAGLIO = /^(GUARANTEE|ASSUME) (\S+) DETAILS (\S+):/;
+var VOCE_ESTENSIONE = /^EXTENSION (\S+):/;
+function voceGiudicare(v, s) {
+  var m = VOCE_DETTAGLIO.exec(v.voce || '');
+  if (m) return {testo: T('dg_dettaglio', m[2], m[3]), aiuto: T('dg_dettaglio_aiuto', m[2], m[3]), righe: righeDiId(s, m[2]).concat(righeDiId(s, m[3]))};
+  m = VOCE_ESTENSIONE.exec(v.voce || '');
+  if (m) {
+    var k = /REDUCES TO/.test(v.voce) ? 'dg_ext_riduzione' : (/MEANING/.test(v.voce) ? 'dg_ext_meaning' : 'dg_ext_senza_riduzione');
+    return {testo: T(k, m[1]), aiuto: T('dg_ext_aiuto'), righe: [v.riga]};
+  }
+  return {testo: T('riga_n_msg', v.riga, v.voce), aiuto: '', righe: [v.riga]};
+}
+// O-6: le voci di dettaglio che l'approvazione chiude: tutte e due le righe approvate dopo, e almeno una fra le scelte
+function dettagliChiusi(o, scelti) {
+  var pend = {}, chiusi = [];
+  o.scheda.da_approvare.forEach((x) => { pend[x.id] = true; });
+  (o.scheda.da_giudicare || []).forEach((v) => {
+    var m = VOCE_DETTAGLIO.exec(v.voce || '');
+    if (!m) return;
+    var a = m[2], b = m[3];
+    var resta = (id) => !!pend[id] && scelti.indexOf(id) < 0;
+    if (!resta(a) && !resta(b) && (scelti.indexOf(a) >= 0 || scelti.indexOf(b) >= 0)) chiusi.push([a, b]);
+  });
+  return chiusi;
 }
 
 // ---- le linguette del connettore: il connettore, le sue forme concrete, il suo piano di prova
@@ -4374,9 +4933,13 @@ function ridisegnaRapporto(o) {
   var s = o.scheda;
   if (s && s.da_giudicare && s.da_giudicare.length > 0) {
     var qg = riquadro(T('rq_giudicare', s.da_giudicare.length), 'rq-giudicare');
-    s.da_giudicare.forEach((v) => {
-      var d = el('div', 'riq-voce riq-clic', T('riga_n_msg', v.riga, v.voce));
-      d.addEventListener('click', () => portaARiga(v.riga));
+    s.da_giudicare.forEach((v, ix) => {
+      var g = voceGiudicare(v, s);
+      var d = el('div', 'riq-voce riq-clic');
+      d.id = 'dg-' + ix;
+      d.appendChild(el('div', 'riq-testo', g.testo));
+      if (g.aiuto) d.appendChild(el('div', 'riq-aiuto', g.aiuto));
+      d.addEventListener('click', () => portaARighe(g.righe));
       qg.appendChild(d);
     });
     aggiungi(qg);
@@ -4656,6 +5219,7 @@ function ridisegnaCartelle() {
   cs.forEach((c) => { if (c.selezionata) attuale = c.percorso; });
   $('b-cartelle').setAttribute('aria-expanded', cartelleAperto() ? 'true' : 'false');
   $('cartelle-nota').textContent = cs.length > 1 ? T('cartelle_nota', attuale) : T('cartelle_nota_una');
+  aggiornaBottoneCopia();
   var tg = $('b-cartella-togli');
   tg.disabled = cs.length <= 1;
   tg.title = cs.length <= 1 ? T('cartella_togli_ultima') : T('cartella_togli_aiuto');
@@ -4755,6 +5319,179 @@ $('b-cartella-togli').addEventListener('click', () => {
   if (i >= 0 && M.cartelle.length > 1) invia({azione: 'cartella_togli', indice: String(i)});
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && cartelleAperto()) apriChiudiCartelle(false); });
+
+// ---- : «Copia per una nuova progettazione…». Il modulo chiede dove, il nome della cartella, perché e (con un registro) chi decide; l'anteprima
+// e ogni rifiuto vengono dal programma (`copia_prova`), che decide anche alla scrittura (`copia`). Testo solo con textContent.
+var cp = null;              // il modulo aperto: {campi: {dove, nome, frase, chi}, prova, fase: modulo|attesa|fatto, errore}
+var NOME_COPIA = /^[^.\/\\<>:"|?*\u0000-\u001f\u007f][^\/\\<>:"|?*\u0000-\u001f\u007f]*$/;
+function copiaSpenta() {
+  // CP1: il motivo per cui il comando è spento, o ''
+  if (giornalePresente()) return T('giornale_spento');
+  if (completa !== null) return T('cp_spento_completa');
+  if (sporco) return T('cp_spento_modifica');
+  return '';
+}
+function aggiornaBottoneCopia() {
+  var b = $('b-copia');
+  var m = copiaSpenta();
+  b.disabled = m !== '';
+  b.title = m !== '' ? m : T('b_copia_aiuto');
+}
+function chiudiCopia() {
+  var v = $('copia-vela');
+  svuota(v);
+  v.hidden = true;
+  cp = null;
+}
+function copiaErrori() {
+  // i controlli d'aiuto sul modulo (quelli che contano si rifanno nel programma): per campo il motivo, o ''
+  var c = cp.campi, e = {};
+  if (c.dove.trim() === '') e.dove = T('cp_dove_vuoto');
+  if (c.nome === '') e.nome = T('scrivi_nome');
+  else if (!NOME_COPIA.test(c.nome) || c.nome.length > 200) e.nome = T('cp_nome_non_valido');
+  var f = c.frase.trim();
+  if (f === '') e.frase = T('cp_scrivi_frase');
+  else if (lunghezza(f) > 200) e.frase = T('v_troppo_lunga_200');
+  else if (/[\u0000-\u001f\u007f]/.test(f)) e.frase = T('v_una_riga');
+  if (cp.prova && cp.prova.registro) {
+    var t = senzaFineRiga(c.chi);
+    if (t === null) e.chi = T('nd_err_controllo', T('nd_chi'));
+    else if (t.length === 0) e.chi = T('nd_err_vuoto', T('nd_chi'));
+    else if (Array.from(t).length > 60) e.chi = T('nd_err_lungo', T('nd_chi'), 60);
+  }
+  return e;
+}
+function copiaMessaggio(azione) {
+  var c = cp.campi;
+  return {azione: azione, dove: c.dove.trim(), nome: c.nome, frase: c.frase.trim(), chi: c.chi};
+}
+function copiaProva() {
+  if (!cp || cp.fase !== 'modulo') return;
+  cp.attesaProva = true;
+  invia(copiaMessaggio('copia_prova'));
+}
+function disegnaCopia() {
+  var v = $('copia-vela');
+  svuota(v);
+  if (!cp) { v.hidden = true; return; }
+  v.hidden = false;
+  var box = el('div', 'dec-box modulo');
+  box.id = 'copia-box';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.appendChild(el('div', 'titolo', T('cp_titolo')));
+  if (cp.fase === 'fatto') {
+    box.appendChild(el('div', 'cc-msg', cp.testo)).id = 'cp-esito';
+    var rf = el('div', 'riga-btn');
+    rf.appendChild(pulsante('cp-apri', T('cp_apri'), 'primario', () => { chiudiCopia(); invia({azione: 'copia_apri'}); }));
+    rf.appendChild(pulsante('cp-resta', T('cp_resta'), '', () => { chiudiCopia(); invia({azione: 'copia_resta'}); }));
+    box.appendChild(rf);
+    v.appendChild(box);
+    $('cp-apri').focus();
+    return;
+  }
+  var lavoro = cp.fase === 'attesa';
+  var bottone = null;
+  var verifica = () => {
+    var e = copiaErrori();
+    ['dove', 'nome', 'frase', 'chi'].forEach((k) => { var x = $('cp-err-' + k); if (x) x.textContent = e[k] || ''; });
+    var locali = Object.keys(e).length === 0;
+    var pr = cp.prova;
+    var coerente = !!pr && !cp.attesaProva && pr.dove === cp.campi.dove.trim() && pr.nome === cp.campi.nome && pr.frase === cp.campi.frase.trim() && pr.chi === cp.campi.chi;
+    var er = $('cp-errore');
+    if (er) er.textContent = (locali && coerente && pr.errore) ? pr.errore : (cp.errore || '');
+    if (bottone) bottone.disabled = lavoro || !locali || !coerente || !!pr.errore;
+  };
+  var campoCp = (k, id, etic, multi) => {
+    var l = el('label', null, etic);
+    l.id = 'cp-riga-' + k;
+    var f = el(multi ? 'textarea' : 'input');
+    f.id = id;
+    if (!multi) f.type = 'text';
+    else f.rows = 2;
+    f.value = cp.campi[k];
+    f.disabled = lavoro;
+    f.setAttribute('spellcheck', 'false');
+    f.setAttribute('autocomplete', 'off');
+    f.addEventListener('input', () => { cp.campi[k] = f.value; cp.errore = ''; verifica(); });
+    f.addEventListener('change', () => { cp.campi[k] = f.value; copiaProva(); verifica(); });
+    var er = el('div', 'campo-err');
+    er.id = 'cp-err-' + k;
+    l.appendChild(f);
+    l.appendChild(er);
+    box.appendChild(l);
+    return l;
+  };
+  var ld = campoCp('dove', 'cp-dove', T('cp_dove'), false);
+  var sc = pulsante('cp-scegli', T('cp_scegli'), 'neutro', () => invia({azione: 'copia_scegli', dove: cp.campi.dove.trim()}), lavoro);
+  ld.insertBefore(sc, ld.lastChild);
+  campoCp('nome', 'cp-nome', T('cp_nome'), false);
+  campoCp('frase', 'cp-frase', T('cp_frase'), false);
+  var lc = campoCp('chi', 'cp-chi', T('nd_chi'), false);
+  lc.hidden = !(cp.prova && cp.prova.registro);
+  var an = el('div', 'muto piccolo');
+  an.id = 'cp-anteprima';
+  var pr0 = cp.prova;
+  if (pr0 && !cp.attesaProva) {
+    an.appendChild(el('div', null, T('cp_anteprima', pr0.nFile, pr0.nCartelle, pr0.nRighe)));
+    an.appendChild(el('div', null, pr0.registro ? T('cp_registro', pr0.registro, pr0.decisione) : T('cp_senza_registro')));
+    if (pr0.esclusi && pr0.esclusi.length) an.appendChild(el('div', null, T('cp_esclusi', pr0.esclusi.join(', '))));
+  }
+  box.appendChild(an);
+  var er0 = el('div', 'errore-modulo');
+  er0.id = 'cp-errore';
+  box.appendChild(er0);
+  var rg = el('div', 'riga-btn');
+  bottone = pulsante('cp-copia', T('cp_copia'), 'primario', () => {
+    var e = copiaErrori();
+    if (Object.keys(e).length > 0 || bottone.disabled) return;
+    cp.fase = 'attesa';
+    cp.errore = '';
+    disegnaCopia();
+    invia(copiaMessaggio('copia'));
+  }, true);
+  rg.appendChild(bottone);
+  rg.appendChild(pulsante('cp-annulla', T('annulla'), '', () => { if (cp.fase === 'modulo') chiudiCopia(); }, lavoro));
+  box.appendChild(rg);
+  v.appendChild(box);
+  verifica();
+}
+function apriCopia() {
+  if (copiaSpenta() !== '' || !M || !M.copia) return;
+  cp = {campi: {dove: M.copia.dove, nome: M.copia.nome, frase: '', chi: M.chi || ''}, prova: null, fase: 'modulo', errore: '', attesaProva: false, testo: ''};
+  disegnaCopia();
+  copiaProva();
+  var f = $('cp-frase');
+  if (f) f.focus();
+}
+function bcddCopia(testo) {
+  var p = JSON.parse(testo);
+  if (!cp) return;
+  if (p.fase === 'dove') {
+    if (p.dove) { cp.campi.dove = p.dove; disegnaCopia(); copiaProva(); }
+    return;
+  }
+  if (p.fase === 'prova') {
+    var c = cp.campi;
+    if (p.dove !== c.dove.trim() || p.nome !== c.nome || p.frase !== c.frase.trim() || p.chi !== c.chi) { copiaProva(); return; }   // il modulo è cambiato dopo la richiesta
+    cp.prova = p;
+    cp.attesaProva = false;
+    var attivo = document.activeElement ? document.activeElement.id : '';
+    disegnaCopia();
+    if (attivo && $(attivo)) $(attivo).focus();
+    return;
+  }
+  if (p.fase === 'fatto') { cp.fase = 'fatto'; cp.testo = p.testo; disegnaCopia(); return; }
+  cp.fase = 'modulo';           // errore: il modulo resta com'è, col motivo
+  cp.errore = p.testo || '';
+  disegnaCopia();
+}
+$('copia-vela').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || !cp) return;
+  if (cp.fase === 'modulo') chiudiCopia();
+  else if (cp.fase === 'fatto') { chiudiCopia(); invia({azione: 'copia_resta'}); }
+});
+$('b-copia').addEventListener('click', () => apriCopia());
 
 // ---- : «Rinomina…». La pagina chiede a `bcdd rename` l'anteprima (--dry-run) e poi la scrittura (--expect con
 // l'impronta dell'anteprima e i testi scelti); nessuna regola di rinomina è calcolata qui, salvo i controlli d'aiuto N1-N3 sul campo. Testo solo con textContent.
@@ -4884,8 +5621,13 @@ function mostraRinomina(q, p) {
       r.bloccanti.forEach((b) => lb.appendChild(rinTitolo(el('div', 'rin-riga', T('rinom_bloccante', rinFile(b.cartella, b.file), b.riga, b.testo, b.decisione ? b.motivo + ', ' + b.decisione : b.motivo)), b.cartella)));
       pn.appendChild(lb);
       var o = (sp.kind === 'csc' || sp.kind === 'entity') ? oggettoDi(sp.kind === 'csc' ? 'csc' : 'entita', sp.vecchio) : null;
-      if (o && o.scheda && o.scheda.nv && sel && sel.nome === sp.vecchio && r.bloccanti.length > 0 && r.bloccanti.every((b) => b.file === o.file))
-        pn.appendChild(pulsante('rin-versione', T('rinom_b_versione'), 'primario', () => { rinom = null; apriVersione(oggettoDi(sp.kind === 'csc' ? 'csc' : 'entita', sp.vecchio)); }));
+      // l'offerta vale per tutti i blocchi bloccanti, anche di altri file; le righe scelte sono quelle di `bloccanti`
+      if (sel && r.bloccanti.length > 0) {
+        var rb = nbBloccantiRinomina(r.bloccanti, sp.kind);
+        var dopo = q.campo.value.trim();
+        var ob = nbBottone('rin-versione', rb.blocchi, T('nb_az_rinomina', sp.vecchio), ['rinomina', sp.vecchio, dopo || sp.vecchio], rb.mano, () => { rinom = null; });
+        if (ob) pn.appendChild(ob);
+      }
       return;
     }
     var em = el('div', 'rin-esito no', senzaPrefisso(r.messaggio));

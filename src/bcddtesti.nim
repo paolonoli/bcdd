@@ -667,6 +667,12 @@ catalogo:
     "$1: the round of $2 is still waiting for the answers: give them with --answers or close with --cancel"
   voce kLaSecondaChiamataNonE, "$1: la seconda chiamata non è andata: non ci sono proposte da accettare (niente scritto, il giro resta aperto)",
     "$1: the second call failed: there are no proposals to accept (nothing written, the round stays open)"
+  voce kCorretteNonUnaLista, "$1: \"corrette\" non è una lista", "$1: \"corrette\" is not a list"
+  voce kUnaCorrettaNonEUn, "$1: un elemento di \"corrette\" non è un oggetto", "$1: an element of \"corrette\" is not an object"
+  voce kChiaveSconosciutaInUnaCorretta, "$1: chiave sconosciuta in una corretta: $2", "$1: unknown key in a corrected entry: $2"
+  voce kUnaCorrettaVuoleStringa, "$1: una corretta vuole \"$2\" (una stringa)", "$1: a corrected entry requires \"$2\" (a string)"
+  voce kLaCorrettaPERifiutata, "$1: la riga modificata $2 non è accettata dal controllo ($3): niente scritto, il giro resta aperto",
+    "$1: the modified line $2 is not accepted by the check ($3): nothing written, the round stays open"
   voce kLaRigaDInterfacciaI, "$1: la riga d'interfaccia i$2 è scartata dal controllo ($3): non si accetta (niente scritto, il giro resta aperto)",
     "$1: interface line i$2 was discarded by the check ($3): it cannot be accepted (nothing written, the round stays open)"
   voce kLaPropostaPEScartata, "$1: la proposta p$2 è scartata dal controllo ($3): non si accetta (niente scritto, il giro resta aperto)",

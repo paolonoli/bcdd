@@ -138,6 +138,9 @@ body:not(.remoto) .divisore:hover { background: var(--border2); }
 /* una promessa o un'ipotesi scritta dall'editor è sempre ipotesi (giallo): contratto lo diventa solo con Ratify */
 .modulo.dich { background: var(--ipo); border-color: var(--ipob); }
 .modulo.dich input, .modulo.dich select, .modulo.dich textarea { background: var(--surface); }
+.modulo .nv-voce { display: flex; flex-direction: column; gap: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--sp-2); }
+.modulo .nv-voce.nv-fuori { opacity: 0.6; }
+.modulo .nv-nome { font-weight: 600; }
 .modulo .ap-elenco { display: flex; flex-direction: column; gap: var(--sp-2); }
 .modulo .ap-voce { flex-direction: row; align-items: flex-start; gap: var(--sp-2); font-size: var(--t-b); cursor: pointer; }
 .modulo .ap-voce input { min-height: 0; width: auto; padding: 0; margin: 3px 0 0; flex: 0 0 auto; }
@@ -429,3 +432,16 @@ body:not(.remoto) .codice .et.nota-et:hover { outline: 1px solid var(--nota-debo
 .car-file .car-note { color: var(--muted); font-size: var(--t-s); margin-left: var(--sp-2); }
 .rif-tip.nota-tip { width: min(520px, 90vw); box-sizing: border-box; }
 .riq-note .riq-voce.riq-clic { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ====: riga proposta intera, «Modifica e accetta», voci «Da giudicare» ==== */
+.cc-int { display: flex; flex-direction: column; gap: var(--sp-1); }
+.cc-int .cc-campo { border: 1px solid transparent; border-radius: var(--r); padding: var(--sp-1) var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); }
+.cc-int .cc-campo.cc-avviso, .cc-mod textarea.cc-avviso { border: 2px solid var(--badt); }
+.cc-mod { border: 1px solid var(--border2); border-radius: var(--r-l); background: var(--well); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.cc-mod label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--t-b); }
+.cc-mod textarea, .cc-mod select { box-sizing: border-box; border: 1px solid var(--border2); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); background: var(--surface); color: var(--text); font: inherit; }
+.cc-mod textarea { resize: vertical; min-height: 48px; }
+.cc-mod .campo-err:empty { display: none; }
+.cc-mod .campo-err { color: var(--badt); font-size: var(--t-b); }
+.riq-voce .riq-aiuto { color: var(--muted); font-size: var(--t-b); margin-top: var(--sp-1); }
+.ap-giudica .ap-giudica-voce { padding-left: var(--sp-1); }

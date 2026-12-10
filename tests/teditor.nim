@@ -13,6 +13,7 @@ import ../editor/edtesti
 import ../editor/edlinea
 import ../editor/edrif
 import ../editor/edreg
+import ../editor/edcopia
 import std/[math, sets]
 
 proc toHashSetLocal(l: openArray[string]): HashSet[string] = l.toHashSet
@@ -2456,7 +2457,7 @@ else:
       rec("AC-242", "il bottone Approva le forme concrete c'è e funziona (forme con nome)", "acceso" in q[7], q[7])
       rec("AC-242", "sezione 13: il mezzo «telecamera osserva: nessuna» e «Non eseguite: l1, l2»; il piano non si approva",
         "telecamera osserva: nessuna" in q[8] and "Non eseguite: l1, l2" in q[8] and "Il piano di prova non ha uno stato di approvazione" in q[9] and "assente" in q[10], q[8] & " / " & q[9] & " / " & q[10])
-      rec("AC-242", "sezione 14: il profilo ha le sue due voci «Da giudicare» e la sua scheda; il profilo sta nell'albero", "Da giudicare (2)" in q[11] and "il MEANING non descrive" in q[11] and "Profilo" in q[12], q[11] & " / " & q[12])
+      rec("AC-242", "sezione 14: il profilo ha le sue due voci «Da giudicare» e la sua scheda; il profilo sta nell'albero", "Da giudicare (2)" in q[11] and "Estensione FADE: controlla che il significato spieghi che cosa vuol dire la forma" in q[11] and "non ripeta una forma che il linguaggio ha già" in q[11] and "Profilo" in q[12], q[11] & " / " & q[12])
     rec("AC-242", "aprire e guardare non scrive niente: file uguali, nessun save", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
     s.finisci()
   block:
@@ -3612,7 +3613,7 @@ block:
         rec("AC-446", "il riquadro dice che il nome è contratto e serve una versione nuova con una decisione nuova",
           "Il nome fa parte del contratto approvato: non si cambia con un clic. Serve una versione nuova, con una decisione nuova." in q[1], q[1])
         rec("AC-446", "l'elenco dei bloccanti ha la riga 1 di Comando.csc e D-5", "Comando.csc, riga 1: CSC Comando VERSION 0.1" in q[2] and "D-5" in q[2], q[2])
-        rec("AC-446", "c'è «Nuova versione…»; non c'è il bottone Rinomina; il campo e «Mostra» sono spenti", "visibile Nuova versione…" in q[3] and "assente" in q[4] and "spento" in q[5] and "spento" in q[6], $q)
+        rec("AC-446", "c'è «Nuova versione di Comando.csc…» (BCDD/W-41, NB1); non c'è il bottone Rinomina; il campo e «Mostra» sono spenti", "visibile Nuova versione di Comando.csc…" in q[3] and "assente" in q[4] and "spento" in q[5] and "spento" in q[6], $q)
       rec("AC-446", "nessuna scrittura: solo l'anteprima, file identici", lanciRen(s).len == 1 and "--dry-run" in lanciRen(s)[0] and azioniLanci(s).count("save") == 0 and tuttoSint(d) == prima, $lanciRen(s))
       s.finisci()
     # ---- AC-447: una modifica non salvata, poi «Rinomina…»
@@ -5353,18 +5354,19 @@ block:
   block:
     let d = fxVarianti()
     let prima = fotografia(d)
-    var s = sessAlbero(d, "#alb:Sistema|@t-dentro|@sv-modo-c|#p-master|!b-togli|!b-rinomina-posto|!b-copie|~b-togli|#p-cattura|!b-togli|!b-rinomina-posto|!b-copie|" &
+    var s = sessAlbero(d, "#alb:Sistema|@t-dentro|@sv-modo-c|#p-master|!b-togli|!b-rinomina-posto|!b-copie|~b-rinomina-posto|#p-cattura|!b-togli|!b-rinomina-posto|!b-copie|" &
       "?b-passa|!b-connettore|~b-connettore|?FINE", "sonda Q:FINE")
     let q = sondeDi(s)
     let ok = q.len >= 11
     rec("AC-580", "la sessione risponde a tutte le sonde", ok, cut($q, 900))
     if ok:
-      rec("AC-580", "una parte dentro una VARIANT (master, scelta c): Togli, Rinomina e Copie spenti, con il motivo nel titolo",
-        "spento" in q[0] and "spento" in q[1] and "spento" in q[2] and "dentro una variante" in q[3], cut($q[0 .. 3], 700))
+      # per riga, Togli e Copie sono accesi anche su una parte di variante; Rinomina resta spento, con il motivo nel titolo
+      rec("AC-580", "una parte dentro una VARIANT (master, scelta c): Togli e Copie accesi (scrittura per riga); Rinomina spento, con il motivo nel titolo",
+        "acceso" in q[0] and "spento" in q[1] and "acceso" in q[2] and "dentro una variante" in q[3], cut($q[0 .. 3], 700))
       rec("AC-580", "una parte comune (cattura): Togli, Rinomina e Copie accesi",
         "acceso" in q[4] and "acceso" in q[5] and "acceso" in q[6], cut($q[4 .. 6], 500))
-      rec("AC-580", "Nuovo connettore fra due parti: acceso (due parti comuni) e dice che si scelgono solo le comuni",
-        "acceso" in q[8] and "solo le parti comuni" in q[9], cut($q[7 .. 9], 500))
+      rec("AC-580", "Nuovo connettore fra due parti: acceso, senza più la frase «solo le parti comuni»",
+        "acceso" in q[8] and "solo le parti comuni" notin q[9], cut($q[7 .. 9], 500))
     rec("AC-580", "niente scritto", fotografia(d) == prima and azioniLanci(s).count("save") == 0, $azioniLanci(s))
     s.finisci()
   block:
@@ -6562,7 +6564,7 @@ block w35:
       var s = nuovaSessione()
       wrapper(s, "if [ \"$1\" = save ] && [ \"$2\" = B.csc ]; then sleep 10" & dorme & "; fi")
       s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_LIMITE", "1000"), ("BCDD_EDITOR_PROVA_ATTESA", "I"),
-        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\",\"riga_offre\":\"4\",\"riga_usa\":\"5\"}|?esito|?FINE")])
       discard attendi(s.trace, "sonda Q:FINE", 40)
       sleep(300)
       let q = sondeDi(s)
@@ -6701,7 +6703,7 @@ block w35:
       let prima = fotografia(d)
       var s = nuovaSessione()
       rifiutaSave(s, "B.csc")
-      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"scollega_accoppiamento\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+      s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"scollega_accoppiamento\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\",\"riga_offre\":\"4\",\"riga_usa\":\"5\"}|?esito|?FINE")])
       discard attendi(s.trace, "sonda Q:FINE", 40)
       sleep(300)
       let q = sondeDi(s)
@@ -6738,7 +6740,7 @@ block w35:
       let cambiato = prima["B.csc"][0] & "-- cambiato fuori\n"
       var s = nuovaSessione()
       s.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_PRIMA", (d / "B.csc") & "|" & cambiato.replace("\n", "\\n")),
-        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\"}|?esito|?FINE")])
+        ("BCDD_EDITOR_PROVA_CLIC", "`{\"azione\":\"connettore\",\"entita\":\"E\",\"csc\":\"X\",\"offre\":\"pa\",\"usa\":\"pb\",\"riga_offre\":\"4\",\"riga_usa\":\"5\"}|?esito|?FINE")])
       discard attendi(s.trace, "sonda Q:FINE", 40)
       sleep(300)
       let q = sondeDi(s)
@@ -7154,6 +7156,1220 @@ END
         if lingTesti == "it": chiaviIt.add k else: chiaviEn.add k
     rec("AC-679", "le chiavi `nota_*` di `testi.js` sono le stesse in italiano e in inglese (almeno trenta)", chiaviIt.len >= 30 and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
     rec("AC-677", "il controllo è il modulo comune `src/bcddnote.nim`, importato dall'editor, non riscritto", fileExists(root / "src" / "bcddnote.nim") and "import ../src/bcddnote" in ed and "controllaNote(" in ed, "")
+
+
+# ==== AC-683..AC-694 (nuova variante nel Banco): il segmento `VARIANT gruppo = scelta` scritto dal Banco, e la scrittura per riga delle azioni sulle parti dentro una variante ====
+# Fixture sintetica (nomi neutri) come quella delle varianti: `Sistema` con due parti comuni (cattura, modulo) e il gruppo `modo` = a, b, c che ridichiara `master` e `firmware`.
+# Le prove sul testo chiamano le funzioni di composizione con il JSON di `bcdd check`; le prove con la finestra girano sotto Xvfb con `tests/bcdd_prova`, su copie nuove (mai casi vivi).
+block w39:
+  proc scrivi39(f, testo: string) =
+    createDir(f.parentDir)
+    writeFile(f, testo)
+  const
+    testa39 = "ENTITY Sistema VERSION 0.1\n  PURPOSE \"Un composto con tre varianti\"\n  OFFERS Misura\n"
+    parti39 = "  COMPOSED OF\n    cattura : Cattura\n    modulo  : Modulo\n"
+    modoABC = "  VARIANT modo = a\n    master   : MasterA\n    firmware : FirmwareA\n  VARIANT modo = b\n    master   : MasterB\n    firmware : FirmwareB\n" &
+      "  VARIANT modo = c\n    master   : MasterC\n    ponte    : PonteC\n    firmware : FirmwareC\n"
+  proc sistema39(forma: string): string =
+    case forma
+    of "senza": testa39 & parti39 & "END\n"
+    of "base": testa39 & parti39 & modoABC & "END\n"
+    of "pass": testa39 & "  USES Orologio\n" & parti39 & modoABC & "END\n"
+    of "due": testa39 & parti39 & modoABC & "  -- il gruppo mem\n  VARIANT mem = x\n    cache : CacheX\n  VARIANT mem = y\n    cache : CacheY\nEND\n"
+    of "singola": testa39 & parti39 & "  VARIANT modo = a\n    master   : MasterA\n  VARIANT modo = b\n    master   : MasterB\n    firmware : FirmwareB\nEND\n"
+    of "mal": testa39 & parti39 & "  VARIANT modo\n    master   : MasterA\nEND\n"
+    else: ""
+  proc fx39(forma: string, crlf = false): string =
+    ## Una cartella nuova con le entità e le CSC della fixture e `Sistema.csc` nella forma chiesta.
+    result = newWd0()
+    for (n, t) in [("Orologio", "CSC Orologio VERSION 0.1\n  PURPOSE \"Il tempo di riferimento\"\nEND\n"),
+        ("Rete", "CSC Rete VERSION 0.1\n  PURPOSE \"Il canale fra master e firmware\"\nEND\n"),
+        ("Misura", "CSC Misura VERSION 0.1\n  PURPOSE \"La misura che il sistema offre\"\nEND\n"),
+        ("Segnale", "CSC Segnale VERSION 0.1\n  PURPOSE \"Un segnale che nessuno usa\"\nEND\n"),
+        ("Cattura", "ENTITY Cattura VERSION 0.1\n  PURPOSE \"Fornisce il tempo\"\n  OFFERS Orologio\nEND\n"),
+        ("Modulo", "ENTITY Modulo VERSION 0.1\n  PURPOSE \"Produce la misura\"\n  OFFERS Misura\nEND\n"),
+        ("PonteC", "ENTITY PonteC VERSION 0.1\n  PURPOSE \"Il ponte della variante c\"\n  USES Rete\nEND\n"),
+        ("CacheX", "ENTITY CacheX VERSION 0.1\n  PURPOSE \"La cache x\"\nEND\n"),
+        ("CacheY", "ENTITY CacheY VERSION 0.1\n  PURPOSE \"La cache y\"\nEND\n")]:
+      writeFile(result / (n & ".csc"), t)
+    for x in ["A", "B", "C"]:
+      writeFile(result / ("Master" & x & ".csc"), "ENTITY Master" & x & " VERSION 0.1\n  PURPOSE \"Il master della variante " & x.toLowerAscii & "\"\n  OFFERS Rete\n  USES Orologio\nEND\n")
+      writeFile(result / ("Firmware" & x & ".csc"), "ENTITY Firmware" & x & " VERSION 0.1\n  PURPOSE \"Il firmware della variante " & x.toLowerAscii & "\"\n  USES Rete\nEND\n")
+    let t = sistema39(forma)
+    writeFile(result / "Sistema.csc", if crlf: t.replace("\n", "\r\n") else: t)
+  proc json39(d: string, file = "Sistema.csc"): JsonNode = jsonDi(@["--dir", ".", file], d)
+  proc modello39(d: string): JsonNode =
+    var caricati: seq[(string, JsonNode)]
+    var nomi: seq[string]
+    for f in walkFiles(d / "*.csc"): nomi.add f.extractFilename
+    nomi.sort()
+    for f in nomi:
+      let j = jsonDi(@["--dir", ".", f], d)
+      if j != nil: caricati.add (f, j)
+    buildBanco("w39", caricati)
+  proc ent39(m: JsonNode, n: string): JsonNode =
+    for e in m["entita"]:
+      if e["nome"].getStr == n: return e
+    newJNull()
+  proc codici39(d: string, file = "Sistema.csc"): seq[string] =
+    let j = json39(d, file)
+    if j == nil: return @["nil"]
+    for e in j["rapporto"]["errori"]: result.add e["codice"].getStr
+  proc nRiga(testo, riga: string): int =
+    var i = 0
+    for l in testo.splitLines():
+      inc i
+      if l.strip == riga: return i
+  proc sess39(d, clic: string, extra: openArray[(string, string)] = []): Sess =
+    result = nuovaSessione()
+    result.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", clic)] & @extra)
+    discard attendi(result.trace, "sonda Q:FINE", 40)
+    sleep(400)
+    raccogli(result)
+  proc salvataggi(s: Sess): int = azioniLanci(s).count("save")
+  proc vsel(scelta, parte, tipo: string, molt = ""): SceltaNuova = SceltaNuova(scelta: scelta, parte: parte, tipo: tipo, molt: molt)
+  proc msgVar(modo, gruppo: string, scelte: string, molt = ""): string =
+    "`{\"azione\":\"variante\",\"entita\":\"Sistema\",\"modo\":\"" & modo & "\",\"gruppo\":\"" & gruppo & "\",\"scelte\":[" & scelte & "],\"molt\":\"" & molt & "\"}"
+  proc sc39(scelta, parte, tipo: string, scopo = ""): string =
+    "{\"scelta\":\"" & scelta & "\",\"parte\":\"" & parte & "\",\"tipo\":\"" & tipo & "\",\"scopo\":\"" & scopo & "\"}"
+
+  # ---- AC-683: gruppo nuovo su un'entità senza varianti
+  block:
+    let d = fx39("senza")
+    let raw = readFile(d / "Sistema.csc")
+    let j = json39(d)
+    var err = ""
+    let nuovo = aggiungiVariante(raw, j, "Sistema", "gruppo", "g", @[vsel("x", "p", "MasterA"), vsel("y", "p", "MasterB")], err)
+    let atteso = raw[0 ..< raw.len - 4] & "  VARIANT g = x\n    p : MasterA\n  VARIANT g = y\n    p : MasterB\nEND\n"
+    rec("AC-683", "la composizione: il testo di prima con, subito prima di `END`, le quattro righe nuove; le righe di prima invariate byte per byte", err == "" and nuovo == atteso, err & " " & cut(nuovo, 400))
+    let d2 = fx39("senza")
+    var s = sess39(d2, "#alb:Sistema|@t-dentro|?sel-variante|@b-variante|!v-modo-scelta|!v-modo-gruppo|=f-gruppo:g|=f-sc1:x|=f-sc2:y|=f-p1:p|=f-t1:MasterA|=f-t2:MasterB|!f-p2|@f-ok|*.sel-var-gruppo .on|?FINE")
+    let q = sondeDi(s)
+    rec("AC-683", "dalla finestra: una sola save, il file è quello composto, `bcdd check` senza E01, E21, E22",
+      salvataggi(s) == 1 and readFile(d2 / "Sistema.csc") == atteso and codici39(d2).allIt(it notin ["E01", "E21", "E22"]), $azioniLanci(s) & " " & cut(readFile(d2 / "Sistema.csc"), 400) & $codici39(d2))
+    let m = modello39(d2)
+    let e = ent39(m, "Sistema")
+    rec("AC-683", "nel modello `varianti` = [g: x, y] e le parti comuni restano con `variante` null",
+      e.kind == JObject and e["varianti"].len == 1 and e["varianti"][0]["dimensione"].getStr == "g" and e["varianti"][0]["scelte"].mapIt(it.getStr) == @["x", "y"] and
+      e["parti"].getElems.filterIt(it["parte"].getStr in ["cattura", "modulo"]).allIt(it["variante"].kind == JNull), cut($e["varianti"], 300))
+    rec("AC-683", "senza varianti il modulo parte da «Gruppo nuovo» (acceso) e «Scelta nuova» è spento; la seconda parte è precompilata con il nome della prima",
+      q.len >= 5 and "nascosto" in q[0] and "spento" in q[1] and "acceso" in q[2] and "valore=p" in q[3], cut($q, 500))
+    # AC-689: dopo la scrittura il selettore mostra la scelta nuova (in gruppo nuovo la prima)
+    rec("AC-689", "gruppo nuovo: dopo la scrittura il bottone attivo del selettore è `x` (la prima scelta del gruppo `g`)", q.len >= 5 and q[4].startsWith("*.sel-var-gruppo .on 1 | x"), cut($q, 400))
+    s.finisci()
+
+  # ---- AC-684: gruppo nuovo su un'entità che ha già un gruppo
+  block:
+    let d = fx39("base")
+    let raw = readFile(d / "Sistema.csc")
+    var err = ""
+    let nuovo = aggiungiVariante(raw, json39(d), "Sistema", "gruppo", "g", @[vsel("x", "p", "Cattura"), vsel("y", "p", "Modulo", "0 .. 1")], err)
+    let atteso = raw[0 ..< raw.len - 4] & "  VARIANT g = x\n    p : Cattura\n  VARIANT g = y\n    p : Modulo [0 .. 1]\nEND\n"
+    rec("AC-684", "le righe nuove sono dopo il segmento `modo = c` e prima di `END`; i segmenti di `modo` invariati; le copie scritte come in «+ Parte»", err == "" and nuovo == atteso, err & " " & cut(nuovo, 500))
+    writeFile(d / "Sistema.csc", nuovo)
+    let e = ent39(modello39(d), "Sistema")
+    rec("AC-684", "`varianti` = [modo, g] in quest'ordine e le configurazioni passano da 3 a 6",
+      e.kind == JObject and e["varianti"].mapIt(it["dimensione"].getStr) == @["modo", "g"] and e["configurazioni"].len == 6 and codici39(d).allIt(it notin ["E01", "E21", "E22"]), cut($e["varianti"], 300) & $codici39(d))
+
+  # ---- AC-685: scelta nuova in un gruppo esistente, prima del commento che precede il gruppo seguente
+  block:
+    let d = fx39("due")
+    let raw = readFile(d / "Sistema.csc")
+    var err = ""
+    let nuovo = aggiungiVariante(raw, json39(d), "Sistema", "scelta", "modo", @[vsel("d", "master", "MasterA")], err)
+    let atteso = raw.replace("    firmware : FirmwareC\n  -- il gruppo mem\n", "    firmware : FirmwareC\n  VARIANT modo = d\n    master : MasterA\n  -- il gruppo mem\n")
+    rec("AC-685", "la scelta nuova sta dopo l'ultima riga di `modo = c` e prima del commento del gruppo `mem`; il resto invariato byte per byte", err == "" and nuovo == atteso and nuovo != raw, err & " " & cut(nuovo, 600))
+    writeFile(d / "Sistema.csc", nuovo)
+    let e = ent39(modello39(d), "Sistema")
+    var scelteModo: seq[string]
+    for v in e["varianti"]:
+      if v["dimensione"].getStr == "modo": scelteModo = v["scelte"].mapIt(it.getStr)
+    rec("AC-685", "le scelte di `modo` sono a, b, c, d; `bcdd check` senza E01 né E22 (`master` è già in altre scelte dello stesso gruppo)",
+      scelteModo == @["a", "b", "c", "d"] and codici39(d).allIt(it notin ["E01", "E22"]), $scelteModo & $codici39(d))
+    # entità senza il gruppo `mem`: la scelta nuova dopo l'ultima riga del segmento, anche senza commento
+    let d3 = fx39("base")
+    let raw3 = readFile(d3 / "Sistema.csc")
+    var err3 = ""
+    let nuovo3 = aggiungiVariante(raw3, json39(d3), "Sistema", "scelta", "modo", @[vsel("d", "firmware", "FirmwareA", "2")], err3)
+    rec("AC-685", "senza un gruppo dopo, la scelta nuova va prima di `END`, con le parti all'indentazione di quelle del gruppo e le copie in forma breve",
+      err3 == "" and nuovo3 == raw3[0 ..< raw3.len - 4] & "  VARIANT modo = d\n    firmware : FirmwareA [2]\nEND\n", err3 & " " & cut(nuovo3, 500))
+
+  # ---- AC-686: i rifiuti non scrivono; è accettato il nome di una parte di un'altra scelta dello stesso gruppo
+  block:
+    let d = fx39("due")
+    let prima = fotografia(d)
+    let mA = sc39("x", "p", "MasterA")
+    let mB = sc39("y", "p", "MasterB")
+    var clic = "#alb:Sistema|@t-dentro|"
+    for m in [msgVar("gruppo", "modo", mA & "," & mB),                                  # il gruppo c'è già
+        msgVar("scelta", "modo", sc39("a", "p", "MasterA")),                              # la scelta c'è già
+        msgVar("gruppo", "g", sc39("x", "p", "MasterA") & "," & sc39("x", "q", "MasterB")),   # due scelte uguali
+        msgVar("gruppo", "g", sc39("x", "cattura", "MasterA") & "," & mB),                  # nome di una parte comune
+        msgVar("scelta", "mem", sc39("z", "master", "MasterA")),                            # nome di una parte di un altro gruppo
+        msgVar("gruppo", "g", sc39("x", "p", "Sistema") & "," & mB),                        # l'entità stessa
+        msgVar("gruppo", "g", sc39("x", "p", "Nonce") & "," & mB)]:                         # un'entità che non c'è
+      clic.add m & "|?esito|"
+    clic.add "?FINE"
+    var s = sess39(d, clic)
+    let q = sondeDi(s)
+    rec("AC-686", "sette rifiuti: nessuna save, nessun file cambia", q.len >= 8 and salvataggi(s) == 0 and fotografia(d) == prima, $azioniLanci(s) & cut($q, 300))
+    if q.len >= 8:
+      rec("AC-686", "i messaggi dicono il motivo: gruppo già c'è, scelta già c'è, scelte uguali, nome di parte già usato (riga), parte di sé stessa, entità che non c'è",
+        "ha già un gruppo di scelte modo" in q[0] and "ha già la scelta a" in q[1] and "due scelte devono avere nomi diversi" in q[2] and
+        "già usato alla riga" in q[3] and "già usato alla riga" in q[4] and "non può essere parte di se stessa" in q[5] and "non c'è un'entità Nonce" in q[6], cut($q, 1200))
+    s.finisci()
+    # un nome non valido è rifiutato dal modulo, prima di ogni messaggio
+    var s4 = sess39(d, "#alb:Sistema|@t-dentro|@b-variante|=f-gruppo:g|=f-sc1:1x|=f-sc2:y|=f-p1:p|=f-t1:MasterA|=f-t2:MasterB|@f-ok|?f-err|?FINE")
+    let q4 = sondeDi(s4)
+    rec("AC-686", "un nome di scelta non valido: il modulo lo rifiuta con il suo messaggio, nessuna save", q4.len >= 1 and "non è valido" in q4[0] and salvataggi(s4) == 0 and fotografia(d) == prima, cut($q4, 300))
+    s4.finisci()
+    # una riga VARIANT scritta male (NV8)
+    let dm = fx39("mal")
+    let primaM = fotografia(dm)
+    var s2 = sess39(dm, "#alb:Sistema|@t-dentro|" & msgVar("gruppo", "g", mA & "," & mB) & "|?esito|?FINE")
+    let q2 = sondeDi(s2)
+    rec("AC-686", "un'entità con una riga `VARIANT` scritta male (E21): rifiuto con la riga, nessuna save, nessun file cambia",
+      q2.len >= 1 and "ha una riga VARIANT scritta male, alla riga 7" in q2[0] and salvataggi(s2) == 0 and fotografia(dm) == primaM, cut($q2, 300) & $azioniLanci(s2))
+    s2.finisci()
+    # accettato: `master` in `modo = d` (stesso nome di altre scelte dello stesso gruppo)
+    let dk = fx39("base")
+    let rawK = readFile(dk / "Sistema.csc")
+    var s3 = sess39(dk, "#alb:Sistema|@t-dentro|" & msgVar("scelta", "modo", sc39("d", "master", "MasterA")) & "|?FINE")
+    rec("AC-686", "accettato: `master` nella scelta nuova `modo = d`, una save",
+      salvataggi(s3) == 1 and readFile(dk / "Sistema.csc") == rawK[0 ..< rawK.len - 4] & "  VARIANT modo = d\n    master : MasterA\nEND\n", $azioniLanci(s3) & cut(readFile(dk / "Sistema.csc"), 500))
+    s3.finisci()
+
+  # ---- AC-687: entità nuova con scopo: la `.csc` si crea, poi la save; con la save rifiutata l'azione rimette i file scritti e la `.csc` nuova resta
+  block:
+    let d = fx39("senza")
+    var s = sess39(d, "#alb:Sistema|@t-dentro|" & msgVar("gruppo", "g", sc39("x", "p", "Nuova1", "Una entità nuova di prova") & "," & sc39("y", "p", "MasterB")) & "|?FINE")
+    rec("AC-687", "la `Nuova1.csc` si crea con lo scopo, poi una save sul file dell'entità: `Sistema.csc` ha le righe nuove",
+      fileExists(d / "Nuova1.csc") and "Una entità nuova di prova" in readFile(d / "Nuova1.csc") and "    p : Nuova1\n" in readFile(d / "Sistema.csc") and salvataggi(s) == 2, $azioniLanci(s))
+    s.finisci()
+    let d2 = fx39("senza")
+    let cambiato = readFile(d2 / "Sistema.csc") & "-- cambiato fuori\n"
+    var s2 = sess39(d2, "#alb:Sistema|@t-dentro|" & msgVar("gruppo", "g", sc39("x", "p", "Nuova1", "Una entità nuova di prova") & "," & sc39("y", "p", "MasterB")) & "|?esito|?FINE",
+      [("BCDD_EDITOR_PROVA_PRIMA", (d2 / "Sistema.csc") & "|" & cambiato.replace("\n", "\\n"))])
+    let q = sondeDi(s2)
+    rec("AC-687", "il file cambiato fuori non si scrive (resta quello del gancio), il messaggio lo dice, e la `Nuova1.csc` creata resta",
+      q.len >= 1 and "cambiato dopo che l'hai letto" in q[0] and readFile(d2 / "Sistema.csc") == cambiato and fileExists(d2 / "Nuova1.csc"), cut($q, 400))
+    s2.finisci()
+
+  # ---- AC-688: fine riga CRLF mantenuta; «Torna indietro» rimette il file di prima
+  block:
+    let d = fx39("senza", crlf = true)
+    let prima = readFile(d / "Sistema.csc")
+    var s = sess39(d, "#alb:Sistema|@t-dentro|" & msgVar("gruppo", "g", sc39("x", "p", "MasterA") & "," & sc39("y", "p", "MasterB")) & "|?esito|@b-annulla|@f-ok|?FINE")
+    let dopo = leggiSe(d / "Sistema.csc")
+    s.finisci()
+    let d2 = fx39("senza", crlf = true)
+    var s2 = sess39(d2, "#alb:Sistema|@t-dentro|" & msgVar("gruppo", "g", sc39("x", "p", "MasterA") & "," & sc39("y", "p", "MasterB")) & "|?FINE")
+    let scritto = readFile(d2 / "Sistema.csc")
+    s2.finisci()
+    rec("AC-688", "con un file CRLF le righe nuove hanno CRLF: ogni LF è preceduto da CR e c'è `VARIANT g = x\\r\\n`", "VARIANT g = x\r\n" in scritto and scritto.count('\n') == scritto.count("\r\n") and scritto.count('\n') == prima.count('\n') + 4, cut(scritto.replace("\r", "<CR>"), 400))
+    rec("AC-688", "«Torna indietro» rimette il file di prima byte per byte", dopo == prima, cut(dopo.replace("\r", "<CR>"), 400))
+
+  # ---- AC-689: dopo la scrittura il selettore mostra la scelta nuova; il modulo propone i nomi delle parti delle altre scelte
+  block:
+    let d = fx39("base")
+    var s = sess39(d, "#alb:Sistema|@t-dentro|@b-variante|!v-modo-scelta|*#f-p1-nomi option|=f-sc1:d|=f-p1:master|=f-t1:MasterA|@f-ok|*.sel-var-gruppo .on|?sv-modo-d|?FINE")
+    let q = sondeDi(s)
+    rec("AC-689", "con varianti il modulo parte da «Scelta nuova» (acceso) e il nome della parte propone i nomi delle altre scelte (master, firmware, ponte)",
+      q.len >= 2 and "acceso" in q[0] and q[1].startsWith("*#f-p1-nomi option 3 "), cut($q, 400))
+    rec("AC-689", "scelta nuova: dopo la scrittura il bottone attivo è `modo = d` (`sv-modo-d`), una sola save",
+      q.len >= 4 and q[2].startsWith("*.sel-var-gruppo .on 1 | d") and "visibile d" in q[3] and salvataggi(s) == 1, cut($q, 500) & $azioniLanci(s))
+    s.finisci()
+
+  # ---- AC-690: Togli la parte per riga
+  block:
+    let d = fx39("base")
+    let raw = readFile(d / "Sistema.csc")
+    var s = sess39(d, "#alb:Sistema|@t-dentro|@sv-modo-c|#p-ponte|!b-togli|@b-togli|@f-ok|?FINE")
+    let q = sondeDi(s)
+    rec("AC-690", "«Togli la parte» su `ponte` (solo in `modo = c`): acceso; toglie solo la sua riga, una save",
+      q.len >= 1 and "acceso" in q[0] and readFile(d / "Sistema.csc") == raw.replace("    ponte    : PonteC\n", "") and salvataggi(s) == 1, cut($q, 300) & $azioniLanci(s))
+    s.finisci()
+    let d2 = fx39("base")
+    let raw2 = readFile(d2 / "Sistema.csc")
+    var s2 = sess39(d2, "#alb:Sistema|@t-dentro|@sv-modo-b|#p-master|@b-togli|@f-ok|?FINE")
+    rec("AC-690", "su `master` con `modo = b` mostrato toglie la riga di `modo = b`, non quelle di a e c",
+      readFile(d2 / "Sistema.csc") == raw2.replace("    master   : MasterB\n", "") and readFile(d2 / "Sistema.csc").count("master") == 2 and salvataggi(s2) == 1, $azioniLanci(s2))
+    s2.finisci()
+    let d3 = fx39("singola")
+    let prima3 = fotografia(d3)
+    var s3 = sess39(d3, "#alb:Sistema|@t-dentro|@sv-modo-a|#p-master|@b-togli|@f-ok|?esito|?FINE")
+    let q3 = sondeDi(s3)
+    rec("AC-690", "su `master` dell'unica riga di `modo = a`: rifiuto con la frase della scelta rimasta vuota e le copie [0 .. 1], nessuna save, nessun file cambia",
+      q3.len >= 1 and "è l'unica riga della scelta modo = a" in q3[0] and "[0 .. 1]" in q3[0] and salvataggi(s3) == 0 and fotografia(d3) == prima3, cut($q3, 400))
+    s3.finisci()
+
+  # ---- AC-691: Copie per riga
+  block:
+    let d = fx39("base")
+    let raw = readFile(d / "Sistema.csc")
+    var s = sess39(d, "#alb:Sistema|@t-dentro|@sv-modo-b|#p-firmware|@b-copie|=f-copie-da:0|=f-copie-a:1|@f-ok|?FINE")
+    rec("AC-691", "«Copie…» su `firmware` con `modo = b` cambia solo la riga di `modo = b`",
+      readFile(d / "Sistema.csc") == raw.replace("    firmware : FirmwareB\n", "    firmware : FirmwareB [0 .. 1]\n") and salvataggi(s) == 1, cut(readFile(d / "Sistema.csc"), 500) & $azioniLanci(s))
+    s.finisci()
+
+  # ---- AC-692: Scollega, Affida e Nuovo connettore per riga: si scrive nel file dell'entità della scelta mostrata
+  block:
+    let d = fx39("pass")
+    let prima = fotografia(d)
+    let testo = readFile(d / "Sistema.csc")
+    let rB = $nRiga(testo, "master   : MasterB")
+    var s = sess39(d, "`{\"azione\":\"scollega_passaggio\",\"entita\":\"Sistema\",\"csc\":\"Orologio\",\"lato\":\"USES\",\"parte\":\"master\",\"riga\":\"" & rB & "\"}|?esito|?FINE")
+    let q = sondeDi(s)
+    let dopo = fotografia(d)
+    rec("AC-692", "«Scollega» del passaggio di `master` con `modo = b`: una save su `MasterB.csc` (senza `USES Orologio`); `MasterA.csc` e `MasterC.csc` invariati",
+      q.len >= 1 and salvataggi(s) == 1 and "USES Orologio" notin dopo["MasterB.csc"][0] and dopo["MasterA.csc"][0] == prima["MasterA.csc"][0] and dopo["MasterC.csc"][0] == prima["MasterC.csc"][0] and
+      dopo["Sistema.csc"][0] == prima["Sistema.csc"][0], cut($q, 300) & $azioniLanci(s))
+    s.finisci()
+    let d2 = fx39("base")
+    let prima2 = fotografia(d2)
+    let t2 = readFile(d2 / "Sistema.csc")
+    let m2 = "`{\"azione\":\"connettore\",\"entita\":\"Sistema\",\"csc\":\"Filo\",\"offre\":\"master\",\"usa\":\"firmware\",\"riga_offre\":\"" & $nRiga(t2, "master   : MasterB") & "\",\"riga_usa\":\"" & $nRiga(t2, "firmware : FirmwareB") & "\"}"
+    var s2 = sess39(d2, m2 & "|?esito|?FINE")
+    let q2 = sondeDi(s2)
+    let dopo2 = fotografia(d2)
+    rec("AC-692", "«Nuovo connettore fra due parti» fra `master` e `firmware` della scelta b: `OFFERS Filo` in `MasterB.csc`, `USES Filo` in `FirmwareB.csc`; le altre scelte invariate",
+      "OFFERS Filo" in dopo2["MasterB.csc"][0] and "USES Filo" in dopo2["FirmwareB.csc"][0] and dopo2["MasterA.csc"][0] == prima2["MasterA.csc"][0] and dopo2["FirmwareA.csc"][0] == prima2["FirmwareA.csc"][0] and
+      dopo2["MasterC.csc"][0] == prima2["MasterC.csc"][0] and dopo2["FirmwareC.csc"][0] == prima2["FirmwareC.csc"][0], cut($q2, 300) & $azioniLanci(s2))
+    s2.finisci()
+    let d3 = fx39("base")
+    var s3 = sess39(d3, "#alb:Sistema|@t-dentro|@sv-modo-b|~b-passa|@b-passa|*#f-parte option|@f-annulla|~b-connettore|@b-connettore|*#f-offre option|?FINE")
+    let q3 = sondeDi(s3)
+    rec("AC-692", "«Affida» e «Nuovo connettore fra due parti» propongono le parti della scelta mostrata (master, firmware di b: non quelle di a) e non dicono più «solo le parti comuni»",
+      q3.len >= 5 and "solo le parti comuni" notin q3[0] and "master : MasterB" in q3[1] and "firmware : FirmwareB" in q3[1] and "MasterA" notin q3[1] and "solo le parti comuni" notin q3[2] and "master : MasterB" in q3[3] and "MasterA" notin q3[3], cut($q3, 900))
+    s3.finisci()
+    let tj = readFile(root / "editor" / "pagina" / "testi.js")
+    rec("AC-692", "il titolo `b_variante_solo_comuni` non c'è più nei cataloghi", "b_variante_solo_comuni" notin tj, "")
+
+  # ---- AC-693: i campi del messaggio, la riga che non porta quel nome, Rinomina ancora spento
+  block:
+    let d = fx39("base")
+    let prima = fotografia(d)
+    # un messaggio malformato non ottiene risposta dal programma (la sequenza non va oltre): si guarda la traccia dopo un'attesa
+    for m in ["`{\"azione\":\"togli_parte\",\"entita\":\"Sistema\",\"parte\":\"master\"}", "`{\"azione\":\"togli_parte\",\"entita\":\"Sistema\",\"parte\":\"master\",\"riga\":\"x1\"}"]:
+      var sm = nuovaSessione()
+      sm.avviaEditor(@["--lang", "it", "--dir", d], root, @[("BCDD_EDITOR_PROVA_CLIC", "#alb:Sistema|@t-dentro|" & m & "|?FINE")])
+      discard attendi(sm.trace, "clic `", 40)
+      sleep(1500)
+      raccogli(sm)
+      rec("AC-693", "un `togli_parte` " & (if "x1" in m: "con una riga non numerica" else: "senza `riga`") & " è rifiutato dal controllo dei campi: nessuna azione, nessuna save, nessun file cambia",
+        "azione togli_parte" notin leggiSe(sm.trace) and salvataggi(sm) == 0 and fotografia(d) == prima, $azioniLanci(sm))
+      sm.finisci()
+    var s = sess39(d, "`{\"azione\":\"togli_parte\",\"entita\":\"Sistema\",\"parte\":\"master\",\"riga\":\"1\"}|?esito|?FINE")
+    let q = sondeDi(s)
+    rec("AC-693", "con una riga che non porta quel nome il programma rifiuta con «non trovo la parte master in Sistema», senza scrivere",
+      q.len >= 1 and "non trovo la parte master in Sistema" in q[0] and salvataggi(s) == 0 and fotografia(d) == prima, cut($q, 400) & $azioniLanci(s))
+    s.finisci()
+    var s2 = sess39(d, "#alb:Sistema|@t-dentro|@sv-modo-b|#p-master|!b-rinomina-posto|~b-rinomina-posto|?FINE")
+    let q2 = sondeDi(s2)
+    rec("AC-693", "«Rinomina la parte…» resta spento su una parte di variante, con il titolo `b_variante_non_qui`", q2.len >= 2 and "spento" in q2[0] and "dentro una variante" in q2[1], cut($q2, 400))
+    s2.finisci()
+
+  # ---- AC-694: i testi di 19.7 esistono in italiano e in inglese; la suite resta tutta PASS (giudicata dalla riga «controlli:»)
+  block:
+    var chiaviIt, chiaviEn: seq[string]
+    var lingTesti = ""
+    for l in readFile(root / "editor" / "pagina" / "testi.js").splitLines:
+      if l.startsWith("  \"it\": {"): lingTesti = "it"
+      elif l.startsWith("  \"en\": {"): lingTesti = "en"
+      let t = l.strip
+      if t.startsWith("\"v_") or t.startsWith("\"b_variante\"") or t.startsWith("\"b_variante_aiuto\""):
+        let k = t[1 ..< t.find('"', 1)]
+        if lingTesti == "it": chiaviIt.add k else: chiaviEn.add k
+    let attese = @["b_variante", "b_variante_aiuto", "v_titolo", "v_modo_gruppo", "v_modo_scelta", "v_nome_gruppo", "v_gruppo", "v_prima_scelta", "v_seconda_scelta", "v_scelta",
+      "v_parte_di", "v_nome_parte", "v_entita", "v_nota_comuni", "v_aiuto_vuota", "v_aggiungi"]
+    rec("AC-694", "le chiavi della pagina (`b_variante`, `v_*`) sono in `testi.js` in italiano e in inglese, le stesse", attese.allIt(it in chiaviIt and it in chiaviEn) and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
+    let tn = readFile(root / "editor" / "edtesti.nim")
+    rec("AC-694", "le chiavi del programma (`kGruppoGiaUsato`, `kSceltaGiaUsata`, `kScelteUguali`, `kNomeParteCompatibile`, `kVarianteScrittaMale`, `kUltimaDelSegmento`) sono nel catalogo, che esige italiano e inglese a compilazione",
+      ["kGruppoGiaUsato", "kSceltaGiaUsata", "kScelteUguali", "kNomeParteCompatibile", "kVarianteScrittaMale", "kUltimaDelSegmento"].allIt("voce " & it & "," in tn), "")
+    for l in [lgIt, lgEn]:
+      lingua = l
+      rec("AC-694", "(" & $l & ") i testi del programma si compongono con i segnaposto: `kUltimaDelSegmento` porta la parte, il gruppo e la scelta",
+        "master" in tx(kUltimaDelSegmento, "master", "modo", "a") and "modo" in tx(kUltimaDelSegmento, "master", "modo", "a") and "$" notin tx(kUltimaDelSegmento, "master", "modo", "a"), "")
+    lingua = lgIt
+
+
+# ==== AC-695..AC-706 (copia per una nuova progettazione): il testo della copia (senza finestra) e la copia vera dalla finestra, sotto Xvfb con `tests/bcdd_prova` ====
+# Mai casi vivi: ogni prova lavora su una cartella nuova con la copia di `prove/f6/kit` (30 `.csc`) e un registro di prova con; il registro vero non si tocca mai.
+block w40:
+  let oggi40 = now().format("yyyy-MM-dd")
+  proc kit40(conReg = true): string =
+    ## Una cartella di lavoro nuova con `kit/`: i `.csc` di `prove/f6/kit` e, se si vuole, il registro di prova.
+    result = newWd0()
+    createDir(result / "kit")
+    for f in walkFiles(root / "prove" / "f6" / "kit" / "*.csc"): copyFile(f, result / "kit" / f.extractFilename)
+    if conReg: regProva(result / "kit", [338, 340, 341])
+  proc sess40(dirs: seq[string], clic: string, extra: openArray[(string, string)] = [], chi = "Anna"): Sess =
+    result = nuovaSessione()
+    if chi.len > 0:
+      createDir(result.dir / "xdg_config" / "bcdd-editor")
+      writeFile(result.dir / "xdg_config" / "bcdd-editor" / "chi", chi & "\n")
+    var a = @["--lang", "it"]
+    for d in dirs: a.add @["--dir", d]
+    result.avviaEditor(a, root, @[("BCDD_EDITOR_PROVA_CLIC", clic)] & @extra)
+    discard attendi(result.trace, "sonda Q:FINE", 60)
+    sleep(400)
+    raccogli(result)
+  proc msgCopia(dove, nome, frase: string, chi = "Anna"): string =
+    "`" & $(%*{"azione": "copia", "dove": dove, "nome": nome, "frase": frase, "chi": chi})
+  proc risposte40(s: Sess): seq[JsonNode] =
+    for l in leggiSe(s.trace).splitLines():
+      let k = l.find("risposta copia ")
+      if k >= 0:
+        try: result.add parseJson(l[k + 15 .. ^1])
+        except CatchableError: discard
+  proc solo(d, filtro: string): Table[string, string] =
+    for f in walkFiles(d / filtro): result[f.extractFilename] = readFile(f)
+  proc codici40(d, file: string): string =
+    let j = jsonDi(@["--dir", ".", file], d)
+    if j == nil: return "nil"
+    var c: seq[string]
+    for e in j["rapporto"]["errori"]: c.add e["codice"].getStr
+    c.sort()
+    c.join(",")
+  proc contratti40(d, file: string): int =
+    ## righe e blocchi che sono contratto (approvati) in un file
+    let j = jsonDi(@["--dir", ".", file], d)
+    if j == nil: return -1
+    for b in j["blocchi"]:
+      if b["stato"].getStr == "contratto": inc result
+      for g in b["garanzie"]:
+        if g["stato"].getStr == "contratto": inc result
+  proc elenco(d: string): seq[string] =
+    for k, p in walkDir(d, relative = true): result.add p
+    result.sort()
+  proc primoLiberoReg(kit: string): int =
+    ## il primo numero libero: il più alto fra le righe del registro e i `RATIFIED BY D-n` dei `.csc`, più uno
+    var m = 0
+    var t = readFile(kit / "WORK_REGISTER.md")
+    for f in walkFiles(kit / "*.csc"): t.add "\n" & readFile(f)
+    var i = 0
+    while true:
+      let k = t.find("RATIFIED BY D-", i)
+      if k < 0: break
+      var a = k + 14
+      var n = ""
+      while a < t.len and t[a] in {'0' .. '9'}:
+        n.add t[a]
+        inc a
+      if n.len > 0: m = max(m, parseInt(n))
+      i = k + 14
+    for l in readFile(kit / "WORK_REGISTER.md").splitLines:
+      if l.startsWith("| D-"): m = max(m, parseInt(l[4 ..< l.find(' ', 4)]))
+    m + 1
+
+  # ---- AC-695, AC-696, AC-702: la copia vera dalla finestra, con un registro
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    let prima = solo(kit, "*.csc")
+    let regPrima = readFile(kit / "WORK_REGISTER.md")
+    let c = primoLiberoReg(kit)
+    var s = sess40(@[kit], msgCopia(wd, "copia1", "revisione dopo la prova al banco.") & "|?FINE")
+    let r = risposte40(s)
+    let dest = wd / "copia1"
+    rec("AC-695", "la finestra risponde «fatto»: «Copia creata in … File copiati: 30. Righe da approvare di nuovo: 56. Decisione registrata: D-" & $c & ".»",
+      r.len == 1 and r[0]["fase"].getStr == "fatto" and "File copiati: 30. Righe da approvare di nuovo: 56. Decisione registrata: D-" & $c & "." in r[0]["testo"].getStr, cut($r, 400))
+    let dopo = solo(dest, "*.csc")
+    var stessiCodici = true
+    var senzaContratto = true
+    var perso = ""
+    for n in prima.keys:
+      if n notin dopo: perso = n
+      elif codici40(dest, n) != codici40(kit, n): stessiCodici = false
+      elif contratti40(dest, n) != 0: senzaContratto = false
+    rec("AC-695", "la destinazione ha un `.csc` per ogni `.csc` dell'origine (30)", prima.len == 30 and dopo.len == 30 and perso == "", perso & " " & $dopo.len)
+    rec("AC-695", "in ogni file della copia `bcdd check --json` dà 0 righe e 0 blocchi contratto", senzaContratto and dopo.len == 30, "")
+    rec("AC-695", "i codici d'errore di `check` sono gli stessi dell'origine, file per file", stessiCodici, "")
+    rec("AC-695", "l'origine è invariata byte per byte (i `.csc`) e nessun `.csc.prima` è comparso", solo(kit, "*.csc") == prima and solo(kit, "*.csc.prima").len == 0, "")
+    # AC-696: Misura.csc è quello dell'esempio
+    let orig = prima["Misura.csc"]
+    var attesoM = ""
+    block:
+      let ll = orig.split('\n')
+      var out0: seq[string]
+      for i, l in ll:
+        if i == 4: out0.add @["-- Copia per una nuova progettazione da ../kit/Misura.csc VERSION 0.1 (D-" & $c & ", " & oggi40 & "): revisione dopo la prova al banco.",
+          "-- Righe approvate nell'originale con D-338: mi1, mi2, mi-a1.", "-- Righe approvate nell'originale con D-341: mi3."]
+        out0.add l.replace("STATUS RATIFIED BY D-338", "STATUS HYPOTHESIS").replace("STATUS RATIFIED BY D-341", "STATUS HYPOTHESIS")
+      attesoM = out0.join("\n")
+    rec("AC-696", "`Misura.csc` della copia è l'originale con le tre righe di commento sopra `CSC Misura` e `STATUS HYPOTHESIS` sulle quattro righe che erano approvate", dopo.getOrDefault("Misura.csc") == attesoM, cut(dopo.getOrDefault("Misura.csc"), 600))
+    var parole = false
+    for l in dopo["Misura.csc"].splitLines:
+      if l.startsWith("-- Copia") or l.startsWith("-- Righe approvate"):
+        if "STATUS" in l or "RATIFIED" in l or "HYPOTHESIS" in l: parole = true
+    rec("AC-696", "nei commenti aggiunti non compaiono STATUS, RATIFIED, HYPOTHESIS", not parole, "")
+    # AC-702: il registro
+    let regDopo = readFile(kit / "WORK_REGISTER.md")
+    let nuoveRighe = regDopo[regPrima.len .. ^1].splitLines.filterIt(it.len > 0)
+    rec("AC-702", "il registro d'origine ha una sola riga in più, `D-" & $c & "`, in fondo; le righe di prima invariate, con `WORK_REGISTER.md.prima` accanto",
+      regDopo.startsWith(regPrima) and nuoveRighe.len == 1 and nuoveRighe[0].startsWith("| D-" & $c & " | decisione | " & oggi40 & ", Anna: copia per una nuova progettazione di . in ../copia1 | Chiuso | revisione dopo la prova al banco. |") and
+      fileExists(kit / "WORK_REGISTER.md.prima") and readFile(kit / "WORK_REGISTER.md.prima") == regPrima, cut(regDopo[regPrima.len .. ^1], 400))
+    rec("AC-702", "la destinazione ha un `WORK_REGISTER.md` che è un file di rinvio verso il registro d'origine (forma V3)",
+      fileExists(dest / "WORK_REGISTER.md") and readFile(dest / "WORK_REGISTER.md") == testoRinvio("../kit/WORK_REGISTER.md", "it"), cut(leggiSe(dest / "WORK_REGISTER.md"), 300))
+    # aprendo la copia: il menu di Approva e il primo numero libero
+    var fin: seq[FileIn]
+    for n in dopo.keys: fin.add (n, dest, jsonDi(@["--dir", ".", n], dest))
+    azzeraRif()
+    let (ext, registri) = analisiRiferimenti(fin, paroleRiservate, principale = dest)
+    let fx = ext["Misura.csc"]
+    var menuOk = false
+    for k, v in registri:
+      if v["righe"].hasKey("338") and v["righe"].hasKey("340") and v["righe"].hasKey("341") and v["righe"].hasKey($c): menuOk = true
+    rec("AC-702", "aprendo la copia: le decisioni d'origine sono nel registro che la copia usa e il primo numero libero è D-" & $(c + 1), menuOk and fx["libero"].getInt == c + 1, cut($fx, 300))
+    s.finisci()
+
+  # ---- AC-697, AC-703: una CSC con l'intestazione approvata; senza registro niente riga e niente rinvio
+  block:
+    let wd = newWd0()
+    createDir(wd / "csc")
+    for f in walkFiles(root / "csc" / "*.csc"): copyFile(f, wd / "csc" / f.extractFilename)
+    let prima = fotografia(wd / "csc")
+    var s = sess40(@[wd / "csc"], msgCopia(wd, "copia2", "nuova progettazione di BcddTool") & "|@b-cartelle|@b-copia|?cp-anteprima|?FINE")
+    let r = risposte40(s)
+    let q = sondeDi(s)
+    let dest = wd / "copia2"
+    let dopo = solo(dest, "*.csc")
+    rec("AC-697", "la copia riesce senza registro: «Copia creata in … File copiati: 8» senza decisione", r.len >= 1 and r[0]["fase"].getStr == "fatto" and "File copiati: 8." in r[0]["testo"].getStr and "Decisione registrata" notin r[0]["testo"].getStr, cut($r, 300))
+    let bt = dopo.getOrDefault("BcddTool.csc")
+    let orb = readFile(root / "csc" / "BcddTool.csc")
+    let (nb, nr) = testoCopia(orb, jsonDi(@["--dir", ".", "BcddTool.csc"], wd / "csc"), "../csc/BcddTool.csc", "", oggi40, "nuova progettazione di BcddTool", lgIt)
+    rec("AC-697", "l'intestazione approvata torna `STATUS HYPOTHESIS`: la copia di `BcddTool.csc` è quella composta dalla procedura, con il commento che elenca `intestazione`",
+      bt == nb and nr >= 1 and "-- Righe approvate nell'originale con D-" in bt and "intestazione" in bt and bt.splitLines.filterIt(it.strip == "STATUS RATIFIED BY D-162").len == 0 and "Righe approvate nell'originale con D-162: intestazione." in bt and
+      bt.splitLines.anyIt(it.strip == "STATUS HYPOTHESIS"), cut(bt, 500))
+    var senzaAppr = ""
+    for n, t in prima:
+      if n.endsWith(".csc") and "RATIFIED BY" notin t[0]: senzaAppr = n
+    rec("AC-697", "un file senza approvazioni (" & senzaAppr & ") è copiato byte per byte, senza commento", senzaAppr.len > 0 and dopo.getOrDefault(senzaAppr) == prima[senzaAppr][0], senzaAppr)
+    rec("AC-703", "senza registro: niente `WORK_REGISTER.md` nella copia, niente riga né rinvio; l'origine invariata; i commenti hanno la sola data",
+      not fileExists(dest / "WORK_REGISTER.md") and fotografia(wd / "csc") == prima and
+      bt.splitLines.filterIt(it.startsWith("-- Copia per una nuova")).allIt(" (" & oggi40 & "): nuova progettazione di BcddTool" in it) and bt.count("-- Copia per una nuova") == 1, cut(bt, 300))
+    rec("AC-703", "l'anteprima lo dice: «Le cartelle aperte non hanno un registro delle decisioni»", q.len >= 1 and "non hanno un registro delle decisioni" in q[0], cut($q, 300))
+    s.finisci()
+
+  # ---- AC-698: stringhe, decisioni non valide e fine riga CRLF (senza finestra)
+  block:
+    let d15 = readFile(root / "prove" / "15_trappola_stringa.csc")
+    let j15 = jsonDi(@[root / "prove" / "15_trappola_stringa.csc"])
+    let (t15, n15) = testoCopia(d15, j15, "x.csc", "D-9", oggi40, "f", lgIt)
+    rec("AC-698", "`STATUS RATIFIED BY D-1` dentro una stringa resta com'è: il file `15_trappola_stringa.csc` è uguale, nessun commento", t15 == d15 and n15 == 0, "")
+    let d05 = readFile(root / "prove" / "05_ratified_senza_decisione.csc")
+    let j05 = jsonDi(@[root / "prove" / "05_ratified_senza_decisione.csc"])
+    let (t05, n05) = testoCopia(d05, j05, "x.csc", "D-9", oggi40, "f", lgIt)
+    rec("AC-698", "`STATUS RATIFIED BY operatore` resta com'è; la riga con `D-7` torna ipotesi",
+      "STATUS RATIFIED BY operatore:" in t05 and "GUARANTEE g4 STATUS HYPOTHESIS:" in t05 and "RATIFIED BY D-7" notin t05 and n05 >= 1, cut(t05, 500))
+    let m = readFile(root / "prove" / "f6" / "kit" / "Misura.csc")
+    let mc = m.replace("\n", "\r\n")
+    let (tc, nc) = testoCopia(mc, jsonDi(@["--dir", ".", "Misura.csc"], root / "prove" / "f6" / "kit"), "../kit/Misura.csc", "D-9", oggi40, "f", lgIt)
+    rec("AC-698", "con fine riga CRLF anche le righe di commento sono CRLF: ogni LF è preceduto da CR", nc == 4 and tc.count('\n') == tc.count("\r\n") and tc.count('\n') == mc.count('\n') + 3 and "-- Copia per una nuova" in tc, $nc & " " & $tc.count('\n') & " " & $tc.count("\r\n"))
+    let (te, _) = testoCopia(m, jsonDi(@["--dir", ".", "Misura.csc"], root / "prove" / "f6" / "kit"), "../kit/Misura.csc", "D-9", oggi40, "f", lgEn)
+    rec("AC-698", "in inglese i commenti sono quelli inglesi (`Copy for a new design`, `Lines approved in the original with`)", "-- Copy for a new design from ../kit/Misura.csc VERSION 0.1 (D-9, " & oggi40 & "): f" in te and "-- Lines approved in the original with D-338: mi1, mi2, mi-a1." in te, cut(te, 400))
+
+  # ---- AC-699: rifiuti senza scrittura
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    createDir(wd / "altra" / "x")
+    createDir(wd / "b" / "x")
+    writeFile(wd / "altra" / "x" / "A.csc", "CSC A VERSION 0.1\n  PURPOSE \"a\"\nEND\n")
+    writeFile(wd / "b" / "x" / "B.csc", "CSC B VERSION 0.1\n  PURPOSE \"b\"\nEND\n")
+    let regPrima = readFile(kit / "WORK_REGISTER.md")
+    let elPrima = elenco(wd)
+    let cscPrima = solo(kit, "*")
+    let casi = [("kit", "perché", "esiste già"), ("dentro", "perché", "dentro una cartella aperta"), ("", "perché", "non è valido"), ("a/b", "perché", "non è valido"),
+      (".x", "perché", "non è valido"), ("ok", "", "in una frase"), ("ok", "una\nseconda", "una riga")]
+    var clic = ""
+    for (n, f, _) in casi:
+      let dove = if n == "dentro": kit else: wd
+      clic.add msgCopia(dove, n, f) & "|"
+    clic.add msgCopia(wd / "non-c-e", "ok", "perché") & "|"
+    var s = sess40(@[kit], clic & "?FINE")
+    let r = risposte40(s)
+    var ok = r.len == casi.len + 1
+    var cattivi = ""
+    if ok:
+      for i, (_, _, frag) in casi:
+        if r[i]["fase"].getStr != "errore" or frag notin r[i]["testo"].getStr: cattivi.add $i & ":" & r[i]["testo"].getStr & " "
+      if r[casi.len]["fase"].getStr != "errore" or "non è una cartella che esiste" notin r[casi.len]["testo"].getStr: cattivi.add "dove:" & r[casi.len]["testo"].getStr
+    rec("AC-699", "otto rifiuti (destinazione che esiste, dentro una cartella aperta, nome vuoto, con `/`, con `.` iniziale, frase vuota o di più righe, «Dove» che non c'è) dicono il motivo", ok and cattivi.len == 0, cattivi & " " & $r.len)
+    rec("AC-699", "nessuna cartella creata, registro e `.csc` invariati, nessuna `save`", elenco(wd) == elPrima and readFile(kit / "WORK_REGISTER.md") == regPrima and solo(kit, "*") == cscPrima and azioniLanci(s).count("save") == 0, $elenco(wd) & $azioniLanci(s))
+    s.finisci()
+    var s2 = sess40(@[kit, wd / "altra" / "x", wd / "b" / "x"], msgCopia(wd, "copia3", "perché") & "|?FINE")
+    let r2 = risposte40(s2)
+    rec("AC-699", "due cartelle aperte fuori dalla principale con lo stesso nome (`x`): rifiuto che dice i due percorsi, niente scritto",
+      r2.len == 1 and r2[0]["fase"].getStr == "errore" and (wd / "altra" / "x") in r2[0]["testo"].getStr and (wd / "b" / "x") in r2[0]["testo"].getStr and "stessa cartella" in r2[0]["testo"].getStr and
+      elenco(wd) == elPrima and readFile(kit / "WORK_REGISTER.md") == regPrima and azioniLanci(s2).count("save") == 0, cut($r2, 400))
+    s2.finisci()
+
+  # ---- AC-700: tutto o niente
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    let cscPrima = solo(kit, "*.csc")
+    let regPrima = readFile(kit / "WORK_REGISTER.md")
+    let c = primoLiberoReg(kit)
+    var s = sess40(@[kit], msgCopia(wd, "copia1", "perché") & "|?FINE", [("BCDD_EDITOR_PROVA_COPIA", "ostacolo:20")])
+    let r = risposte40(s)
+    rec("AC-700", "con la `save` del ventesimo file rifiutata: nessuna destinazione, nessuna cartella di lavoro, `.csc` d'origine invariati",
+      not dirExists(wd / "copia1") and not dirExists(wd / ".copia1.bcdd-copia") and solo(kit, "*.csc") == cscPrima, $elenco(wd))
+    rec("AC-700", "il messaggio dice che la copia non è riuscita, che non è stato creato niente e che la decisione D-" & $c & " resta nel registro, dove la riga c'è",
+      r.len == 1 and r[0]["fase"].getStr == "errore" and "La copia non è riuscita" in r[0]["testo"].getStr and "Non è stato creato niente in" in r[0]["testo"].getStr and
+      ("La decisione D-" & $c & " resta nel registro") in r[0]["testo"].getStr and ("| D-" & $c & " |") in readFile(kit / "WORK_REGISTER.md") and readFile(kit / "WORK_REGISTER.md").startsWith(regPrima), cut($r, 500))
+    s.finisci()
+
+  # ---- AC-701: cartella di lavoro rimasta
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    createDir(wd / ".copia2.bcdd-copia")
+    writeFile(wd / ".copia2.bcdd-copia" / ".bcdd-copia", wd / "copia2\n")
+    writeFile(wd / ".copia2.bcdd-copia" / "Resto.csc", "x\n")
+    createDir(wd / ".copia3.bcdd-copia")
+    writeFile(wd / ".copia3.bcdd-copia" / "Mio.txt", "mio\n")
+    var s = sess40(@[kit], msgCopia(wd, "copia2", "perché") & "|" & msgCopia(wd, "copia3", "perché") & "|?FINE")
+    let r = risposte40(s)
+    rec("AC-701", "con una cartella di lavoro lasciata (con `.bcdd-copia`) la copia successiva la toglie e riesce: destinazione completa, niente `Resto.csc`, nessuna cartella di lavoro",
+      r.len == 2 and r[0]["fase"].getStr == "fatto" and not dirExists(wd / ".copia2.bcdd-copia") and solo(wd / "copia2", "*.csc").len == 30 and not fileExists(wd / "copia2" / "Resto.csc") and not fileExists(wd / "copia2" / ".bcdd-copia"), cut($r, 300))
+    rec("AC-701", "senza `.bcdd-copia` la copia rifiuta («non è una copia che l'editor ha lasciato a metà») e non tocca la cartella",
+      r.len == 2 and r[1]["fase"].getStr == "errore" and "non è una copia che l'editor ha lasciato a metà" in r[1]["testo"].getStr and readFile(wd / ".copia3.bcdd-copia" / "Mio.txt") == "mio\n" and not dirExists(wd / "copia3"), cut($r, 300))
+    s.finisci()
+
+  # ---- AC-704: la struttura, le note, i file che non si copiano
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    createDir(kit / "sotto")
+    createDir(wd / "est" / "esterna")
+    for n in ["Sotto1", "Sotto2"]: writeFile(kit / "sotto" / (n & ".csc"), "CSC " & n & " VERSION 0.1\n  PURPOSE \"" & n & "\"\nEND\n")
+    writeFile(kit / "sotto" / "Misura.csc", "CSC MisuraSotto VERSION 0.1\n  PURPOSE \"un nome doppio\"\nEND\n")
+    writeFile(kit / "sotto" / "nota.txt", "no\n")
+    regProva(kit / "sotto", [1])
+    writeFile(wd / "est" / "esterna" / "Est1.csc", "CSC Est1 VERSION 0.1\n  PURPOSE \"fuori\"\nEND\n")
+    let note = "{ \"forma\": \"bcdd-note\", \"versione\": 1, \"note\": [] }\n"
+    writeFile(kit / "Amplificatore.csc.notes.json", note)
+    writeFile(kit / "Misura.csc.prima", "vecchio\n")
+    writeFile(kit / "Misura.csc.giro", "giro\n")
+    writeFile(kit / "Misura.csc.dialogo", "dialogo\n")
+    writeFile(kit / "README.txt", "no\n")
+    writeFile(kit / ".nascosto", "no\n")
+    writeFile(kit / "Rotto.csc", "CSC Rotto VERSION 0.1\n  PURPOSE \"\xff\xfe\"\nEND\n")
+    var s = sess40(@[kit, kit / "sotto", wd / "est" / "esterna"], msgCopia(wd, "copia4", "struttura") & "|?FINE")
+    let r = risposte40(s)
+    let dest = wd / "copia4"
+    rec("AC-704", "la sottocartella aperta va allo stesso percorso (`sotto/`, con anche il nome doppio `Misura.csc`), quella fuori dalla principale in `esterna/`",
+      r.len == 1 and r[0]["fase"].getStr == "fatto" and solo(dest / "sotto", "*.csc").len == 3 and fileExists(dest / "sotto" / "Misura.csc") and fileExists(dest / "esterna" / "Est1.csc") and solo(dest, "*.csc").len == 30, cut($r, 400) & $elenco(dest))
+    rec("AC-704", "le note `NOME.csc.notes.json` sono copiate byte per byte", fileExists(dest / "Amplificatore.csc.notes.json") and readFile(dest / "Amplificatore.csc.notes.json") == note, "")
+    rec("AC-704", "`.prima`, `.giro`, `.dialogo`, i documenti, i file nascosti e i file di altre cartelle non sono copiati",
+      not fileExists(dest / "Misura.csc.prima") and not fileExists(dest / "Misura.csc.giro") and not fileExists(dest / "Misura.csc.dialogo") and not fileExists(dest / "README.txt") and not fileExists(dest / ".nascosto") and not fileExists(dest / "sotto" / "nota.txt"), $elenco(dest))
+    rec("AC-704", "un file non UTF-8 non è copiato ed è elencato nel messaggio", not fileExists(dest / "Rotto.csc") and r.len == 1 and "Non copiati, perché bcdd non li legge:" in r[0]["testo"].getStr and "Rotto.csc" in r[0]["testo"].getStr, cut($r, 400))
+    rec("AC-704", "la sottocartella che aveva un proprio registro riceve un rinvio a quello (`../../kit/sotto/WORK_REGISTER.md`); la copia della principale uno verso `../kit/WORK_REGISTER.md`",
+      readFile(dest / "sotto" / "WORK_REGISTER.md") == testoRinvio("../../kit/sotto/WORK_REGISTER.md", "it") and readFile(dest / "WORK_REGISTER.md") == testoRinvio("../kit/WORK_REGISTER.md", "it") and not fileExists(dest / "esterna" / "WORK_REGISTER.md"), "")
+    s.finisci()
+
+  # ---- AC-705: «Apri la copia» e «Resta qui»; AC-695: il modulo della pagina
+  block:
+    let wd = kit40()
+    let kit = wd / "kit"
+    var s = sess40(@[kit], "`{\"azione\":\"nuova_entita\",\"nome\":\"Nuova1\",\"scopo\":\"prova\"}|" & msgCopia(wd, "copia5", "per aprire") & "|`{\"azione\":\"copia_apri\"}|?cartelle-elenco|?percorso|!b-annulla|~b-annulla|?FINE")
+    let q = sondeDi(s)
+    rec("AC-705", "«Apri la copia»: le cartelle aperte sono quelle copiate (la destinazione come principale)", q.len >= 3 and "copia5" in q[0] and "kit" notin q[0].replace("copia5", ""), cut($q, 400))
+    rec("AC-705", "dopo «Apri la copia» «Torna indietro di un'azione» è spento: non agisce sui file della copia", q.len >= 4 and "spento" in q[2], cut($q, 400))
+    s.finisci()
+    let wd2 = kit40()
+    var s2 = sess40(@[wd2 / "kit"], "`{\"azione\":\"nuova_entita\",\"nome\":\"Nuova1\",\"scopo\":\"prova\"}|" & msgCopia(wd2, "copia5", "per restare") & "|`{\"azione\":\"copia_resta\"}|?cartelle-elenco|!b-annulla|~b-annulla|?FINE")
+    let q2 = sondeDi(s2)
+    rec("AC-705", "«Resta qui»: l'insieme resta com'era (la cartella d'origine, non la copia) e «Torna indietro» c'è ancora", q2.len >= 3 and "copia5" notin q2[0] and "kit" in q2[0] and "acceso" in q2[1] and "Nuova1" in q2[2], cut($q2, 400))
+    s2.finisci()
+    # il modulo della pagina, dall'apertura alla copia vera e al «Apri la copia»
+    let wd3 = kit40()
+    var s3 = sess40(@[wd3 / "kit"], "@b-cartelle|@b-copia|!cp-dove|!cp-nome|!cp-copia|!cp-chi|=cp-frase:Rivedere il banco|?cp-err-frase|!cp-copia|@cp-copia|?cp-esito|?cp-apri|@cp-apri|?cartelle-elenco|?FINE")
+    let q3 = sondeDi(s3)
+    rec("AC-695", "il modulo propone «Dove» (la cartella che contiene la principale) e il nome (la principale, `-` e la data); «Copia» è spento finché manca la frase; «Chi decide» c'è (c'è un registro)",
+      q3.len >= 4 and ("valore=" & wd3) == q3[0].split("acceso ")[^1] and ("valore=kit-" & oggi40) in q3[1] and "spento" in q3[2] and "acceso" in q3[3], cut($q3, 500))
+    rec("AC-695", "con la frase il bottone si accende, «Copia» scrive e il modulo dice «Copia creata in …» con «Apri la copia» e «Resta qui»; «Apri la copia» apre la copia",
+      q3.len >= 9 and "acceso" in q3[5] and "Copia creata in" in q3[6] and "Decisione registrata: D-" in q3[6] and "Apri la copia" in q3[7] and ("kit-" & oggi40) in q3[8] and dirExists(wd3 / ("kit-" & oggi40)), cut($q3, 800))
+    s3.finisci()
+    # «Scegli…»: la scelta finta del posto
+    let wd4 = kit40()
+    createDir(wd4 / "altrove")
+    var s4 = sess40(@[wd4 / "kit"], "@b-cartelle|@b-copia|@cp-scegli|!cp-dove|?FINE", [("BCDD_EDITOR_PROVA_CARTELLA", wd4 / "altrove")])
+    let q4 = sondeDi(s4)
+    rec("AC-695", "«Scegli…» mette nel campo «Dove» la cartella scelta", q4.len >= 1 and ("valore=" & wd4 / "altrove") in q4[0], cut($q4, 300))
+    s4.finisci()
+
+  # ---- AC-706: i testi esistono in italiano e in inglese; la suite resta tutta PASS (giudicata dalla riga «controlli:»)
+  block:
+    var chiaviIt, chiaviEn: seq[string]
+    var ling = ""
+    for l in readFile(root / "editor" / "pagina" / "testi.js").splitLines:
+      if l.startsWith("  \"it\": {"): ling = "it"
+      elif l.startsWith("  \"en\": {"): ling = "en"
+      let t = l.strip
+      if t.startsWith("\"cp_") or t.startsWith("\"b_copia"):
+        let k = t[1 ..< t.find('"', 1)]
+        if ling == "it": chiaviIt.add k else: chiaviEn.add k
+    let attese = @["b_copia", "b_copia_aiuto", "cp_titolo", "cp_dove", "cp_scegli", "cp_nome", "cp_frase", "cp_anteprima", "cp_registro", "cp_senza_registro", "cp_esclusi", "cp_copia", "cp_apri", "cp_resta", "cp_spento_modifica"]
+    rec("AC-706", "le chiavi della pagina (`b_copia*`, `cp_*`) sono in `testi.js` in italiano e in inglese, le stesse", attese.allIt(it in chiaviIt and it in chiaviEn) and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
+    let tn = readFile(root / "editor" / "edtesti.nim")
+    rec("AC-706", "le chiavi del programma (`kCopiaEsiste`, `kCopiaDentro`, `kCopiaNomiUguali`, `kCopiaLavoroEsiste`, `kCopiaFatta`, `kCopiaNonRiuscita`, `kCopiaDecisioneResta`, `kComCopia`, `kComApprovate`, `kRegCopia`) sono nel catalogo, che esige italiano e inglese a compilazione",
+      ["kCopiaEsiste", "kCopiaDentro", "kCopiaNomiUguali", "kCopiaLavoroEsiste", "kCopiaFatta", "kCopiaNonRiuscita", "kCopiaDecisioneResta", "kComCopia", "kComApprovate", "kRegCopia"].allIt("voce " & it & "," in tn), "")
+    for l in [lgIt, lgEn]:
+      lingua = l
+      rec("AC-706", "(" & $l & ") `kCopiaFatta` compone i segnaposto: percorso, file, righe e decisione", "$" notin tx(kCopiaFatta, "/p", 3, 5, "D-9") and "D-9" in tx(kCopiaFatta, "/p", 3, 5, "D-9") and "/p" in tx(kCopiaFatta, "/p", 3, 5, "D-9"), "")
+    lingua = lgIt
+
+
+# ==== AC-707..AC-715: «Nuova versione» su più file e l'offerta quando un'azione è bloccata ====
+# Mai casi vivi: ogni prova lavora su una cartella nuova con la copia di `prove/f6/kit` (30 `.csc`, 56 righe approvate), un registro di prova e `Misura` approvata
+# intera (`ratify … `, come nelle sonde di 21.1). `bcdd refine` non si lancia mai: solo `tests/bcdd_prova` per `ratify` e `check`.
+block w41:
+  proc kit41(): string =
+    ## Una cartella di lavoro nuova con `kit/` (i `.csc` di `prove/f6/kit`, un registro di prova) e `Misura` approvata intera: restituisce `kit/`.
+    let wd = newWd0()
+    result = wd / "kit"
+    createDir(result)
+    for f in walkFiles(root / "prove" / "f6" / "kit" / "*.csc"): copyFile(f, result / f.extractFilename)
+    regProva(result, [338, 340, 341, 500])
+    discard runExe(bcddProva, @["ratify", "Misura.csc", "--dir", ".", "D-500"], result)
+  proc sess41(dir, nome, clic: string, extra: openArray[(string, string)] = []): Sess =
+    result = nuovaSessione()
+    var a = @["--lang", "it", "--dir", dir]
+    if nome.len > 0: a.add nome
+    result.avviaEditor(a, root, @[("BCDD_EDITOR_PROVA_CLIC", clic)] & @extra)
+    discard attendi(result.trace, "sonda Q:FINE", 60)
+    sleep(400)
+    raccogli(result)
+  proc salvataggi41(s: Sess): int = azioniLanci(s).count("save")
+  proc caricati41(d: string): seq[(string, JsonNode)] =
+    var nomi: seq[string]
+    for f in walkFiles(d / "*.csc"): nomi.add f.extractFilename
+    nomi.sort()
+    for n in nomi: result.add (n, jsonDi(@["--dir", ".", n], d))
+  proc blocco41(d, file, nome: string): JsonNode =
+    let j = jsonDi(@["--dir", ".", file], d)
+    if j == nil: return nil
+    for b in j["blocchi"]:
+      if b["nome"].getStr == nome and b["tipo"].getStr in ["ENTITY", "CSC"]: return b
+  proc nv41(d, file, nome: string): JsonNode =
+    ## i dati di «Nuova versione» del blocco, come li dà il modello
+    let m = buildBanco("kit", caricati41(d))
+    for k in ["entita", "csc"]:
+      for v in m[k]:
+        if v["nome"].getStr == nome: return v["scheda"]["nv"]
+  proc approvate41(d, file: string): int =
+    ## le righe `contratto` (e le intestazioni approvate) di un file
+    let j = jsonDi(@["--dir", ".", file], d)
+    if j == nil: return -1
+    for b in j["blocchi"]:
+      if b["stato"].getStr == "contratto": inc result
+      if b.hasKey("garanzie"):
+        for g in b["garanzie"]:
+          if g["stato"].getStr == "contratto": inc result
+  proc voce41(tipo, nome, file, versione: string, righe: seq[string]): JsonNode =
+    %*{"tipo": tipo, "nome": nome, "file": file, "versione": versione, "righe": righe}
+  proc tutte41(d, file, nome, tipo: string): JsonNode =
+    ## la voce con tutte le righe approvate del blocco e il numero proposto
+    let nv = nv41(d, file, nome)
+    var ids: seq[string]
+    for x in nv["righe"]: ids.add x["id"].getStr
+    voce41(tipo, nome, file, nv["proposta"].getStr, ids)
+  proc msgNv(frase: string, voci: seq[JsonNode], ripeti: JsonNode = nil): string =
+    var j = %*{"azione": "nuova_versione", "frase": frase, "voci": voci}
+    if ripeti != nil: j["ripeti"] = ripeti
+    "`" & $j
+  proc senzaFile(f: Table[string, string], tolti: openArray[string]): Table[string, string] =
+    for k, v in f:
+      if k notin tolti: result[k] = v
+  proc soloCsc(d: string): Table[string, string] =
+    for f in walkFiles(d / "*.csc"): result[f.extractFilename] = readFile(f)
+
+  if xvfbOk:
+    # ---- AC-707: la sezione «Anche i file collegati» di una Scheda di entità
+    block:
+      let d = kit41()
+      let m = buildBanco("kit", caricati41(d))
+      var collegati: seq[string]
+      for v in m["entita"]:
+        if v["nome"].getStr == "Kit1a":
+          for c in v["collegati"]: collegati.add c["nome"].getStr
+      rec("AC-707", "nel modello `Kit1a` ha come collegati `Calcolatore1a`, `MicrofonoMisura`, `DirectBox`, `Modalita`, `Misura` e non `SchedaUnica` né `CavoLoop`",
+        ["Calcolatore1a", "MicrofonoMisura", "DirectBox", "Modalita", "Misura"].allIt(it in collegati) and "SchedaUnica" notin collegati and "CavoLoop" notin collegati and "Kit1a" notin collegati, $collegati)
+      var s = sess41(d, "Kit1a", "?b-versione|@b-versione|?nv-collegati|?scheda-modulo|!v-inc-Kit1a|!v-inc-Misura|!f-versione-Misura|?FINE")
+      let q = sondeDi(s)
+      rec("AC-707", "la Scheda di `Kit1a` ha «Nuova versione»; il modulo ha la sezione «Anche i file collegati» con le voci e i file, non le entità senza righe approvate",
+        q.len >= 6 and "Nuova versione" in q[0] and "Anche i file collegati" in q[1] and "Calcolatore1a" in q[2] and "DirectBox" in q[2] and "Misura" in q[2] and "Modalita" in q[2] and "MicrofonoMisura.csc" in q[2] and
+        "SchedaUnica" notin q[2] and "CavoLoop" notin q[2], cut($q, 600))
+      rec("AC-707", "`Kit1a` è inclusa, le altre no; il numero della versione è precompilato", q.len >= 6 and "scelto=true" in q[3] and "scelto=false" in q[4] and "valore=0.2" in q[5], cut($q, 400))
+      s.finisci()
+
+    # ---- AC-708: Nuova versione di tre file con «Tutte le righe approvate»: tre save, ciascuno col proprio commento e il proprio numero
+    let tre = ["Kit1a.csc", "MicrofonoMisura.csc", "Misura.csc"]
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      let vK = tutte41(d, "Kit1a.csc", "Kit1a", "entita")
+      let vM = tutte41(d, "MicrofonoMisura.csc", "MicrofonoMisura", "entita")
+      let vS = tutte41(d, "Misura.csc", "Misura", "csc")
+      let nvS = nv41(d, "Misura.csc", "Misura")
+      var s = sess41(d, "Kit1a", msgNv("Per la prova al banco", @[vK, vM, vS]) & "|?esito|?FINE")
+      let q = sondeDi(s)
+      let dopo = soloCsc(d)
+      rec("AC-708", "tre save, una per file, e l'esito dice i tre file", salvataggi41(s) == 3 and q.len >= 1 and "Scritti i file: Kit1a.csc, MicrofonoMisura.csc, Misura.csc" in q[0], $azioniLanci(s) & cut($q, 300))
+      var commenti = true
+      var numeri = true
+      for (f, v) in [("Kit1a.csc", vK), ("MicrofonoMisura.csc", vM), ("Misura.csc", vS)]:
+        let righeF = dopo[f].splitLines()
+        let k = righeF.find("-- VERSION " & v["versione"].getStr & ": Per la prova al banco")
+        if k < 0 or k + 1 >= righeF.len or not righeF[k + 1].contains("VERSION " & v["versione"].getStr): commenti = false
+        if prima[f].contains("VERSION " & v["versione"].getStr & "\n"): numeri = false
+      rec("AC-708", "ogni file ha sopra l'intestazione il proprio `-- VERSION x: frase` con il proprio numero (Kit1a, MicrofonoMisura e Misura hanno numeri diversi dall'ultima versione)", commenti and numeri, cut(dopo["Misura.csc"], 400))
+      rec("AC-708", "in nessuno dei tre restano righe `contratto`, e per Misura neppure l'intestazione approvata",
+        tre.allIt(approvate41(d, it) == 0) and nvS["intestazione"].getBool, $tre.mapIt(approvate41(d, it)))
+      rec("AC-708", "gli altri file sono invariati byte per byte", senzaFile(dopo, tre) == senzaFile(prima, tre) and dopo.len == prima.len, "")
+      s.finisci()
+
+    # due blocchi nello stesso file: una sola save, composti dal fondo, ciascuno col proprio commento e numero
+    block:
+      let d = newWd0()
+      writeFile(d / "Due.csc", "ENTITY Alfa VERSION 0.1\n  PURPOSE \"Prima\"\n  OFFERS Beta\n  GUARANTEE g1 STATUS RATIFIED BY D-9: VERBAL \"Una promessa\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\nEND\n\n" &
+        "CSC Beta VERSION 0.4\n  PURPOSE \"Seconda\"\n  EVENT IN premuto\n  GUARANTEE b1 STATUS RATIFIED BY D-9: VERBAL \"Un'altra promessa\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\nEND\n")
+      let prima = soloCsc(d)
+      var s = sess41(d, "Alfa", msgNv("Per la prova", @[voce41("entita", "Alfa", "Due.csc", "0.2", @["g1"]), voce41("csc", "Beta", "Due.csc", "0.5", @["b1"])]) & "|?esito|?FINE")
+      let q = sondeDi(s)
+      let atteso = prima["Due.csc"].replace("ENTITY Alfa VERSION 0.1", "-- VERSION 0.2: Per la prova\nENTITY Alfa VERSION 0.2").replace("CSC Beta VERSION 0.4", "-- VERSION 0.5: Per la prova\nCSC Beta VERSION 0.5").replace("STATUS RATIFIED BY D-9", "STATUS HYPOTHESIS")
+      rec("AC-708", "due blocchi dello stesso file (un'entità e un connettore): una sola save, il testo è l'originale con i due commenti, i due numeri e le due righe rimesse da approvare",
+        salvataggi41(s) == 1 and soloCsc(d)["Due.csc"] == atteso and approvate41(d, "Due.csc") == 0, cut(soloCsc(d)["Due.csc"], 500) & cut($q, 200))
+      s.finisci()
+
+    # ---- AC-709: i rifiuti non scrivono niente, nemmeno i file che vengono prima nell'ordine
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      let vK = tutte41(d, "Kit1a.csc", "Kit1a", "entita")
+      let vS = tutte41(d, "Misura.csc", "Misura", "csc")
+      var vSuguale = vS
+      vSuguale["versione"] = %"0.1"
+      var s = sess41(d, "Kit1a", "@b-versione|!v-inc-Kit1a|@v-inc-Kit1a|!v-inc-Kit1a|=f-frase:x|@f-ok|?e-f-frase|?FINE")
+      let q = sondeDi(s)
+      rec("AC-709", "nessuna voce inclusa: il modulo lo dice sul campo e non invia niente; nessuna save, nessun file cambiato",
+        q.len >= 4 and "scelto=true" in q[0] and "scelto=false" in q[1] and "Includere almeno un file." in q[2] and salvataggi41(s) == 0 and soloCsc(d) == prima, cut($q, 300))
+      s.finisci()
+      var s2 = sess41(d, "Kit1a", msgNv("Una frase", @[vK, vSuguale]) & "|?esito|" & msgNv("", @[vK, vS]) & "|?esito|?FINE")
+      let q2 = sondeDi(s2)
+      rec("AC-709", "un numero uguale a quello di adesso (Misura 0.1) in una voce, con Kit1a valida prima: rifiuto che nomina il blocco, nessuna save, nessun file cambiato",
+        q2.len >= 2 and "Misura: " in q2[0] and "0.1" in q2[0] and salvataggi41(s2) == 0 and soloCsc(d) == prima, cut($q2, 300))
+      rec("AC-709", "frase vuota: rifiuto, nessuna save, nessun file cambiato", q2.len >= 2 and "Non riuscito" in q2[1] and salvataggi41(s2) == 0 and soloCsc(d) == prima, cut($q2, 300))
+      s2.finisci()
+      let d3 = kit41()
+      let prima3 = soloCsc(d3)
+      let cambiato = prima3["Misura.csc"] & "-- cambiato fuori\n"
+      var s3 = sess41(d3, "Kit1a", msgNv("Una frase", @[tutte41(d3, "Kit1a.csc", "Kit1a", "entita"), tutte41(d3, "Misura.csc", "Misura", "csc")]) & "|?esito|?FINE",
+        [("BCDD_EDITOR_PROVA_PRIMA", (d3 / "Misura.csc") & "|" & cambiato.replace("\n", "\\n"))])
+      let q3 = sondeDi(s3)
+      rec("AC-709", "un file cambiato fuori dopo il caricamento (Misura): nessun file scritto, neppure Kit1a che viene prima; Misura resta quella del gancio",
+        q3.len >= 1 and "cambiato dopo che l'hai letto" in q3[0] and salvataggi41(s3) == 0 and soloCsc(d3)["Kit1a.csc"] == prima3["Kit1a.csc"] and soloCsc(d3)["Misura.csc"] == cambiato, cut($q3, 300))
+      s3.finisci()
+
+    # ---- AC-710: tutto o niente
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      var s = sess41(d, "Kit1a", msgNv("Una frase", @[tutte41(d, "Kit1a.csc", "Kit1a", "entita"), tutte41(d, "MicrofonoMisura.csc", "MicrofonoMisura", "entita"), tutte41(d, "Misura.csc", "Misura", "csc")]) & "|?esito|?FINE",
+        [("BCDD_EDITOR_PROVA_NV", "ostacolo:2")])
+      let q = sondeDi(s)
+      let dopo = soloCsc(d)
+      rec("AC-710", "con la save del secondo file rifiutata il primo torna com'era byte per byte (righe approvate comprese), senza `.prima`",
+        dopo["Kit1a.csc"] == prima["Kit1a.csc"] and not fileExists(d / "Kit1a.csc.prima") and approvate41(d, "Kit1a.csc") == 5, cut($q, 300))
+      rec("AC-710", "il secondo file è quello cambiato fuori dal gancio, il terzo non è stato scritto", dopo["MicrofonoMisura.csc"] == prima["MicrofonoMisura.csc"] & "\n" and dopo["Misura.csc"] == prima["Misura.csc"], "")
+      rec("AC-710", "il messaggio dice che i file già scritti sono stati rimessi (`kRimessiScritti`)", q.len >= 1 and "Non riuscito" in q[0] and "Ho rimesso com'erano i file già scritti" in q[0], cut($q, 400))
+      rec("AC-710", "il rimettere è un `save --undo`: due save e un undo", righe(s.lanci).filterIt(it.startsWith("save ") and " --undo " in it).len == 1 and salvataggi41(s) == 3, $righe(s.lanci))
+      s.finisci()
+
+    # ---- AC-711: «Torna indietro di un'azione» rimette tutti i file, o nessuno
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      let voci = @[tutte41(d, "Kit1a.csc", "Kit1a", "entita"), tutte41(d, "MicrofonoMisura.csc", "MicrofonoMisura", "entita"), tutte41(d, "Misura.csc", "Misura", "csc")]
+      var s = sess41(d, "Kit1a", msgNv("Una frase", voci) & "|~b-annulla|@b-annulla|@f-ok|?esito|?FINE")
+      let q = sondeDi(s)
+      rec("AC-711", "con un solo clic (e la conferma) i tre file tornano com'erano byte per byte; le `.prima` non ci sono più",
+        soloCsc(d) == prima and tre.allIt(not fileExists(d / (it & ".prima"))), cut($q, 300))
+      rec("AC-711", "il pulsante dice nel titolo «Nuova versione di 3 file» e i lanci sono tre scritture e tre `save --undo`",
+        q.len >= 1 and "Nuova versione di 3 file" in q[0] and salvataggi41(s) == 6 and righe(s.lanci).filterIt(it.startsWith("save ") and " --undo " in it).len == 3, cut($q, 200) & $righe(s.lanci))
+      s.finisci()
+      let d2 = kit41()
+      let prima2 = soloCsc(d2)
+      var s2 = sess41(d2, "Kit1a", msgNv("Una frase", voci) & "|@b-annulla|@f-ok|?esito|?FINE", [("BCDD_EDITOR_PROVA_NV", "dopo:MicrofonoMisura.csc")])
+      let q2 = sondeDi(s2)
+      let dopo2 = soloCsc(d2)
+      rec("AC-711", "con uno dei tre file cambiato fuori dopo l'azione non si rimette nessuno dei tre e il messaggio lo dice",
+        q2.len >= 1 and "Non riuscito" in q2[0] and "MicrofonoMisura.csc" in q2[0] and dopo2["Kit1a.csc"] != prima2["Kit1a.csc"] and dopo2["Misura.csc"] != prima2["Misura.csc"] and
+        righe(s2.lanci).filterIt(it.startsWith("save ") and " --undo " in it).len == 0, cut($q2, 400))
+      s2.finisci()
+
+    # ---- AC-712: Togli l'entità con righe approvate nei contenitori: tutti i bloccanti, l'offerta, il modulo, poi riesce
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      var s = sess41(d, "CavoLoop", "@b-togli-entita|?f-frase|?nb-offerta|@nb-offerta|!v-inc-Kit1a|!v-inc-Kit1b|!v-tutte-Kit1a|!v-tutte-Kit1b|?nv-blocca|?FINE")
+      let q = sondeDi(s)
+      rec("AC-712", "Togli l'entità `CavoLoop`: il rifiuto elenca `Kit1a` e `Kit1b` e il bottone dice «Nuova versione di questi 2 file…»",
+        q.len >= 3 and "Kit1a" in q[0] and "Kit1b" in q[0] and "righe approvate" in q[0] and "Nuova versione di questi 2 file…" in q[1], cut($q, 400))
+      rec("AC-712", "il modulo si apre con le due voci incluse, tutte le righe scelte, e senza avviso (con queste scelte l'azione si sblocca)",
+        q.len >= 8 and "scelto=true" in q[2] and "scelto=true" in q[3] and "scelto=true" in q[4] and "scelto=true" in q[5] and q[6].endsWith(" ") , cut($q, 500))
+      s.finisci()
+      var s2 = sess41(d, "CavoLoop", "@b-togli-entita|@nb-offerta|=f-frase:Per togliere CavoLoop|@f-ok|?esito|@b-togli-entita|?f-frase|@f-ok|?esito|?FINE")
+      let q2 = sondeDi(s2)
+      rec("AC-712", "dopo la scrittura l'esito dice «Ora si può ripetere: togliere l'entità CavoLoop.»; Kit1a e Kit1b non hanno più righe approvate; gli altri file invariati",
+        q2.len >= 2 and "Ora si può ripetere: togliere l'entità CavoLoop." in q2[0] and approvate41(d, "Kit1a.csc") == 0 and approvate41(d, "Kit1b.csc") == 0 and
+        senzaFile(soloCsc(d), ["Kit1a.csc", "Kit1b.csc", "CavoLoop.csc"]) == senzaFile(prima, ["Kit1a.csc", "Kit1b.csc", "CavoLoop.csc"]), cut($q2, 500))
+      rec("AC-712", "ripetuta l'azione (con la conferma dell'elenco delle parti) Togli l'entità `CavoLoop` riesce: il file è tolto e le parti `loop` non ci sono più",
+        not fileExists(d / "CavoLoop.csc") and fileExists(d / "CavoLoop.csc.prima") and ": CavoLoop" notin soloCsc(d)["Kit1a.csc"] and ": CavoLoop" notin soloCsc(d)["Kit1b.csc"],
+        soloCsc(d)["Kit1a.csc"].splitLines.filterIt("CavoLoop" in it).join(" / "))
+      s2.finisci()
+      # con `Calcolatore1a` (righe approvate, parte comune di `Kit1a`): il rifiuto elenca `Calcolatore1a` e `Kit1a`
+      let d3 = kit41()
+      var s3 = sess41(d3, "Calcolatore1a", "@b-togli-entita|?f-frase|?nb-offerta|?FINE")
+      let q3 = sondeDi(s3)
+      rec("AC-712", "con `Calcolatore1a` il rifiuto elenca `Calcolatore1a` e `Kit1a`", q3.len >= 2 and "Calcolatore1a, Kit1a" in q3[0] and "Nuova versione di questi 2 file…" in q3[1], cut($q3, 400))
+      s3.finisci()
+
+    # ---- AC-713: Rinomina di un connettore approvato: l'offerta, il modulo con la voce, e dopo la scrittura `bcdd rename --dry-run` non ha più bloccanti
+    block:
+      let d = kit41()
+      let ren = runExe(bcddProva, @["rename", "Misura.csc", "--dir", ".", "--dry-run", "--json", "csc", "Misura", "Misurazione"], d)
+      var bloccantiPrima = -1
+      try: bloccantiPrima = parseJson(ren.output)["bloccanti"].len
+      except CatchableError: discard
+      rec("AC-713", "prima: `bcdd rename --dry-run` rifiuta con dei bloccanti, tutti in `Misura.csc`", bloccantiPrima > 0 and ren.output.count("Misura.csc") >= bloccantiPrima, cut(ren.output, 300))
+      var s = sess41(d, "Kit1a", "#c-Misura|?scheda-nome|@b-rinomina|?f-rin-nome|=f-rin-nome:Misurazione|@rin-mostra|?rin-esito|?rin-approvato|?rin-versione|@rin-versione|?scheda-modulo|!v-sel-mi1|=f-frase:Per rinominare|@f-ok|?esito|?FINE")
+      let q = sondeDi(s)
+      rec("AC-713", "l'offerta è «Nuova versione di Misura.csc…» e apre il modulo con la sola voce `Misura` e le righe approvate con una loro decisione già scelte (dopo l'intestazione vale «il blocco ha righe approvate», B1 c)",
+        q.len >= 8 and "Nuova versione di Misura.csc…" in q[4] and "Nuova versione di Misura" in q[5] and "scelto=true" in q[6] and "Anche i file collegati" notin q[5], cut($q[min(6, q.len - 1) .. ^1], 700))
+      let r2 = runExe(bcddProva, @["rename", "Misura.csc", "--dir", ".", "--dry-run", "--json", "csc", "Misura", "Misurazione"], d)
+      rec("AC-713", "dopo la scrittura: l'esito dice «Ora si può ripetere: rinominare Misura in Misurazione.» e `bcdd rename --dry-run` non riporta più bloccanti",
+        q.len >= 8 and "Ora si può ripetere: rinominare Misura in Misurazione." in q[7] and r2.code == 0 and "\"bloccanti\": []" in r2.output.replace("\"bloccanti\":[]", "\"bloccanti\": []"), cut(r2.output, 400))
+      s.finisci()
+
+      # Scollega non è mai bloccata: nessuna offerta, né nel messaggio né nel modulo (`scollega_passaggio` di `Misura` dalla parte `computer` di `Kit1a`)
+      let d2 = kit41()
+      let kitA = readFile(d2 / "Kit1a.csc")
+      let rigaOf = kitA.splitLines().find("  OFFERS Misura") + 1
+      var s2 = sess41(d2, "Kit1a", "`" & $(%*{"azione": "scollega_passaggio", "entita": "Kit1a", "csc": "Misura", "lato": "OFFERS", "parte": "computer", "riga": $rigaOf}) & "|?esito|?nb-offerta|?FINE")
+      let q2 = sondeDi(s2)
+      rec("AC-713", "Scollega non mostra mai l'offerta: l'esito non ha «Nuova versione di…» e il bottone dell'offerta non c'è",
+        rigaOf > 1 and q2.len >= 2 and "Nuova versione di" notin q2[0] and "assente" in q2[1], cut($q2, 300))
+      s2.finisci()
+
+    # ---- AC-714: righe che «Nuova versione» non rimette (NB4); l'avviso del modulo quando l'azione resterebbe bloccata (NB3)
+    block:
+      # un `BINDING` approvato (riga `BIND` approvata) blocca la rinomina del connettore: l'offerta non c'è e il messaggio nomina la riga da rimettere a mano
+      let wd = newWd0()
+      let d = wd / "luce"
+      createDir(d)
+      for f in walkFiles(root / "prove" / "rinomina" / "sintetica" / "luce" / "*.csc"): copyFile(f, d / f.extractFilename)
+      writeFile(d / "Luce.csc", readFile(d / "Luce.csc").replace("BINDING Luce VERSION 0.1\n  STATUS HYPOTHESIS", "BINDING Luce VERSION 0.1\n  STATUS RATIFIED BY D-9"))
+      let prima = soloCsc(d)
+      var s = sess41(d, "LuceScale", "#c-Luce|@b-rinomina|=f-rin-nome:Lampadina|@rin-mostra|?rin-approvato|?rin-bloccanti|!rin-versione|?rin-versione-mano|?FINE")
+      let q = sondeDi(s)
+      rec("AC-714", "con una riga `BIND` approvata che blocca: nessun bottone «Nuova versione…»; il messaggio dice che le righe vanno rimesse a mano e nomina il file e la riga",
+        q.len >= 4 and "assente" in q[2] and "Vanno rimesse a mano nel file" in q[3] and "Luce.csc:" in q[3] and salvataggi41(s) == 0 and soloCsc(d) == prima, cut($q, 600))
+      s.finisci()
+      # Togli `CavoLoop`: togliendo una delle righe scelte (o un file) il modulo avverte che l'azione resterebbe bloccata
+      let dk = kit41()
+      var s2 = sess41(dk, "CavoLoop", "@b-togli-entita|@nb-offerta|?nv-blocca|@v-sel-Kit1a-a1|?nv-blocca|@v-sel-Kit1a-a1|?nv-blocca|@v-inc-Kit1b|?nv-blocca|?FINE")
+      let q2 = sondeDi(s2)
+      rec("AC-714", "il modulo avverte «Con queste scelte Togli l'entità CavoLoop resta bloccata da: Kit1a» togliendo una riga scelta; l'avviso sparisce rimettendola; con Kit1b non inclusa dice Kit1b",
+        q2.len >= 4 and q2[0].endsWith(" ") and "resta bloccata da: Kit1a" in q2[1] and "Togli l'entità CavoLoop" in q2[1] and q2[2].endsWith(" ") and "resta bloccata da: Kit1b" in q2[3], cut($q2, 600))
+      s2.finisci()
+
+    # ---- AC-714: l'offerta vale anche per Porta fuori, Sposta in, Ordine delle parti e Togli il connettore (un file solo)
+    block:
+      let d = kit41()
+      let prima = soloCsc(d)
+      var s = sess41(d, "Kit1a", "@t-dentro|#p-computer|@b-porta-fuori|?f-frase|?nb-offerta|@nb-offerta|!v-sel-a1|!v-sel-am2|?FINE")
+      let q = sondeDi(s)
+      rec("AC-714", "Porta fuori da `Kit1a` (righe approvate): il rifiuto porta «Nuova versione di Kit1a.csc…», che apre il modulo con tutte le righe scelte",
+        q.len >= 3 and "ha righe approvate" in q[0] and "Nuova versione di Kit1a.csc…" in q[1] and "scelto=true" in q[2] and "scelto=true" in q[3] and salvataggi41(s) == 0 and soloCsc(d) == prima, cut($q, 500))
+      s.finisci()
+      var s2 = sess41(d, "Kit1a", "@t-dentro|#p-computer|@b-sposta|?f-frase|?nb-offerta|?FINE")
+      let q2 = sondeDi(s2)
+      rec("AC-714", "Sposta in da `Kit1a`: stessa offerta", q2.len >= 2 and "ha righe approvate" in q2[0] and "Nuova versione di Kit1a.csc…" in q2[1], cut($q2, 500))
+      s2.finisci()
+      # Ordine delle parti: il rifiuto è del programma e porta `offerta` nell'esito
+      let kitA = readFile(d / "Kit1a.csc").splitLines()
+      let rigaP = kitA.find("    scheda    : SchedaUnica") + 1
+      var s3 = sess41(d, "Kit1a", "`" & $(%*{"azione": "sposta_parte", "entita": "Kit1a", "parte": "scheda", "verso": "prima", "riga": $rigaP}) & "|?esito|?nb-offerta|@nb-offerta|?scheda-modulo|?FINE")
+      let q3 = sondeDi(s3)
+      rec("AC-714", "Ordine delle parti di `Kit1a`: il rifiuto del programma («l'ordine delle parti non si può cambiare») porta il bottone dell'offerta, che apre il modulo",
+        rigaP > 1 and q3.len >= 3 and "l'ordine delle parti non si può cambiare" in q3[0] and "Nuova versione di Kit1a.csc…" in q3[1] and "Nuova versione di Kit1a" in q3[2] and salvataggi41(s3) == 0, cut($q3, 500))
+      s3.finisci()
+
+    # Togli il connettore (un file solo): un connettore approvato che nessuna entità nomina
+    block:
+      let d = newWd0()
+      writeFile(d / "Solo.csc", "CSC Solo VERSION 0.1\n  PURPOSE \"Un connettore di prova\"\n  EVENT IN premuto\n  GUARANTEE s1 STATUS RATIFIED BY D-9: VERBAL \"Una promessa di prova\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\nEND\n")
+      writeFile(d / "Ent.csc", "ENTITY Ent VERSION 0.1\n  PURPOSE \"Un'entità di prova\"\nEND\n")
+      let prima = soloCsc(d)
+      var s = sess41(d, "", "#alb:@csc|#alb:@csc/Solo|@b-togli-csc|?f-frase|?nb-offerta|@nb-offerta|!v-sel-s1|?FINE")
+      let q = sondeDi(s)
+      rec("AC-714", "Togli il connettore approvato `Solo`: il rifiuto porta «Nuova versione di Solo.csc…», che apre il modulo con la riga scelta",
+        q.len >= 4 and "ha righe approvate" in q[0] and "Nuova versione di Solo.csc…" in q[1] and "scelto=true" in q[2] and salvataggi41(s) == 0 and soloCsc(d) == prima, cut($q, 500))
+      s.finisci()
+
+  # ---- AC-715: i testi di 21.7 esistono in italiano e in inglese; la suite resta tutta PASS (giudicata dalla riga «controlli:»)
+  block:
+    var chiaviIt, chiaviEn: seq[string]
+    var ling = ""
+    for l in readFile(root / "editor" / "pagina" / "testi.js").splitLines:
+      if l.startsWith("  \"it\": {"): ling = "it"
+      elif l.startsWith("  \"en\": {"): ling = "en"
+      let t = l.strip
+      if t.startsWith("\"nv_") or t.startsWith("\"nb_") or t.startsWith("\"versione_nota_n\""):
+        let k = t[1 ..< t.find('"', 1)]
+        if ling == "it": chiaviIt.add k else: chiaviEn.add k
+    let attese = @["nv_collegati", "nv_collegati_aiuto", "nv_includi", "nv_tutte", "nv_resta_bloccata", "nb_offerta_n", "nb_offerta_1", "nv_titolo_n", "nv_nessuna_voce", "nb_a_mano", "nb_togli_bloccata", "nb_az_ordine", "nb_az_rinomina", "versione_nota_n"]
+    rec("AC-715", "le chiavi della pagina (`nv_*`, `nb_*`) sono in `testi.js` in italiano e in inglese, le stesse", attese.allIt(it in chiaviIt and it in chiaviEn) and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
+    let tn = readFile(root / "editor" / "edtesti.nim")
+    let chiaviK = ["kDNuovaVersioneN", "kRipetiAzione", "kBloccantiAMano", "kTogliBloccataDa", "kRipTogliEntita", "kRipTogliCsc", "kRipSposta", "kRipPortaFuori", "kRipOrdine", "kRipRinomina"]
+    rec("AC-715", "le chiavi del programma (`kDNuovaVersioneN`, `kRipetiAzione`, `kBloccantiAMano`, `kTogliBloccataDa` e le frasi di `kRip*`) sono nel catalogo, che esige italiano e inglese a compilazione",
+      chiaviK.allIt("voce " & it & "," in tn), "")
+    for l in [lgIt, lgEn]:
+      lingua = l
+      rec("AC-715", "(" & $l & ") i testi del programma si compongono con i segnaposto: nessun `$` rimasto, gli argomenti ci sono",
+        "$" notin tx(kTogliBloccataDa, "CavoLoop", "Kit1a, Kit1b") and "Kit1b" in tx(kTogliBloccataDa, "CavoLoop", "Kit1a, Kit1b") and "3" in tx(kDNuovaVersioneN, "3") and
+        "$" notin tx(kRipetiAzione, tx(kRipRinomina, "A", "B")) and "A" in tx(kRipetiAzione, tx(kRipRinomina, "A", "B")) and "$" notin tx(kBloccantiAMano, "Luce.csc:15"), "")
+    lingua = lgIt
+
+
+# ==== AC-724..AC-731: riga proposta non valida per intero, «Modifica e accetta», voci «Da giudicare» ====
+# Solo `tests/bcdd_prova`, `tests/bcdd-editor_prova` e l'LLM finto (`prove/f2/ULlmFinto.sh`): mai il `bcdd` di release, mai l'LLM vero.
+block w42:
+  let rf = root / "prove" / "f2" / "refine"
+  let fintoLlm = root / "prove" / "f2" / "ULlmFinto.sh"
+  let lunga = rf / "risposte" / "w42_lunga.json"
+  let lampada42 = "ENTITY Lampada VERSION 0.1\n  PURPOSE \"La lampada\"\n  OFFERS Luce\nEND\n"
+  proc cartella42(file = "Luce.csc"): string =
+    result = newWd0()
+    copyFile(rf / file, result / file)
+    writeFile(result / "Lampada.csc", lampada42)
+  proc env42(s: Sess, risposta: string): seq[(string, string)] =
+    createDir s.dir / "aux"
+    @[("BCDD_LLM", fintoLlm), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_REGISTRO", s.dir / "chiamate.tsv"),
+      ("BCDD_FINTO_CONTA", s.dir / "aux" / "conta"), ("BCDD_FINTO_RISPOSTA", risposta), ("BCDD_FINTO_RISPOSTA_2", risposta)]
+  proc sonde42(s: Sess): seq[string] = leggiSe(s.trace).splitLines().filterIt("sonda Q:" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+  proc lancia42(d, clic: string, risposta: string, attesaPagina = "sonda Q:FINE", nome = "Lampada", prepara: proc (s: Sess) = nil): Sess =
+    result = nuovaSessione()
+    if prepara != nil: prepara(result)
+    result.avviaEditor(@["--dir", d, nome], root, env42(result, risposta) & @[("BCDD_EDITOR_PROVA_CLIC", clic)])
+    discard attendi(result.trace, attesaPagina, 60)
+    sleep(400)
+    raccogli(result)
+  proc oracolo42(d, risposta: string, accettate, corrette: JsonNode) =
+    ## lo stesso giro a mano con `bcdd_prova`: tempo 1, poi il tempo 3 con le accettate e le corrette (l'oracolo dei file scritti dalla finestra)
+    let env = envPulito(@[("BCDD_LLM", fintoLlm), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_FINTO_RISPOSTA", risposta)])
+    discard runExe(bcddProva, @["refine", "--json", "Luce.csc", "--csc", "Luce", "--modello", "veloce"], d, env)
+    let p = startProcess(bcddProva, workingDir = d, args = @["refine", "--json", "--accept", "Luce.csc"], env = env, options = {})
+    var ing = %*{"accettate": accettate}
+    if corrette != nil and corrette.len > 0: ing["corrette"] = corrette
+    p.inputStream.write($ing)
+    p.inputStream.close()
+    discard p.outputStream.readAll()
+    discard p.waitForExit()
+    p.close()
+  proc lanciRefine42(s: Sess): seq[string] = righe(s.lanci).filterIt(it.startsWith("refine "))
+  let lungaJ = parseJson(readFile(lunga))
+  let verLunga = lungaJ["proposte"][1]["verifica_testo"].getStr           # 471 caratteri nella risposta; bcdd la manda intera in `verifica_testo_intero`
+  let corta = "l'operatore, con un cronometro"
+
+  # ---- AC-724 (W42-9): la riga non valida si vede per intero, col campo che sfora segnato
+  block:
+    let d = cartella42()
+    var s2 = lancia42(d, "#c-Luce|@b-completa|?scheda-completa|?c-int-p2-verifica_testo|?c-lung-p2|?FINE", lunga)
+    let q = sonde42(s2)
+    rec("AC-724", "tre carte: una valida e due scartate; la frase e la verifica della scartata per la lunghezza sono per intero, senza «…»",
+      q.len >= 4 and q[0].count("Riga proposta") == 3 and verLunga in q[0] and "…" notin q[0], cut($q, 500))
+    rec("AC-724", "il campo che sfora è `verifica_testo` e vale 471 caratteri esatti", q.len >= 4 and q[1].len > 0 and q[1].endsWith(verLunga) and verLunga.len == 471, $q.len)
+    rec("AC-724", "la nota dice «471 caratteri, al più 300»; la proposta scartata per un altro motivo (id già usato) non ha nota di lunghezza",
+      q.len >= 4 and "471 caratteri, al più 300" in q[2], cut($q, 500))
+    rec("AC-724", "la ragione ha le parole della pagina («Questa riga proposta non si può accettare così. Motivo: …»)", q.len >= 1 and "Questa riga proposta non si può accettare così. Motivo:" in q[0], cut($q, 400))
+    s2.finisci()
+
+  # ---- AC-725 (W42-10): il modulo «Modifica e accetta»
+  block:
+    let d = cartella42()
+    let x301 = "x".repeat(301)
+    let x300 = "x".repeat(300)
+    let clic = "#c-Luce|@b-completa|@c-mod-p2|?c-modulo-p2|!c-ok-p2|=c-m-p2-verifica_testo:" & x301 & "|!c-ok-p2|=c-m-p2-verifica_testo:" & x300 & "|!c-ok-p2|" &
+      "@c-annulla-p2|?c-modulo-p2|?c-int-p2-verifica_testo|?FINE"
+    var s = lancia42(d, clic, lunga)
+    let q = sonde42(s)
+    rec("AC-725", "il modulo si apre compilato, con l'id («Nome breve: g2b») e la riga che precisa («Precisa la promessa g2») non modificabili",
+      q.len >= 7 and "Nome breve: g2b (non si cambia)" in q[0] and "Precisa la promessa g2 (non si cambia)" in q[0] and "Accetta questa riga" in q[0] and "Annulla" in q[0], cut($q, 500))
+    rec("AC-725", "con la verifica di 471 e di 301 caratteri «Accetta questa riga» è spento; con 300 si accende",
+      q.len >= 7 and q[1] == "c-ok-p2 spento" and q[2] == "c-ok-p2 spento" and q[3] == "c-ok-p2 acceso", $q)
+    rec("AC-725", "Annulla chiude il modulo e la proposta è com'era (la verifica intera di 471 caratteri)", q.len >= 7 and "assente" in q[4] and q[5].endsWith(verLunga), cut($q, 400))
+    s.finisci()
+
+  # ---- AC-726 (W42-11): un giro completo, il file è quello dell'oracolo; «Torna indietro» rimette tutto
+  block:
+    let d = cartella42()
+    let o = cartella42()
+    let clic = "#c-Luce|@b-completa|@c-acc-p1|@c-mod-p2|=c-m-p2-verifica_testo:" & corta & "|@c-ok-p2|@c-sca-p3|?scheda-completa|@c-scrivi|?FINE"
+    var s = lancia42(d, clic, lunga, "pagina 3")
+    let q = sonde42(s)
+    oracolo42(o, lunga, %*["p1"], %*[{"n": "p2", "testo": lungaJ["proposte"][1]["testo"].getStr, "verifica": "JUDGEMENT", "verifica_testo": corta}])
+    rec("AC-726", "la riga corretta mostra le righe come diventeranno e la nota «modificata»; «Scrivi le righe accettate» conta 2 righe",
+      q.len >= 1 and "modificata" in q[0] and "da te" notin q[0] and "2 righe accettate" in q[0] and "VERIFY BY JUDGEMENT \"" & corta & "\"" in q[0], cut($q, 600))
+    rec("AC-726", "Luce.csc scritto dalla finestra è quello dell'oracolo (`bcdd_prova refine` a mano), riga per riga; il dialogo pure",
+      leggiSe(d / "Luce.csc").splitLines() == leggiSe(o / "Luce.csc").splitLines() and leggiSe(d / "Luce.csc.dialogo") == leggiSe(o / "Luce.csc.dialogo") and
+      "g2b DETAILS g2" in leggiSe(d / "Luce.csc") and "g2a DETAILS g2" in leggiSe(d / "Luce.csc") and "Un'altra frase" notin leggiSe(d / "Luce.csc"), cut(leggiSe(d / "Luce.csc"), 900))
+    rec("AC-726", "il tempo 3 è uno solo (`--accept`), nessun save; il file ha la verifica corta, non quella di 471 caratteri", lanciRefine42(s).len == 2 and lanciRefine42(s)[1].endsWith("--json --accept Luce.csc") and azioniLanci(s).count("save") == 0 and "operatore, con un cronometro, misurando" notin leggiSe(d / "Luce.csc"), $azioniLanci(s))
+    s.finisci()
+    let d2 = cartella42()
+    let clic2 = clic.replace("|?FINE", "|@b-annulla|@f-ok|?FINE")
+    var s3 = lancia42(d2, clic2, lunga, "pagina 4")
+    rec("AC-726", "«Torna indietro» di un'azione: Luce.csc torna com'era (un solo save)", leggiSe(d2 / "Luce.csc") == readFile(rf / "Luce.csc") and azioniLanci(s3).count("save") == 1, $azioniLanci(s3) & cut(leggiSe(d2 / "Luce.csc")))
+    s3.finisci()
+
+  # ---- AC-727 (W42-12): bcdd rifiuta la corretta: il modulo si riapre col messaggio, niente scritto, giro aperto
+  block:
+    let d = cartella42()
+    let prima = fotografia(d)
+    let rifiuto = """{"forma":"bcdd-giro","versione":1,"file":"Luce.csc","tempo":3,"modello":"veloce","errore":"corretta_rifiutata","n":"p2","campo":"verifica_testo","ragione":"testo della verifica troppo lungo: 301 caratteri, al più 300","ragione_chiave":"verifica_testo_troppo_lungo","ragione_argomenti":["301"]}"""
+    proc finto(s: Sess) =
+      writeFile(s.bin / "bcdd_prova", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" & s.lanci & ".completi'\nL=\"$1\"\nif [ \"$1\" = \"--lang\" ]; then A=\"$2\"; shift 2; fi\nprintf '%s\\n' \"$*\" >> '" & s.lanci & "'\n" &
+        "case \"$*\" in *--accept*) cat > '" & s.dir / "stdin_tempo3" & "'; printf '%s\\n' '" & rifiuto & "'; echo 'testo della verifica troppo lungo: 301 caratteri, al più 300' >&2; exit 2;; esac\n" &
+        "exec '" & bcddProva & "' ${A:+--lang \"$A\"} \"$@\"\n")
+      setFilePermissions(s.bin / "bcdd_prova", {fpUserExec, fpUserRead, fpUserWrite})
+    let clic = "#c-Luce|@b-completa|@c-mod-p2|=c-m-p2-verifica_testo:" & corta & "|@c-ok-p2|@c-scrivi|?c-modulo-p2|?c-rifiuto-p2|!c-m-p2-verifica_testo|?FINE"
+    var s = lancia42(d, clic, lunga, "sonda Q:FINE", "Lampada", finto)
+    let q = sonde42(s)
+    rec("AC-727", "il tempo 3 porta `accettate` e `corrette` con `n`, `testo`, `verifica`, `verifica_testo` (esattamente le quattro chiavi)",
+      leggiSe(s.dir / "stdin_tempo3").len > 0 and parseJson(leggiSe(s.dir / "stdin_tempo3"))["corrette"][0].len == 4 and parseJson(leggiSe(s.dir / "stdin_tempo3"))["corrette"][0]["n"].getStr == "p2" and
+      parseJson(leggiSe(s.dir / "stdin_tempo3"))["accettate"].len == 0, cut(leggiSe(s.dir / "stdin_tempo3")))
+    rec("AC-727", "la finestra riapre il modulo di quella proposta, con il messaggio («bcdd non accetta la riga modificata. Motivo: …. Non è stato scritto niente.») e il testo che avevo scritto",
+      q.len >= 3 and "visibile" in q[0] and "bcdd non accetta la riga modificata" in q[1] and "Non è stato scritto niente." in q[1] and corta in q[2], cut($q, 600))
+    rec("AC-727", "niente scritto: la cartella è identica (file, contenuti, date), il giro è ancora aperto (`Luce.csc.giro`)", leggiSe(d / "Luce.csc") == readFile(rf / "Luce.csc") and fileExists(d / "Luce.csc.giro") and not fileExists(d / "Luce.csc.dialogo") and prima.len == 2, $(toSeq(walkFiles(d / "*")).mapIt(it.extractFilename)))
+    s.finisci()
+
+  # ---- AC-728 (O-3): «Modifica e accetta» c'è anche su una proposta valida e su una sostituzione, e la sostituzione corretta si scrive
+  block:
+    let d = cartella42("Sostituzioni.csc")
+    writeFile(d / "Lampada.csc", lampada42.replace("OFFERS Luce", "OFFERS Sostituzioni"))
+    let r = d / "risposta.json"
+    writeFile(r, """{"formato":"bcdd-refine-5","domande":[],"nuove_csc":[],"interfaccia":[],"sostituzioni":[{"id":"g1a","testo":"La luce si accende entro un secondo","verifica":"JUDGEMENT","verifica_testo":"l'operatore, con un cronometro"}],""" &
+      """"proposte":[{"tipo":"GUARANTEE","id":"g2a1","dettaglia":"g2a","testo":"Dopo un minuto la luce è spenta","verifica":"JUDGEMENT","verifica_testo":"l'operatore"}]}""")
+    let clic = "#c-Sostituzioni|@b-completa|?c-mod-s1|?c-mod-p1|@c-mod-s1|=c-m-s1-testo:La luce si accende entro mezzo secondo|@c-ok-s1|?scheda-completa|@c-scrivi|?FINE"
+    var s = nuovaSessione()
+    s.avviaEditor(@["--dir", d, "Lampada"], root, env42(s, r) & @[("BCDD_EDITOR_PROVA_CLIC", clic)])
+    discard attendi(s.trace, "sonda Q:FINE", 60)
+    sleep(400)
+    raccogli(s)
+    let q = sonde42(s)
+    rec("AC-728", "«Modifica e accetta» c'è sulla sostituzione valida (`s1`) e sulla proposta valida (`p1`)", q.len >= 2 and "visibile" in q[0] and "visibile" in q[1] and "Modifica e accetta" in q[0], cut($q, 400))
+    rec("AC-728", "la sostituzione corretta mostra le righe come diventeranno («entro mezzo secondo») e la nota «modificata»", q.len >= 3 and "modificata" in q[2] and "da te" notin q[2] and "entro mezzo secondo" in q[2], cut($q, 600))
+    rec("AC-728", "il file scritto ha il testo corretto al posto di g1a, e `bcdd check` non dà errori",
+      "La luce si accende entro mezzo secondo" in leggiSe(d / "Sostituzioni.csc") and "La luce si accende subito" notin leggiSe(d / "Sostituzioni.csc") and
+      "La luce si accende entro un secondo" notin leggiSe(d / "Sostituzioni.csc") and runExe(bcddProva, @["check", "--dir", ".", "Sostituzioni.csc"], d).code == 0, cut(leggiSe(d / "Sostituzioni.csc"), 700))
+    s.finisci()
+
+  # ---- AC-729 (W42-14, B1, O-5): «Da giudicare» con i quattro dettagli
+  let base729 = "CSC Luce VERSION 0.1\n  STATUS HYPOTHESIS\n  PURPOSE \"Accende la luce delle scale quando qualcuno preme un pulsante\"\n\n  EVENT IN  pressione\n  STATE     accesa : Boolean INITIAL false\n\n" &
+    "  GUARANTEE g1: VERBAL \"Una pressione accende la luce\"\n                VERIFY BY JUDGEMENT \"l'operatore, premendo il pulsante\"\n" &
+    "  GUARANTEE g1a DETAILS g1 STATUS HYPOTHESIS: VERBAL \"Con la luce spenta una pressione la accende subito\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\n" &
+    "  GUARANTEE g1b DETAILS g1 STATUS HYPOTHESIS: VERBAL \"Con la luce accesa una pressione non la spegne\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\n" &
+    "  GUARANTEE g2: VERBAL \"La luce si spegne da sola dopo un po'\"\n                VERIFY BY JUDGEMENT \"l'operatore, con un orologio\"\n" &
+    "  GUARANTEE g2a DETAILS g2 STATUS HYPOTHESIS: VERBAL \"La luce si spegne dopo tre minuti\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\n" &
+    "  GUARANTEE g2b DETAILS g2 STATUS HYPOTHESIS: VERBAL \"Una pressione a luce accesa fa ripartire i tre minuti\"\n                VERIFY BY JUDGEMENT \"l'operatore\"\nEND\n"
+  proc cartella729(approvata: bool, soloDettagli = false): string =
+    ## i dettagli hanno ciascuno il proprio STATUS: si approvano ognuno per conto suo (`ratify --csc Luce ID `), l'intestazione (e con lei g1 e g2) col comando intero
+    result = newWd0()
+    writeFile(result / "Luce.csc", base729)
+    writeFile(result / "Lampada.csc", lampada42)
+    regProva(result, [500])
+    if approvata: discard runExe(bcddProva, @["ratify", "Luce.csc", "--dir", ".", "D-500"], result)
+    if approvata or soloDettagli:
+      for g in ["g1a", "g1b", "g2a", "g2b"]: discard runExe(bcddProva, @["ratify", "Luce.csc", "--dir", ".", "--csc", "Luce", g, "D-500"], result)
+  block:
+    let dA = cartella729(true)
+    let dB = cartella729(false)
+    let jA = parseJson(runExe(bcddProva, @["check", "--json", "Luce.csc"], dA).output)
+    let jB = parseJson(runExe(bcddProva, @["check", "--json", "Luce.csc"], dB).output)
+    rec("AC-729", "(oracolo) con tutte le righe approvate `check --json` non manda voci; da approvare ne manda 4", jA["rapporto"]["da_giudicare"].len == 0 and jB["rapporto"]["da_giudicare"].len == 4,
+      $jA["rapporto"]["da_giudicare"].len & "/" & $jB["rapporto"]["da_giudicare"].len)
+    var sA = nuovaSessione()
+    sA.avviaEditor(@["--dir", dA, "Lampada"], root, @[("BCDD_EDITOR_PROVA_CLIC", "#c-Luce|?rq-giudicare|?FINE")])
+    discard attendi(sA.trace, "sonda Q:FINE", 40)
+    raccogli(sA)
+    let qA = sonde42(sA)
+    rec("AC-729", "connettore tutto approvato: il riquadro «Da giudicare» non c'è", qA.len >= 1 and qA[0] == "rq-giudicare assente", $qA)
+    sA.finisci()
+    var sB = nuovaSessione()
+    sB.avviaEditor(@["--dir", dB, "Lampada"], root, @[("BCDD_EDITOR_PROVA_CLIC", "#c-Luce|?rq-giudicare|@dg-0|\"#scheda-righe .evidenza|@dg-1|\"#scheda-righe .evidenza|?FINE")])
+    discard attendi(sB.trace, "sonda Q:FINE", 40)
+    raccogli(sB)
+    let qB = sonde42(sB)
+    rec("AC-729", "con i dettagli da approvare il riquadro ha 4 voci col testo della pagina e l'aiuto (non il testo di bcdd)",
+      qB.len >= 1 and "Da giudicare (4)" in qB[0] and "g1a precisa g1, ma una delle due è scritta solo a parole: bcdd non può confrontarle." in qB[0] and
+      "Leggi le due righe. g1a deve dire la stessa cosa di g1, ma in modo più preciso, senza contraddirla e senza aggiungere nulla di nuovo." in qB[0] and "consistency" notin qB[0] and "coerenza fra la riga" notin qB[0], cut($qB, 600))
+    rec("AC-729", "il clic su una voce evidenzia le due righe (g1a e g1, due righe di testo ciascuna: quattro righe del file)",
+      qB.len >= 3 and qB[1].startsWith("\" n=4 ") and qB[2].startsWith("\" n=4 ") and qB[1] != qB[2], $qB)
+    sB.finisci()
+
+  # ---- AC-730 (W42-15, O-6): la conferma di Approva dice che cosa si conferma
+  block:
+    let dB = cartella729(false)
+    let dD = cartella729(false, true)
+    var s = nuovaSessione()
+    s.avviaEditor(@["--dir", dB, "Lampada"], root, @[("BCDD_EDITOR_PROVA_CLIC", "#c-Luce|?ap-giudica|@a-sel-g1a|?ap-giudica|@a-sel-g1|?ap-giudica|@a-sel-g1a|?ap-giudica|?FINE")])
+    discard attendi(s.trace, "sonda Q:FINE", 40)
+    raccogli(s)
+    let q = sonde42(s)
+    rec("AC-730", "con nessuna riga scelta, o con g1a sola (g1 resta da approvare), il capoverso non c'è", q.len >= 3 and "nascosto" in q[0] and "nascosto" in q[1], $q)
+    rec("AC-730", "con g1a e g1 scelte la conferma dice «Approvando si conferma anche che:» e «g1a dice la stessa cosa di g1, più in dettaglio.»",
+      q.len >= 3 and "Approvando si conferma anche che:" in q[2] and "g1a dice la stessa cosa di g1, più in dettaglio." in q[2] and "g2a" notin q[2], cut($q, 400))
+    rec("AC-730", "tolta g1a il capoverso sparisce", q.len >= 4 and "nascosto" in q[3], cut($q, 600))
+    s.finisci()
+    # i dettagli già approvati uno per uno, l'intestazione (e con lei g1 e g2) no: «Approva il connettore intero» chiude le quattro voci
+    var s2 = nuovaSessione()
+    s2.avviaEditor(@["--dir", dD, "Lampada"], root, @[("BCDD_EDITOR_PROVA_CLIC", "#c-Luce|?rq-giudicare|@b-approva-intero|?ap-giudica|?FINE")])
+    discard attendi(s2.trace, "sonda Q:FINE", 40)
+    raccogli(s2)
+    let q2 = sonde42(s2)
+    rec("AC-730", "«Approva il connettore intero» elenca le quattro voci che chiude (una riga per voce), nel testo di W42-15",
+      q2.len >= 2 and "Da giudicare (4)" in q2[0] and q2[1].count("dice la stessa cosa di") == 4 and "g2b dice la stessa cosa di g2, più in dettaglio." in q2[1] and
+      "Approvando si conferma anche che:" in q2[1], cut($q2, 700))
+    s2.finisci()
+
+  # ---- AC-731 (W42-16): i testi nuovi esistono in italiano e in inglese; AC-242 e le altre prove della suite restano a posto (riga «controlli:»)
+  block:
+    var chiaviIt, chiaviEn: seq[string]
+    var ling = ""
+    for l in readFile(root / "editor" / "pagina" / "testi.js").splitLines:
+      if l.startsWith("  \"it\": {"): ling = "it"
+      elif l.startsWith("  \"en\": {"): ling = "en"
+      let t = l.strip
+      for k in ["cc_campo_lungo", "b_modifica_accetta", "b_accetta_questa", "cc_modificata", "cc_precisa_fisso_gar", "cc_precisa_fisso_ass", "cc_id_fisso", "cc_corretta_rifiutata", "dg_dettaglio", "dg_dettaglio_aiuto",
+          "dg_ext_meaning", "dg_ext_senza_riduzione", "dg_ext_riduzione", "dg_ext_aiuto", "ap_giudica", "ap_giudica_dettaglio"]:
+        if t.startsWith("\"" & k & "\":"):
+          if ling == "it": chiaviIt.add k else: chiaviEn.add k
+    rec("AC-731", "le 16 chiavi nuove di 22.8 sono in `testi.js`, le stesse in italiano e in inglese", chiaviIt.len == 16 and chiaviIt.sorted == chiaviEn.sorted, $chiaviIt.len & "/" & $chiaviEn.len)
+    let css = readFile(root / "editor" / "pagina" / "pagina.css")
+    rec("AC-731", "il campo che sfora ha il bordo di avviso (`.cc-avviso`, 2px)", "cc-avviso { border: 2px solid var(--badt)" in css, "")
+
+  # ---- AC-732 (W42, rilievo dell'operatore): il modulo «Modifica e accetta» si apre in vista, anche quando il riquadro è più in basso del bordo della Scheda
+  block:
+    let d = cartella42()
+    var s = lancia42(d, "#c-Luce|@b-completa|}#c-modulo-p2|@c-mod-p2|}#c-modulo-p2|}#c-ok-p2|?FINE", lunga)
+    let q = sonde42(s)
+    rec("AC-732", "prima di aprirlo non c'è; aperto, il modulo è nella Scheda (visibile=true), la Scheda è scorsa e il bottone «Accetta questa riga» è in vista",
+      q.len >= 4 and "assente" in q[0] and "visibile=true" in q[1] and "visibile=true" in q[2] and "scheda_scroll=0" notin q[1], cut($q, 600))
+    s.finisci()
 
 
 spegni(xvfb)
