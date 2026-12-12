@@ -15,6 +15,7 @@ import ../editor/edrif
 import ../editor/edreg
 import ../editor/edcopia
 import std/[math, sets]
+from std/unicode import runeLen
 
 proc toHashSetLocal(l: openArray[string]): HashSet[string] = l.toHashSet
 
@@ -296,6 +297,508 @@ xvfb = avviaXvfb(numDisplay)
 xvfbOk = xvfb != nil
 let display = displayStr(numDisplay)
 proc senzaXvfb(ac, label: string) = rec(ac, label, false, "Xvfb assente: non eseguito")
+
+# ==== AC-750..AC-752, AC-755: «Verifica la coerenza» nella finestra ====
+# Solo `tests/bcdd_prova`, `tests/bcdd-editor_prova` e l'LLM finto (`prove/f2/ULlmFinto.sh`) su una copia del caso ridotto `prove/coerenza/caso`: mai il `bcdd` di release.
+# Con BCDD_TESTEDITOR_SOLO=coerenza (solo sviluppo) la suite si ferma dopo questi criteri.
+if xvfbOk and not dirExists(root / "prove" / "coerenza" / "caso"):
+  echo "coerenza e semplifica: criteri non esercitati, il caso di prova non fa parte del repository pubblico"
+elif xvfbOk:
+  block w52:
+    let casoCo = root / "prove" / "coerenza" / "caso"
+    let rispCo = root / "prove" / "coerenza" / "risposta_esempio.json"
+    let fintoCo = root / "prove" / "f2" / "ULlmFinto.sh"
+    const oraCo = "2026-12-12T10:00:00+01:00"
+    const selCo = "#alb:GestioneConfigurazione|#c-CartellaConfigurazione"          # la CSC si sceglie dal suo connettore sul Banco di GestioneConfigurazione
+    proc cartellaCo(): string =
+      result = newWd0()
+      for f in walkFiles(casoCo / "*.csc"): copyFile(f, result / f.extractFilename)
+    proc envCo(resp: string, extra: seq[(string, string)] = @[]): seq[(string, string)] =
+      @[("BCDD_LLM", fintoCo), ("BCDD_ATTESA_LLM", "60"), ("BCDD_ORA", oraCo), ("BCDD_FINTO_RISPOSTA", resp)] & extra
+    proc verificaCo(d, blocco, resp: string) =
+      ## la verifica fatta prima, a mano con `bcdd_prova` (come la farebbe il bottone), per le prove che partono da un file della coerenza già scritto
+      let r = runExe(bcddProva, @["consistency", "--json", blocco & ".csc", "--csc", blocco, "--dir", "."], d, envPulito(envCo(resp)))
+      if r.code != 0: echo "verificaCo: codice " & $r.code & " " & r.errout
+    proc lanciaCo(d, clic: string, resp: string, dirs: seq[string] = @[], extra: seq[(string, string)] = @[], args: seq[string] = @[], aspetta = true): Sess =
+      result = nuovaSessione()
+      var a = args
+      for x in (if dirs.len == 0: @[d] else: dirs): a.add @["--dir", x]
+      result.avviaEditor(a, root, envCo(resp, @[("BCDD_EDITOR_PROVA_CLIC", clic)] & extra))
+      if aspetta:
+        discard attendi(result.trace, "sonda Q:FINE", 90)
+        sleep(500)
+        raccogli(result)
+    proc sondeCo(s: Sess): seq[string] = leggiSe(s.trace).splitLines().filterIt("sonda Q:" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+    proc tuttoCo(s: Sess): string =
+      for f in walkFiles(s.trace & ".pagina.*"): result.add readFile(f) & "\n"
+    let vuotaCo = tmpBase / "vuota_co.json"
+    writeFile(vuotaCo, """{"formato": "bcdd-coerenza-1", "contrasti": []}""")
+    let imgCo = tmpBase / "img_co.json"
+    writeFile(imgCo, """{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": "R7", "motivo": "Un <img src=x onerror=alert(1)> nel motivo.", "domanda": "Quale vale <img src=y> di queste?"}]}""")
+
+    # ---- AC-750: la verifica passa tutte le cartelle aperte; il riquadro ha la carta di cc5/gf25, il contatore, righe e blocchi letti; la prova di assenza
+    block:
+      let d1 = cartellaCo()
+      let d2 = newWd0()
+      for n in ["GestioneConfigurazione", "GestioneFileAP"]: moveFile(d1 / (n & ".csc"), d2 / (n & ".csc"))
+      var s = lanciaCo(d1, selCo & "|@b-coerenza|?scheda-coerenza|?co-k1-r1|?co-k1-r2|?scheda-coerenza-cont|?co-lette|?co-stato|?b-coerenza|~|?FINE", rispCo, @[d1, d2], aspetta = false)
+      let fermo = attendi(s.trace, "attesa_fuoco", 60)
+      rec("AC-750", "la verifica è finita e la prova aspetta il fuoco", fermo, cut(leggiSe(s.dir / "errori")) & cut(leggiSe(s.trace), 600))
+      if fermo:
+        let nCheck = azioniLanci(s).count("check")
+        let w = trovaFinestra(display, "BCDD editor")
+        focusAltrove(display, w)
+        discard attendi(s.trace, "controllato", 15)
+        discard attendi(s.trace, "sonda Q:FINE", 15)
+        sleep(300)
+        raccogli(s)
+        let q = sondeCo(s)
+        rec("AC-750", "una sola chiamata `consistency`, con la cartella corrente come `.` e l'altra cartella per intero (`--dir`)",
+          righe(s.lanci).filterIt(it.startsWith("consistency --json CartellaConfigurazione.csc --dir . --dir " & d2 & " --csc CartellaConfigurazione --modello veloce")).len == 1 and
+          azioniLanci(s).count("consistency") == 1, cut(leggiSe(s.lanci), 600))
+        rec("AC-750", "il riquadro «Coerenza» è visibile con la carta di cc5 e gf25 e le loro due righe intere, con id, blocco, file e «approvata»",
+          q.len >= 8 and "visibile" in q[0] and "Cancellato dal menu File" in q[0] and "cc5 di CartellaConfigurazione · CartellaConfigurazione.csc · approvata" in q[1] and
+          "lo stato resta com'è" in q[1] and
+          "gf25 di GestioneFileAP · GestioneFileAP.csc · approvata" in q[2] and "AP azzera la dichiarazione" in q[2], cut($q, 3000))
+        rec("AC-750", "il contatore della Scheda dice «Contrasti: 1»", q.len >= 4 and "visibile" in q[3] and "Contrasti: 1" in q[3], cut($q, 400))
+        rec("AC-750", "dice quante righe e quanti blocchi ha letto, e che la verifica è aggiornata", q.len >= 6 and "L'LLM ha letto 8 righe, da 3 CSC o entità." in q[4] and "Verifica aggiornata" in q[5], cut($q, 600))
+        rec("AC-750", "il bottone «Verifica la coerenza» è acceso dopo la verifica", q.len >= 7 and "Verifica la coerenza (chiede all'LLM)" in q[6], cut($q, 600))
+        # il file della coerenza non fa credere che un `.csc` sia cambiato da fuori: al ritorno del fuoco non si rilancia `check` e non c'è un disegno nuovo
+        rec("AC-750", "al ritorno del fuoco la finestra non rilegge niente (nessun `check` nuovo, «controllato»)",
+          azioniLanci(s).count("check") == nCheck and "controllato" in leggiSe(s.trace), $nCheck & " " & $azioniLanci(s).count("check"))
+        rec("AC-750", "i `.csc` sono invariati e il file della coerenza è accanto a quello del blocco scelto",
+          readFile(d1 / "CartellaConfigurazione.csc") == readFile(casoCo / "CartellaConfigurazione.csc") and fileExists(d1 / "CartellaConfigurazione.csc.coerenza.json"), "")
+      s.finisci()
+      # nessun contrasto: la frase «Non è una prova…» e nessun contatore
+      let dz = cartellaCo()
+      var sz = lanciaCo(dz, selCo & "|@b-coerenza|?co-nessuno|?scheda-coerenza-cont|?co-stato|?FINE", vuotaCo)
+      let qz = sondeCo(sz)
+      rec("AC-750", "con zero contrasti la frase «Nessun contrasto trovato. Non è una prova che non ce ne siano.» e nessun contatore",
+        qz.len >= 3 and "visibile" in qz[0] and "Nessun contrasto trovato. Non è una prova che non ce ne siano." in qz[0] and "nascosto" in qz[1] and "Verifica aggiornata" in qz[2], cut($qz, 600))
+      sz.finisci()
+
+    # ---- AC-751: «Vale questa riga» su gf25, poi «Correggi cc5…»: cc5 approvata apre «Nuova versione», cc5 da approvare apre il suo modulo
+    block:
+      let d = cartellaCo()
+      verificaCo(d, "CartellaConfigurazione", rispCo)
+      var s = lanciaCo(d, selCo & "|?co-k1|@co-k1-vale-2|?co-k1-deciso|?co-k1-correggi|!co-k1-vale-2|@co-k1-correggi|?scheda-modulo|!f-frase|!v-sel-cc5|?f-ok|?FINE", rispCo)
+      let q = sondeCo(s)
+      rec("AC-751", "la carta c'è dopo la rilettura (`--show`) e dice a quale riga si rimanda", q.len >= 1 and "visibile" in q[0] and "gf25 di GestioneFileAP" in q[0], cut($q, 500))
+      rec("AC-751", "dopo «Vale questa riga» su gf25: «Deciso: vale gf25. Ora correggi cc5», «Correggi cc5…» e gf25 non si sceglie due volte",
+        q.len >= 4 and "Deciso: vale gf25. Ora correggi cc5" in q[1] and "Correggi cc5…" in q[2] and "spento" in q[3], cut($q, 700))
+      rec("AC-751", "«Correggi cc5…» apre «Nuova versione» con CartellaConfigurazione inclusa, cc5 scelta e la frase «cc5 corretta: prevale gf25 di GestioneFileAP»",
+        q.len >= 7 and "visibile" in q[4] and "valore=cc5 corretta: prevale gf25 di GestioneFileAP" in q[5] and "scelto=true" in q[6], cut($q, 900))
+      rec("AC-751", "`--decide` è stato lanciato col file della verifica e senza toccare i `.csc`",
+        righe(s.lanci).anyIt(it.startsWith("consistency --json CartellaConfigurazione.csc --dir . --csc CartellaConfigurazione --decide k1 vale2")) and
+        readFile(d / "CartellaConfigurazione.csc") == readFile(casoCo / "CartellaConfigurazione.csc"), cut(leggiSe(s.lanci), 600))
+      s.finisci()
+      # con cc5 ancora da approvare si apre il modulo della riga
+      let dp = cartellaCo()
+      verificaCo(dp, "CartellaConfigurazione", rispCo)
+      # l'impronta non comprende `STATUS …`: togliere l'approvazione di cc5 dopo la verifica la lascia attuale e fa risultare cc5 da approvare
+      writeFile(dp / "CartellaConfigurazione.csc", readFile(dp / "CartellaConfigurazione.csc").replace("GUARANTEE cc5 STATUS RATIFIED BY D-16: VERBAL", "GUARANTEE cc5 STATUS HYPOTHESIS: VERBAL"))
+      var sp = lanciaCo(dp, selCo & "|@co-k1-vale-2|@co-k1-correggi|?scheda-modulo|?f-ok|?co-mostra|?scheda-nome|?scheda-approva|?FINE", rispCo)
+      let qp = sondeCo(sp)
+      rec("AC-751", "con cc5 da approvare «Correggi cc5…» apre il modulo della riga (non «Nuova versione»)",
+        qp.len >= 2 and "visibile" in qp[0] and "Salva" in qp[1] and "Nuova versione" notin qp[0] and "Riga che prevale: gf25 di GestioneFileAP" in qp[0], cut($qp, 900))
+      sp.finisci()
+
+    # ---- AC-752: «Non è un contrasto» e «Riapri»; chiusura e riapertura; un `.csc` cambiato da fuori
+    block:
+      let d = cartellaCo()
+      verificaCo(d, "CartellaConfigurazione", rispCo)
+      var s = lanciaCo(d, selCo & "|@co-k1-no|?co-k1|?co-esclusi|?scheda-coerenza-cont|@co-esclusi|?co-k1-riapri|@co-k1-riapri|?co-k1-no|?scheda-coerenza-cont|@co-k1-no|?FINE", rispCo)
+      let q = sondeCo(s)
+      rec("AC-752", "«Non è un contrasto»: la carta sparisce dall'elenco e compare «Esclusi (1)», senza contatore",
+        q.len >= 4 and "assente" in q[0] and "visibile" in q[1] and "Esclusi (1)" in q[1] and "nascosto" in q[2], cut($q, 700))
+      rec("AC-752", "«Esclusi (1)» si apre e «Riapri» rimette il contrasto fra gli aperti («Contrasti: 1»)",
+        q.len >= 7 and "Riapri" in q[3] and "visibile" in q[4] and "Non è un contrasto" in q[4] and "visibile" in q[5] and "Contrasti: 1" in q[5], cut($q, 900))
+      s.finisci()
+      # chiusa e riaperta, lo stato è quello del file: l'esclusione resta
+      var s2 = lanciaCo(d, selCo & "|?co-esclusi|?co-k1-no|?co-stato|?FINE", rispCo)
+      let q2 = sondeCo(s2)
+      rec("AC-752", "riaprendo la finestra il contrasto escluso è ancora escluso e la verifica è aggiornata",
+        q2.len >= 3 and "Esclusi (1)" in q2[0] and "assente" in q2[1] and "Verifica aggiornata" in q2[2], cut($q2, 600))
+      s2.finisci()
+      # un `.csc` cambiato da fuori prima dell'apertura: «Da rifare…» e la carta dice che una riga è cambiata
+      let dc = cartellaCo()
+      verificaCo(dc, "CartellaConfigurazione", rispCo)
+      writeFile(dc / "GestioneFileAP.csc", readFile(dc / "GestioneFileAP.csc").replace("AP azzera la dichiarazione", "AP azzera la scelta"))
+      var s3 = lanciaCo(dc, selCo & "|?co-stato|?co-k1-cambiato|!co-k1-vale-1|?FINE", rispCo)
+      let q3 = sondeCo(s3)
+      rec("AC-752", "con un `.csc` cambiato da fuori: «Da rifare: dopo la verifica è cambiato il testo di GestioneFileAP» e «Una delle due righe è cambiata»",
+        q3.len >= 3 and "Da rifare: dopo la verifica è cambiato il testo di GestioneFileAP" in q3[0] and "Una delle due righe è cambiata: rifai la verifica" in q3[1] and "spento" in q3[2], cut($q3, 800))
+      s3.finisci()
+      # lo stesso a finestra aperta: il file cambia, il fuoco torna, la finestra rilegge e `--show` dice «Da rifare»
+      let dd = cartellaCo()
+      verificaCo(dd, "CartellaConfigurazione", rispCo)
+      var s4 = lanciaCo(dd, selCo & "|?co-stato|~|ATTESA|?co-stato|?FINE", rispCo, aspetta = false)
+      if attendi(s4.trace, "attesa_fuoco", 60):
+        let w = trovaFinestra(display, "BCDD editor")
+        writeFile(dd / "GestioneFileAP.csc", readFile(dd / "GestioneFileAP.csc").replace("AP azzera la dichiarazione", "AP azzera la scelta"))
+        focusAltrove(display, w)
+        discard attendi(s4.trace, "sonda Q:FINE", 30)
+        sleep(300)
+        let q4 = sondeCo(s4)
+        rec("AC-752", "a finestra aperta: prima «Verifica aggiornata», dopo il cambiamento da fuori «Da rifare…»",
+          q4.len >= 2 and "Verifica aggiornata" in q4[0] and "Da rifare: dopo la verifica è cambiato il testo di GestioneFileAP" in q4[1], cut($q4, 700))
+      else: rec("AC-752", "a finestra aperta: la prova arriva al ritorno del fuoco", false, cut(leggiSe(s4.trace), 500))
+      s4.finisci()
+
+    # ---- AC-755 (parte della verifica): Ferma, un solo riquadro al lavoro, inglese, testo come testo
+    block:
+      let d = cartellaCo()
+      var s = lanciaCo(d, selCo & "|>b-coerenza|!b-coerenza|!b-completa|?co-ferma|>co-ferma|ATTESA|?co-errore|!b-coerenza|?scheda-coerenza-cont|?FINE", rispCo, extra = @[("BCDD_FINTO_ATTESA", "20")])
+      let q = sondeCo(s)
+      rec("AC-755", "durante la chiamata «Verifica la coerenza» e «Completa» sono spenti e c'è «Ferma»",
+        q.len >= 3 and "spento" in q[0] and "spento" in q[1] and "visibile" in q[2] and "Ferma" in q[2], cut($q, 600))
+      rec("AC-755", "«Ferma»: «Fermato. Non è stato scritto niente.», nessun file della coerenza, il bottone torna acceso",
+        q.len >= 5 and "Fermato. Non è stato scritto niente." in q[3] and "acceso" in q[4] and not fileExists(d / "CartellaConfigurazione.csc.coerenza.json"), cut($q, 700))
+      s.finisci()
+      let de = cartellaCo()
+      var se = lanciaCo(de, selCo & "|?b-coerenza|@b-coerenza|?co-lette|?co-stato|?scheda-coerenza-cont|?co-k1-vale-1|?FINE", rispCo, args = @["--lang", "en"])
+      let qe = sondeCo(se)
+      rec("AC-755", "con `--lang en`: bottone, righe lette, stato, contatore e azioni in inglese",
+        qe.len >= 6 and "Check consistency (asks the language model)" in qe[0] and "The language model read 8 lines, from 3 CSCs or entities." in qe[1] and
+        "Check up to date" in qe[2] and "Conflicts: 1" in qe[3] and "This line holds" in qe[4], cut($qe, 900))
+      se.finisci()
+      let di = cartellaCo()
+      var si = lanciaCo(di, selCo & "|@b-coerenza|?co-k1|\"#scheda-coerenza img|?FINE", imgCo)
+      let qi = sondeCo(si)
+      rec("AC-755", "un testo con `<img …>` dell'LLM si mostra come testo: nessun elemento `img` nel riquadro",
+        qi.len >= 2 and "<img src=x onerror=alert(1)>" in qi[0] and "<img src=y>" in qi[0] and "n=0" in qi[1], cut($qi, 700))
+      si.finisci()
+
+    # ==== AC-753, AC-754, AC-755: «Semplifica» nella finestra, su copie di `prove/semplifica/caso`, con l'LLM finto ====
+    # Le proposte dell'LLM finto si compongono qui come in tests/tbcdd.nim (pezzi «gf2a.1», verifica «gf2a.v1»); `bcdd` le controlla da sé.
+    block:
+      let casoSm = root / "prove" / "semplifica" / "caso"
+      proc cartellaSm(): string =
+        result = newWd0()
+        for f in walkFiles(casoSm / "*.csc"): copyFile(f, result / f.extractFilename)
+      proc pzS(id: string, nt, nv: int): seq[string] =
+        for k in 1 .. nt: result.add id & "." & $k
+        for k in 1 .. nv: result.add id & ".v" & $k
+      proc risS(testo: string, pezzi: seq[string]): JsonNode = %*{"testo": testo, "verifica": "JUDGEMENT", "verifica_testo": "il collaudatore prova la riga nuova", "pezzi": pezzi}
+      const testoU = "Mentre una voce del menu File lavora sui file, tutte le altre voci sono grigie tranne Chiudi finestra ed Esci dal programma."
+      proc proposteS(motivo1 = "Dicono la stessa cosa."): string =
+        # p1: unione di gf2a e gf12b (valida); p2: divisione di gf13 in tre (valida); p3: unione di gf17b e gf25b senza le destinazioni dei pezzi (non valida)
+        var kept = pzS("gf2a", 6, 3) & @["gf12b.1", "gf12b.v1"]
+        var rip = newJArray()
+        for (a, b) in [("gf12b.2", "gf2a.3"), ("gf12b.3", "gf2a.4"), ("gf12b.4", "gf2a.5"), ("gf12b.v2", "gf2a.v2"), ("gf12b.v3", "gf2a.v3")]: rip.add %*{"pezzo": a, "ripete": b}
+        let p1 = %*{"tipo": "unione", "righe": ["gf2a", "gf12b"], "motivo": motivo1, "risultato": [risS(testoU, kept)], "ripetuti": rip}
+        let tutti = pzS("gf13", 19, 8)
+        var gr: array[3, seq[string]]
+        for k, x in tutti: gr[min(2, k * 3 div tutti.len)].add x
+        let p2 = %*{"tipo": "divisione", "righe": ["gf13"], "motivo": "Più promesse indipendenti.", "risultato": [risS("Il ripristino non cambia nulla se fallisce.", gr[0]),
+          risS("Il ripristino controlla le tarature.", gr[1]), risS("Il ripristino si rimette a posto dopo un'interruzione.", gr[2])], "ripetuti": []}
+        let p3 = %*{"tipo": "unione", "righe": ["gf17b", "gf25b"], "motivo": "Senza pezzi.", "risultato": [risS(testoU, @["gf17b.1"])], "ripetuti": []}
+        $(%*{"formato": "bcdd-semplifica-1", "proposte": [p1, p2, p3]})
+      let propSm = tmpBase / "prop_sm.json"
+      writeFile(propSm, proposteS())
+      let imgSm = tmpBase / "img_sm.json"
+      writeFile(imgSm, proposteS("Un <img src=x onerror=alert(1)> nel motivo."))
+      let vuotaSm = tmpBase / "vuota_sm.json"
+      writeFile(vuotaSm, """{"formato": "bcdd-coerenza-1", "contrasti": []}""")
+      let apertoSm = tmpBase / "aperto_sm.json"
+      writeFile(apertoSm, """{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": "R5", "motivo": "Il caso in cui divergono.", "domanda": "Quale riga vale?"}]}""")
+      const selGF = "#alb:GestioneFileAP|#x-GestioneFileAP"
+
+      # ---- AC-753: spenta con il motivo visibile sotto il bottone in ciascun caso di 3.2; accesa dopo una verifica senza contrasti aperti
+      block:
+        let d1 = cartellaSm()
+        var s1 = lanciaCo(d1, selGF & "|!b-semplifica|?b-semplifica-motivo|?FINE", vuotaSm)
+        let q1 = sondeCo(s1)
+        rec("AC-753", "senza verifica: spenta, e sotto il bottone «Prima premi «Verifica la coerenza»»",
+          q1.len >= 2 and "spento" in q1[0] and "Prima premi «Verifica la coerenza»" in q1[1], cut($q1, 500))
+        s1.finisci()
+        let d2 = cartellaSm()
+        verificaCo(d2, "GestioneFileAP", apertoSm)
+        var s2 = lanciaCo(d2, selGF & "|!b-semplifica|?b-semplifica-motivo|?FINE", vuotaSm)
+        let q2 = sondeCo(s2)
+        rec("AC-753", "con un contrasto aperto: spenta, «Prima correggi o escludi i contrasti: ne restano 1»",
+          q2.len >= 2 and "spento" in q2[0] and "Prima correggi o escludi i contrasti: ne restano 1" in q2[1], cut($q2, 500))
+        s2.finisci()
+        let d3 = cartellaSm()
+        verificaCo(d3, "GestioneFileAP", vuotaSm)
+        writeFile(d3 / "GestioneFileAP.csc", readFile(d3 / "GestioneFileAP.csc").replace("Prima di scrivere", "Prima di scrivere ora"))
+        var s3 = lanciaCo(d3, selGF & "|!b-semplifica|?b-semplifica-motivo|?FINE", vuotaSm)
+        let q3 = sondeCo(s3)
+        rec("AC-753", "con il testo cambiato dopo la verifica: spenta, «Rifai «Verifica la coerenza»…»",
+          q3.len >= 2 and "spento" in q3[0] and "Rifai «Verifica la coerenza»: il testo è cambiato dopo l'ultima verifica" in q3[1], cut($q3, 500))
+        s3.finisci()
+        let d4 = cartellaSm()
+        writeFile(d4 / "GestioneFileAP.csc", readFile(d4 / "GestioneFileAP.csc").replace("END\n", "  GUARANTEE gf12: VERBAL \"doppia\"\n    VERIFY BY JUDGEMENT \"x\"\nEND\n"))
+        verificaCo(d4, "CartellaConfigurazione", vuotaSm)
+        var s4 = lanciaCo(d4, selCo & "|!b-semplifica|?b-semplifica-motivo|?FINE", vuotaSm)
+        let q4 = sondeCo(s4)
+        rec("AC-753", "con un blocco collegato che ha errori: spenta, «GestioneFileAP ha errori: correggili…»",
+          q4.len >= 2 and "spento" in q4[0] and "GestioneFileAP ha errori: correggili, poi rifai la verifica" in q4[1], cut($q4, 500))
+        s4.finisci()
+        let d5 = cartellaSm()
+        verificaCo(d5, "GestioneFileAP", vuotaSm)
+        var s5 = lanciaCo(d5, selGF & "|!b-semplifica|\"#b-semplifica-motivo|?FINE", vuotaSm)
+        let q5 = sondeCo(s5)
+        rec("AC-753", "dopo una verifica senza contrasti aperti: accesa, nessun motivo scritto",
+          q5.len >= 2 and "acceso" in q5[0] and "n=0" in q5[1], cut($q5, 500))
+        s5.finisci()
+
+      # ---- AC-754: due proposte valide e una no; accetta una, scarta l'altra, scrivi; il file atteso; righe gialle; pezzo ripetuto con testo diverso; Torna indietro
+      block:
+        let d = cartellaSm()
+        verificaCo(d, "GestioneFileAP", vuotaSm)
+        let orig = readFile(d / "GestioneFileAP.csc")
+        let clic = selGF & "|@b-semplifica|?sm-p1-titolo|?sm-p2-titolo|?sm-p3-ragione|\"[data-id=sm-p3] button|\"#sm-p1-dove tr.diverso|?sm-p1-p-gf2a|?sm-p1-r-1|!sm-scrivi|" &
+          "@sm-p1-accetta|@sm-p2-scarta|?sm-p1-stato|?sm-p2-stato|!sm-scrivi|=sm-frase:voci grigie unite|=sm-versione:0.13|!sm-scrivi|@sm-scrivi|\"#scheda-righe .ipo|?FINE"
+        var s = lanciaCo(d, clic, propSm)
+        let q = sondeCo(s)
+        rec("AC-754", "le tre carte: «Unisce 2 righe in una», «Divide gf13 in 3 righe», e la terza non valida con la sua ragione e senza bottoni",
+          q.len >= 4 and "Unisce 2 righe in una" in q[0] and "Divide gf13 in 3 righe" in q[1] and "Proposta non valida:" in q[2] and "n=0" in q[3], cut($q, 900))
+        rec("AC-754", "i pezzi ripetuti con testo diverso sono evidenziati e dicono «Il testo è diverso…»; partenza e risultato interi affiancati",
+          q.len >= 7 and not ("n=0" in q[4]) and "Dalla conferma del nome fino alla comparsa" in q[5] and testoU in q[6], cut($q, 1200))
+        rec("AC-754", "nessuna proposta è accettata da sé: «Scrivi la nuova versione» spento; dopo Accetta e Scarta e i due campi è acceso",
+          q.len >= 12 and "spento" in q[7] and "Accettata" in q[8] and "Scartata" in q[9] and "spento" in q[10] and "acceso" in q[11], cut($q, 1500))
+        let nuovo = readFile(d / "GestioneFileAP.csc")
+        rec("AC-754", "il file scritto: versione 0.13, la frase, gf2a con il testo nuovo da approvare, il commento di gf12b; gf13 intatta; niente `.semplifica`",
+          "ENTITY GestioneFileAP VERSION 0.13" in nuovo and "-- VERSION 0.13: voci grigie unite" in nuovo and ("GUARANTEE gf2a STATUS HYPOTHESIS: VERBAL \"" & testoU & "\"") in nuovo and
+          "-- gf12b (approvata con D-22): unita in gf2a, VERSION 0.13" in nuovo and "GUARANTEE gf13 STATUS RATIFIED BY D-14:" in nuovo and not fileExists(d / "GestioneFileAP.csc.semplifica"), cut(nuovo, 600))
+        rec("AC-754", "la Scheda mostra le righe cambiate in giallo (da approvare)", q.len >= 13 and not ("n=0" in q[12]), cut($q, 1800))
+        s.finisci()
+        let d2 = cartellaSm()
+        verificaCo(d2, "GestioneFileAP", vuotaSm)
+        var sa = lanciaCo(d2, selGF & "|@b-semplifica|@sm-p1-accetta|=sm-frase:voci unite|=sm-versione:0.13|@sm-scrivi|@b-annulla|@f-ok|?FINE", propSm)
+        sa.finisci()
+        rec("AC-754", "Torna indietro rimette il file com'era", readFile(d2 / "GestioneFileAP.csc") == orig, cut(readFile(d2 / "GestioneFileAP.csc"), 400))
+
+      # ---- AC-755 (parte di Semplifica): Riprendi/Chiudi, Ferma, un solo riquadro, inglese, testo come testo
+      block:
+        let d = cartellaSm()
+        verificaCo(d, "GestioneFileAP", vuotaSm)
+        var s0 = lanciaCo(d, selGF & "|@b-semplifica|?sm-p1-titolo|?FINE", propSm)
+        s0.finisci()
+        rec("AC-755", "le proposte restano in `FILE.semplifica` finché non si scrive né si chiude", fileExists(d / "GestioneFileAP.csc.semplifica"), "")
+        var s1 = lanciaCo(d, selGF & "|?sm-aperte|!b-semplifica|@sm-riprendi|?sm-p1-titolo|!sm-scrivi|?FINE", propSm)
+        let q1 = sondeCo(s1)
+        rec("AC-755", "riaperta la cartella: «Ci sono proposte… Riprendi · Chiudi»; Riprendi rimostra le carte; «Semplifica» è spenta",
+          q1.len >= 5 and "Ci sono proposte di semplificazione non ancora scritte" in q1[0] and "spento" in q1[1] and "Unisce 2 righe in una" in q1[2] and "spento" in q1[3], cut($q1, 800))
+        s1.finisci()
+        var s2 = lanciaCo(d, selGF & "|@sm-chiudi-aperte|?FINE", propSm)
+        s2.finisci()
+        rec("AC-755", "Chiudi toglie `FILE.semplifica` senza scrivere", not fileExists(d / "GestioneFileAP.csc.semplifica") and readFile(d / "GestioneFileAP.csc").contains("VERSION 0.12"), "")
+        verificaCo(d, "GestioneFileAP", vuotaSm)
+        var s3 = lanciaCo(d, selGF & "|@b-semplifica|@sm-lascia|?FINE", propSm)
+        s3.finisci()
+        rec("AC-755", "Lascia stare toglie `FILE.semplifica` senza scrivere", not fileExists(d / "GestioneFileAP.csc.semplifica") and readFile(d / "GestioneFileAP.csc").contains("VERSION 0.12"), "")
+        let df = cartellaSm()
+        verificaCo(df, "GestioneFileAP", vuotaSm)
+        var sf = lanciaCo(df, selGF & "|>b-semplifica|!b-semplifica|!b-completa|!b-coerenza|?sm-ferma|>sm-ferma|ATTESA|?sm-errore|!b-semplifica|?FINE", propSm, extra = @[("BCDD_FINTO_ATTESA", "20")])
+        let qf = sondeCo(sf)
+        rec("AC-755", "durante la chiamata Semplifica, Completa e Verifica sono spenti e c'è «Ferma»; «Ferma»: «Fermato…», niente file di stato",
+          qf.len >= 6 and "spento" in qf[0] and "spento" in qf[1] and "spento" in qf[2] and "Ferma" in qf[3] and "Fermato. Non è stato scritto niente." in qf[4] and "acceso" in qf[5] and
+          not fileExists(df / "GestioneFileAP.csc.semplifica"), cut($qf, 900))
+        sf.finisci()
+        let de = cartellaSm()
+        var se0 = lanciaCo(de, selGF & "|?b-semplifica-motivo|?FINE", propSm, args = @["--lang", "en"])
+        let qe0 = sondeCo(se0)
+        se0.finisci()
+        verificaCo(de, "GestioneFileAP", vuotaSm)
+        var se = lanciaCo(de, selGF & "|?b-semplifica|@b-semplifica|?sm-p1-titolo|?sm-p2-titolo|?sm-p3-ragione|?sm-p1-dove|?FINE", propSm, args = @["--lang", "en"])
+        let qe = sondeCo(se)
+        rec("AC-755", "con `--lang en`: motivo, bottone, titoli delle carte, proposta non valida e tabella in inglese",
+          qe0.len >= 1 and "Press “Check consistency” first" in qe0[0] and qe.len >= 5 and "Simplify (asks the language model)" in qe[0] and "Merges 2 lines into one" in qe[1] and
+          "Splits gf13 into 3 lines" in qe[2] and "Invalid proposal:" in qe[3] and "Part of the text" in qe[4] and "Goes to" in qe[4], cut($qe0 & $qe, 1100))
+        se.finisci()
+        let di = cartellaSm()
+        verificaCo(di, "GestioneFileAP", vuotaSm)
+        var si = lanciaCo(di, selGF & "|@b-semplifica|?rq-semplifica|\"#scheda-semplifica img|?FINE", imgSm)
+        let qi = sondeCo(si)
+        rec("AC-755", "un testo con `<img …>` dell'LLM si mostra come testo: nessun elemento `img` nel riquadro",
+          qi.len >= 2 and "<img src=x onerror=alert(1)>" in qi[0] and "n=0" in qi[1], cut($qi, 900))
+        si.finisci()
+
+      # ---- «Coerenza»: contrasti con una riga in comune insieme, sotto un titolo con quella riga; `--decide` su un contrasto trovato da un'altra verifica
+      block:
+        let d = cartellaSm()
+        let gruppi = tmpBase / "gruppi_sm.json"
+        writeFile(gruppi, """{"formato": "bcdd-coerenza-1", "contrasti": [
+          {"riga1": "R1", "riga2": "R5", "motivo": "m1", "domanda": "d1"}, {"riga1": "R2", "riga2": "R6", "motivo": "m2", "domanda": "d2"}, {"riga1": "R1", "riga2": "R7", "motivo": "m3", "domanda": "d3"}]}""")
+        verificaCo(d, "GestioneFileAP", gruppi)
+        var s = lanciaCo(d, selGF & "|?co-lette|\"#rq-coerenza > .co-gruppo|?co-k1|?co-k3|?co-k2|\"#rq-coerenza .co-gruppo .cc-carta|?FINE", vuotaSm)
+        let q = sondeCo(s)
+        let t = tuttoCo(s)
+        rec("AC-755", "i contrasti con una riga in comune stanno in un gruppo con titolo («· 2 contrasti»), l'altro resta fuori dai gruppi",
+          q.len >= 6 and "n=1" in q[1] and "· 2 contrasti" in t and "n=2" in q[5], cut($q, 900) & cut(t, 300))
+        s.finisci()
+        let da = cartellaCo()
+        verificaCo(da, "CartellaConfigurazione", rispCo)
+        verificaCo(da, "GestioneFileAP", vuotaCo)
+        var sd = lanciaCo(da, selGF & "|?co-altri|@co-a-k1-no|\"#co-a-k1|?co-esclusi|?FINE", vuotaCo)
+        let qd = sondeCo(sd)
+        let jsonCo = readFile(da / "CartellaConfigurazione.csc.coerenza.json")
+        rec("AC-752", "`--decide` su un contrasto trovato da un'altra verifica: va al file di quella verifica e la carta passa fra gli esclusi",
+          qd.len >= 3 and "Contrasti trovati verificando altre CSC o entità" in qd[0] and "n=0" in qd[1] and "Esclusi (1)" in qd[2] and "\"esito\": \"no\"" in jsonCo, cut($qd, 700) & cut(jsonCo, 300))
+        sd.finisci()
+
+    # ==== AC-757, AC-758, AC-759: correggere senza perdere i contrasti (prima prova dell'operatore) ====
+    block:
+      let casoSm = root / "prove" / "semplifica" / "caso"
+      proc cartellaSm(): string =
+        result = newWd0()
+        for f in walkFiles(casoSm / "*.csc"): copyFile(f, result / f.extractFilename)
+      const selGF = "#alb:GestioneFileAP|#x-GestioneFileAP"
+      let vuotaSm = tmpBase / "vuota_sm.json"
+      writeFile(vuotaSm, """{"formato": "bcdd-coerenza-1", "contrasti": []}""")
+      proc conRegistro(d: string) =
+        ## il registro delle decisioni, con chiusa: con il numero scritto l'approvazione si può confermare
+        writeFile(d / "WORK_REGISTER.md", "| id | tipo | oggetto | stato | fonte autoritativa | prova di chiusura | aperto | ultimo riscontro |\n|---|---|---|---|---|---|---|---|\n| D-23 | decisione | ventitreesima | Chiuso | f | p | 2026 | 2026 |\n")
+      # dodici contrasti nella verifica di GestioneFileAP (le carte spingono giù il modulo): gf12 (R5) perde se vale la riga di fronte, due volte; gli altri non c'entrano
+      let duePerde = tmpBase / "due_perde.json"
+      writeFile(duePerde, """{"formato": "bcdd-coerenza-1", "contrasti": [
+        {"riga1": "R26", "riga2": "R5", "motivo": "m1", "domanda": "d1"}, {"riga1": "R27", "riga2": "R5", "motivo": "m2", "domanda": "d2"}, {"riga1": "R2", "riga2": "R6", "motivo": "m3", "domanda": "d3"},
+        {"riga1": "R2", "riga2": "R7", "motivo": "m4", "domanda": "d4"}, {"riga1": "R2", "riga2": "R8", "motivo": "m5", "domanda": "d5"}, {"riga1": "R3", "riga2": "R6", "motivo": "m6", "domanda": "d6"},
+        {"riga1": "R3", "riga2": "R7", "motivo": "m7", "domanda": "d7"}, {"riga1": "R3", "riga2": "R8", "motivo": "m8", "domanda": "d8"}, {"riga1": "R4", "riga2": "R6", "motivo": "m9", "domanda": "d9"},
+        {"riga1": "R4", "riga2": "R7", "motivo": "m10", "domanda": "d10"}, {"riga1": "R4", "riga2": "R8", "motivo": "m11", "domanda": "d11"}, {"riga1": "R9", "riga2": "R10", "motivo": "m12", "domanda": "d12"}]}""")
+
+      # ---- AC-757: senza verifica propria il riquadro mostra i contrasti che la riguardano; «Torna ai contrasti di X» riporta al riquadro di partenza
+      block:
+        let d = cartellaCo()
+        verificaCo(d, "CartellaConfigurazione", rispCo)
+        var s = lanciaCo(d, selCo & "|@co-k1-vale-1|@co-k1-correggi|?scheda-coerenza-cont|?co-torna-CartellaConfigurazione|?co-mostra|\"#rq-coerenza .cc-carta|@co-mostra|?co-altri|\"#co-stato|@co-torna-CartellaConfigurazione|?scheda-nome|?co-k1|?FINE", rispCo)
+        let q = sondeCo(s)
+        rec("AC-757", "«Correggi gf25…» porta su GestioneFileAP, che non ha verifica propria: contatore «Contrasti: 1», il riquadro (ridotto con il modulo aperto, poi per intero con «Mostra») con il contrasto di CartellaConfigurazione, niente stato né righe lette",
+          q.len >= 7 and "Contrasti: 1" in q[0] and "Torna ai contrasti di CartellaConfigurazione" in q[1] and "Mostra" in q[2] and "n=0" in q[3] and
+          "Contrasti trovati verificando altre CSC o entità" in q[4] and "n=0" in q[5], cut($q, 900))
+        rec("AC-757", "«Torna ai contrasti di CartellaConfigurazione» apre la Scheda di partenza con la carta del contrasto",
+          q.len >= 8 and "CartellaConfigurazione" in q[6] and "visibile" in q[7] and "Cancellato dal menu File" in q[7], cut($q, 1200))
+        s.finisci()
+
+      # ---- AC-758: due decisioni sulla stessa riga perdente: una frase con tutte e due; il modulo della riga con i due testi; decidere non sposta le carte
+      block:
+        let d = cartellaSm()
+        verificaCo(d, "GestioneFileAP", duePerde)
+        let clic = selGF & "|\"#rq-coerenza .cc-carta|@co-k1-vale-1|\"#rq-coerenza .cc-carta|@co-k2-vale-1|\"#rq-coerenza .cc-carta|@co-k1-correggi|@f-ok|ATTESA|\"#co-sopra .co-testo|?co-sopra-1|<#scheda>#co-sopra|<#scheda>#scheda-modulo label|\"#rq-coerenza .cc-carta|?co-mostra|?FINE"
+        var s = lanciaCo(d, clic, vuotaSm)
+        let q = sondeCo(s)
+        rec("AC-758", "decidere non sposta le carte: dodici carte, e l'ordine è lo stesso prima e dopo ogni scelta",
+          q.len >= 3 and "n=12" in q[0] and q[0] == q[1] and q[1] == q[2], cut($q, 700))
+        let nuovo = readFile(d / "GestioneFileAP.csc")
+        rec("AC-758", "la frase della versione nomina le due righe che prevalgono (una sola frase)",
+          "-- VERSION 0.13: gf12 corretta: prevalgono ac1c e ac1e di GestioneConfigurazione" in nuovo, cut(nuovo, 500))
+        rec("AC-758", "scritta la versione il modulo di gf12 è aperto, con sopra i testi interi delle due righe che prevalgono",
+          q.len >= 5 and "n=2" in q[3] and "GUARANTEE ac1c" in q[4], cut($q, 1200))
+        # la posizione vera, dopo l'arrivo dei dati: con più di dieci contrasti il modulo non deve finire sotto le carte
+        proc voce(r: string): int =
+          let i = r.find("voce=")
+          if i < 0: return -99999
+          var j = i + 5
+          var n = ""
+          while j < r.len and (r[j].isDigit or r[j] == '-'): n.add r[j]; inc j
+          if n.len == 0: -99999 else: parseInt(n)
+        rec("AC-758", "scritta la versione, con almeno dieci contrasti, il testo che prevale e il primo campo del modulo sono dentro la parte visibile della Scheda (e il riquadro Coerenza è ridotto)",
+          q.len >= 9 and voce(q[5]) >= 0 and voce(q[5]) < 400 and voce(q[6]) >= 0 and voce(q[6]) < 700 and "n=0" in q[7] and "visibile" in q[8] and "Mostra" in q[8], cut($q, 1500))
+        s.finisci()
+        let d2 = cartellaSm()
+        verificaCo(d2, "GestioneFileAP", duePerde)
+        var sa = lanciaCo(d2, selGF & "|@co-k1-vale-1|@co-k1-correggi|@f-annulla|\"#co-sopra|\"#scheda-modulo:not([hidden])|?FINE", vuotaSm)
+        let qa = sondeCo(sa)
+        rec("AC-758", "se la persona annulla la nuova versione non si apre niente",
+          qa.len >= 2 and "n=0" in qa[0] and "n=0" in qa[1] and "VERSION 0.12" in readFile(d2 / "GestioneFileAP.csc"), cut($qa, 500))
+        sa.finisci()
+
+      # ---- AC-759: approvare la riga senza cambiarla mostra l'avviso e si può confermare; cambiato il testo l'avviso non c'è più
+      block:
+        let d = cartellaSm()
+        conRegistro(d)
+        verificaCo(d, "GestioneFileAP", duePerde)
+        var s = lanciaCo(d, selGF & "|@co-k1-vale-1|@co-k2-vale-1|@co-k1-correggi|@f-ok|@f-approva|ATTESA|?ap-contrasti|!a-ok|=a-num:D-23|!a-ok|<#scheda>#ap-contrasti|?co-mostra|?FINE", vuotaSm)
+        let q = sondeCo(s)
+        rec("AC-759", "approvare gf12 senza cambiarla: «gf12 è ancora in contrasto con ac1c…, ac1e…: il testo non è cambiato dopo la tua scelta», e con il numero si può confermare",
+          q.len >= 3 and "visibile" in q[0] and "gf12 è ancora in contrasto con ac1c e ac1e di GestioneConfigurazione: il testo non è cambiato dopo la tua scelta" in q[0] and
+          "acceso" in q[2], cut($q, 900))
+        var vap = -99999
+        let ia = if q.len > 4: q[3].find("voce=") else: -1
+        if ia >= 0:
+          var n = ""
+          var j = ia + 5
+          while j < q[3].len and (q[3][j].isDigit or q[3][j] == '-'): n.add q[3][j]; inc j
+          if n.len > 0: vap = parseInt(n)
+        rec("AC-759", "con almeno dieci contrasti l'avviso rosso dell'approvazione è dentro la parte visibile della Scheda, e il riquadro Coerenza è ridotto",
+          q.len >= 5 and vap >= 0 and vap < 450 and "visibile" in q[4] and "Mostra" in q[4], cut($q, 900))
+        s.finisci()
+        # il testo cambiato fuori dopo la scelta: i contrasti diventano `cambiato`, niente avviso (approvazione di più righe, dall'elenco)
+        let d2 = cartellaSm()
+        verificaCo(d2, "GestioneFileAP", duePerde)
+        var s2 = lanciaCo(d2, selGF & "|@co-k1-vale-1|@co-k2-vale-1|@co-k1-correggi|@f-ok|?FINE", vuotaSm)
+        s2.finisci()
+        writeFile(d2 / "GestioneFileAP.csc", readFile(d2 / "GestioneFileAP.csc").replace("Con «Salva in un archivio e svuota…» confermata", "Con «Salva in un archivio e svuota…» una volta confermata"))
+        var s3 = lanciaCo(d2, selGF & "|?co-k1-cambiato|@a-sel-gf12|?ap-contrasti|?FINE", vuotaSm)
+        let q3 = sondeCo(s3)
+        rec("AC-759", "dopo il cambiamento del testo la carta dice «cambiato» e l'approvazione di gf12 dall'elenco non ha l'avviso",
+          q3.len >= 2 and "Una delle due righe è cambiata" in q3[0] and "visibile" notin q3[1], cut($q3, 800))
+        s3.finisci()
+
+      # ---- AC-760: il modulo di una promessa accetta i testi lunghi del caso reale (gf12: 941 caratteri, verifica 563; gf14: 1560, verifica 790) e si corregge davvero
+      block:
+        proc rigaPromessa(raw, id: string): (string, string, int) =
+          ## (frase, verifica, numero della riga) di GUARANTEE `id` nel file
+          let l = raw.splitLines()
+          for i, x in l:
+            if x.strip.startsWith("GUARANTEE " & id & " ") and "VERBAL \"" in x:
+              let a = x.find("VERBAL \"") + 8
+              let v = l[i + 1]
+              return (x[a ..< x.rfind('"')], v[v.find('"') + 1 ..< v.rfind('"')], i + 1)
+        let base760 = readFile(casoSm / "GestioneFileAP.csc")
+        let (f12, v12, _) = rigaPromessa(base760, "gf12")
+        let (f14, v14, n14) = rigaPromessa(base760, "gf14")
+        let nuovo12 = f12.replace("lascia calibrations/ e ", "")
+        rec("AC-760", "la fixture ha le righe del caso reale: gf12 di 941 caratteri (verifica 563), gf14 di 1560 (verifica 790), senza `|` che spezzi la prova",
+          f12.runeLen == 941 and v12.runeLen == 563 and f14.runeLen == 1560 and v14.runeLen == 790 and nuovo12 != f12 and '|' notin f12 & f14, $f12.runeLen & " " & $v12.runeLen & " " & $f14.runeLen & " " & $v14.runeLen)
+        # il percorso dell'operatore: «Correggi gf12…», la versione, nel modulo cambia davvero il testo, salva
+        let d = cartellaSm()
+        conRegistro(d)
+        verificaCo(d, "GestioneFileAP", duePerde)
+        var s = lanciaCo(d, selGF & "|@co-k1-vale-1|@co-k2-vale-1|@co-k1-correggi|@f-ok|ATTESA|?e-f-frase|?e-f-chi|=f-frase:" & nuovo12 & "|?e-f-frase|@f-ok|?FINE", vuotaSm)
+        let q = sondeCo(s)
+        let dopo = readFile(d / "GestioneFileAP.csc")
+        let (fd, vd, _) = rigaPromessa(dopo, "gf12")
+        rec("AC-760", "nel modulo di gf12 (941 caratteri) il testo si cambia senza messaggi d'errore e «Salva» scrive: il .csc ha il testo nuovo e la verifica intatta",
+          q.len >= 3 and q[0].strip.endsWith("visibile") and q[2].strip.endsWith("visibile") and fd == nuovo12 and vd == v12, cut($q & " | " & fd, 700))
+        let chk = runExe(bcdd, @["check", "--dir", ".", "GestioneFileAP.csc"], d)
+        rec("AC-760", "bcdd check sul risultato: nessun errore", chk.code == 0 and ("nessun errore" in chk.output or "no errors" in chk.output), cut(chk.output))
+        s.finisci()
+        # riaperta la finestra: i contrasti di gf12 risultano «cambiato» e l'approvazione di gf12 non avvisa
+        var s2 = lanciaCo(d, selGF & "|?co-k1-cambiato|@a-sel-gf12|?ap-contrasti|?FINE", vuotaSm)
+        let q2 = sondeCo(s2)
+        rec("AC-760", "dopo la correzione i contrasti di gf12 risultano «cambiato» e l'approvazione non avvisa",
+          q2.len >= 2 and "Una delle due righe è cambiata" in q2[0] and "visibile" notin q2[1], cut($q2, 600))
+        s2.finisci()
+        # gf14 (1560 caratteri), da approvare: il testo si accorcia (si può) e si allunga (il limite è la sua lunghezza, detto nel messaggio)
+        let d3 = cartellaSm()
+        let l14 = base760.splitLines()[n14 - 1]
+        var raw3 = base760.replace(l14, "  GUARANTEE gf14 STATUS HYPOTHESIS: VERBAL \"" & f14 & "\"")
+        writeFile(d3 / "GestioneFileAP.csc", raw3)
+        let corto14 = f14[0 ..< f14.rfind(' ')]
+        let lungo14 = f14 & " e ancora un pezzo"
+        var s3 = lanciaCo(d3, "#alb:GestioneFileAP|#x-GestioneFileAP|#r-" & $n14 & "|=f-frase:" & lungo14 & "|?e-f-frase|=f-frase:" & corto14 & "|?e-f-frase|@f-ok|?FINE", vuotaSm)
+        let q3 = sondeCo(s3)
+        let (f3, v3, _) = rigaPromessa(readFile(d3 / "GestioneFileAP.csc"), "gf14")
+        rec("AC-760", "gf14 (1560): più lunga di com'è il modulo dice «al massimo 1560 caratteri»; accorciata si salva e la verifica resta",
+          q3.len >= 2 and "al massimo 1560 caratteri" in q3[0] and q3[1].strip.endsWith("visibile") and f3 == corto14 and v3 == v14, cut($q3 & " | " & $f3.runeLen, 700))
+        s3.finisci()
+
+    if getEnv("BCDD_TESTEDITOR_SOLO") == "coerenza":
+      spegni(xvfb)
+      acOrder.sort(proc(a, b: string): int = cmp(a, b))
+      var tp, ta = 0
+      for ac in acOrder:
+        tp += acPass[ac]
+        ta += acTotal[ac]
+        echo align(ac, 5) & "  " & (if acPass[ac] == acTotal[ac]: "PASS " else: "FAIL ") & $acPass[ac] & "/" & $acTotal[ac]
+        for dd in details[ac]: echo "        - " & dd
+      echo "controlli (solo coerenza): " & $tp & "/" & $ta
+      removeDir(tmpBase)
+      quit(if tp == ta: 0 else: 1)
+
 
 # 080:5:1 AC-184: bcdd senza GTK
 block:
@@ -2366,8 +2869,8 @@ block:
   for w in ["setTimeout", "setInterval", "requestAnimationFrame"]:
     if w in js0: vietateEd.add "pagina.js: " & w
   rec("AC-214", "nei sorgenti di editor/ nessun timer, osservatore di file, refine, ratify, claude, osproc", vietateEd.len == 0, vietateEd.join(", "))
-  rec("AC-214", "in tutte le sessioni l'editor ha lanciato solo check, save, new, refine e ratify (refine solo con --json, controllato in AC-218)",
-    azioniViste.len >= 3 and azioniViste.allIt(it in ["check", "save", "new", "refine", "ratify"]), $azioniViste)
+  rec("AC-214", "in tutte le sessioni l'editor ha lanciato solo check, save, new, refine, ratify, consistency e simplify (refine solo con --json, controllato in AC-218)",
+    azioniViste.len >= 3 and azioniViste.allIt(it in ["check", "save", "new", "refine", "ratify", "consistency", "simplify"]), $azioniViste)
 
 # 080:8:1 A-14 BCDD 1.0-beta: lista delle parole, colorazione, contrasto, forma 5, forme concrete, piano di prova, profili, rapporto
 # Cartelle congelate in editor/prove/w12/ (mai casi vivi); le prove con la finestra usano tests/bcdd_prova.
@@ -2592,8 +3095,10 @@ block lingue:
     var fonte = ""
     for f in walkFiles(fixLingue / "*.csc"): fonte.add readFile(f) & "\n"
     let noti = ["light", "hall", "lamp", "ghost", "absent", "camera", "g1", "g2", "g2a", "press"].toHashSet
-    proc firma(t: string): seq[string] =
+    proc firma(t0: string): seq[string] =
       ## i numeri e le parole che stanno nei file (nomi, id), nell'ordine in cui compaiono
+      ## il motivo scritto sotto «Semplifica» («Press “Check consistency” first») contiene la parola `press`, che qui è anche il nome di un elemento: non è un identificativo
+      let t = t0.replace("Press “Check consistency” first", "")
       for w in t.splitWhitespace():
         for p in paroleDi(w): (if p in noti and p.len > 1: result.add p)
         var num = ""
@@ -2638,8 +3143,8 @@ block lingue:
       l.len >= 4 and l.allIt(it.startsWith("--lang en ")) and l.anyIt(" check " in it) and l.anyIt(" save " in it), $l)
     s.finisci()
     let fin = readFile(root / "editor" / "edfinestra.nim")
-    rec("L-E2", "i due punti di lancio (sincrono e refine) costruiscono gli argomenti con --lang e la lingua effettiva",
-      fin.count("@[programma, \"--lang\", $lingua] & args") == 2, "")
+    rec("L-E2", "i tre punti di lancio (sincrono, refine, e quello comune di consistency e simplify) costruiscono gli argomenti con --lang e la lingua effettiva",
+      fin.count("@[programma, \"--lang\", $lingua] & args") == 3, "")
 
   # --- L-E3: la scelta nell'interfaccia, la scelta ricordata, le precedenze
   block:
@@ -7751,6 +8256,8 @@ block w40:
     writeFile(wd / "est" / "esterna" / "Est1.csc", "CSC Est1 VERSION 0.1\n  PURPOSE \"fuori\"\nEND\n")
     let note = "{ \"forma\": \"bcdd-note\", \"versione\": 1, \"note\": [] }\n"
     writeFile(kit / "Amplificatore.csc.notes.json", note)
+    let domQ41 = "{\n  \"forma\": \"bcdd-domande\",\n  \"versione\": 1,\n  \"domande\": []\n}\n"          # il file delle domande tenute segue il .csc
+    writeFile(kit / "Amplificatore.csc.domande.json", domQ41)
     writeFile(kit / "Misura.csc.prima", "vecchio\n")
     writeFile(kit / "Misura.csc.giro", "giro\n")
     writeFile(kit / "Misura.csc.dialogo", "dialogo\n")
@@ -7763,6 +8270,7 @@ block w40:
     rec("AC-704", "la sottocartella aperta va allo stesso percorso (`sotto/`, con anche il nome doppio `Misura.csc`), quella fuori dalla principale in `esterna/`",
       r.len == 1 and r[0]["fase"].getStr == "fatto" and solo(dest / "sotto", "*.csc").len == 3 and fileExists(dest / "sotto" / "Misura.csc") and fileExists(dest / "esterna" / "Est1.csc") and solo(dest, "*.csc").len == 30, cut($r, 400) & $elenco(dest))
     rec("AC-704", "le note `NOME.csc.notes.json` sono copiate byte per byte", fileExists(dest / "Amplificatore.csc.notes.json") and readFile(dest / "Amplificatore.csc.notes.json") == note, "")
+    rec("AC-Q41", "il file delle domande tenute `NOME.csc.domande.json` è copiato byte per byte accanto al `.csc` copiato", fileExists(dest / "Amplificatore.csc.domande.json") and readFile(dest / "Amplificatore.csc.domande.json") == domQ41, "")
     rec("AC-704", "`.prima`, `.giro`, `.dialogo`, i documenti, i file nascosti e i file di altre cartelle non sono copiati",
       not fileExists(dest / "Misura.csc.prima") and not fileExists(dest / "Misura.csc.giro") and not fileExists(dest / "Misura.csc.dialogo") and not fileExists(dest / "README.txt") and not fileExists(dest / ".nascosto") and not fileExists(dest / "sotto" / "nota.txt"), $elenco(dest))
     rec("AC-704", "un file non UTF-8 non è copiato ed è elencato nel messaggio", not fileExists(dest / "Rotto.csc") and r.len == 1 and "Non copiati, perché bcdd non li legge:" in r[0]["testo"].getStr and "Rotto.csc" in r[0]["testo"].getStr, cut($r, 400))
@@ -8052,7 +8560,7 @@ block w41:
         q.len >= 8 and "Nuova versione di Misura.csc…" in q[4] and "Nuova versione di Misura" in q[5] and "scelto=true" in q[6] and "Anche i file collegati" notin q[5], cut($q[min(6, q.len - 1) .. ^1], 700))
       let r2 = runExe(bcddProva, @["rename", "Misura.csc", "--dir", ".", "--dry-run", "--json", "csc", "Misura", "Misurazione"], d)
       rec("AC-713", "dopo la scrittura: l'esito dice «Ora si può ripetere: rinominare Misura in Misurazione.» e `bcdd rename --dry-run` non riporta più bloccanti",
-        q.len >= 8 and "Ora si può ripetere: rinominare Misura in Misurazione." in q[7] and r2.code == 0 and "\"bloccanti\": []" in r2.output.replace("\"bloccanti\":[]", "\"bloccanti\": []"), cut(r2.output, 400))
+        q.len >= 8 and "Ora si può ripetere: rinominare Misura in Misurazione." in q[7] and r2.code == 0 and "\"bloccanti\": []" in r2.output.replace("\"bloccanti\":[]", "\"bloccanti\": []"), "codice " & $r2.code & "; errore: " & cut(r2.errout, 300) & "; uscita: " & cut(r2.output, 400) & "; esito: " & (if q.len >= 8: cut(q[7], 200) else: "assente"))
       s.finisci()
 
       # Scollega non è mai bloccata: nessuna offerta, né nel messaggio né nel modulo (`scollega_passaggio` di `Misura` dalla parte `computer` di `Kit1a`)
@@ -8151,7 +8659,14 @@ block w41:
 block w42:
   let rf = root / "prove" / "f2" / "refine"
   let fintoLlm = root / "prove" / "f2" / "ULlmFinto.sh"
-  let lunga = rf / "risposte" / "w42_lunga.json"
+  let lungaOrig = rf / "risposte" / "w42_lunga.json"
+  # W-48: il limite è 500; la fissa da 471 caratteri (usata anche da tbcdd) ora è valida: si prova con una copia temporanea da 501
+  let lunga = getTempDir() / "w48_editor_501.json"
+  block:
+    var j = parseJson(readFile(lungaOrig))
+    let base = j["proposte"][1]["verifica_testo"].getStr
+    j["proposte"][1]["verifica_testo"] = %(base & "x".repeat(501 - base.len))
+    writeFile(lunga, $j)
   let lampada42 = "ENTITY Lampada VERSION 0.1\n  PURPOSE \"La lampada\"\n  OFFERS Luce\nEND\n"
   proc cartella42(file = "Luce.csc"): string =
     result = newWd0()
@@ -8183,7 +8698,7 @@ block w42:
     p.close()
   proc lanciRefine42(s: Sess): seq[string] = righe(s.lanci).filterIt(it.startsWith("refine "))
   let lungaJ = parseJson(readFile(lunga))
-  let verLunga = lungaJ["proposte"][1]["verifica_testo"].getStr           # 471 caratteri nella risposta; bcdd la manda intera in `verifica_testo_intero`
+  let verLunga = lungaJ["proposte"][1]["verifica_testo"].getStr           # 501 caratteri nella risposta (copia temporanea); bcdd la manda intera in `verifica_testo_intero`
   let corta = "l'operatore, con un cronometro"
 
   # ---- AC-724 (W42-9): la riga non valida si vede per intero, col campo che sfora segnato
@@ -8193,26 +8708,26 @@ block w42:
     let q = sonde42(s2)
     rec("AC-724", "tre carte: una valida e due scartate; la frase e la verifica della scartata per la lunghezza sono per intero, senza «…»",
       q.len >= 4 and q[0].count("Riga proposta") == 3 and verLunga in q[0] and "…" notin q[0], cut($q, 500))
-    rec("AC-724", "il campo che sfora è `verifica_testo` e vale 471 caratteri esatti", q.len >= 4 and q[1].len > 0 and q[1].endsWith(verLunga) and verLunga.len == 471, $q.len)
-    rec("AC-724", "la nota dice «471 caratteri, al più 300»; la proposta scartata per un altro motivo (id già usato) non ha nota di lunghezza",
-      q.len >= 4 and "471 caratteri, al più 300" in q[2], cut($q, 500))
+    rec("AC-724", "il campo che sfora è `verifica_testo` e vale 501 caratteri esatti", q.len >= 4 and q[1].len > 0 and q[1].endsWith(verLunga) and verLunga.len == 501, $q.len)
+    rec("AC-724", "la nota dice «501 caratteri, al più 500»; la proposta scartata per un altro motivo (id già usato) non ha nota di lunghezza",
+      q.len >= 4 and "501 caratteri, al più 500" in q[2], cut($q, 500))
     rec("AC-724", "la ragione ha le parole della pagina («Questa riga proposta non si può accettare così. Motivo: …»)", q.len >= 1 and "Questa riga proposta non si può accettare così. Motivo:" in q[0], cut($q, 400))
     s2.finisci()
 
   # ---- AC-725 (W42-10): il modulo «Modifica e accetta»
   block:
     let d = cartella42()
-    let x301 = "x".repeat(301)
-    let x300 = "x".repeat(300)
-    let clic = "#c-Luce|@b-completa|@c-mod-p2|?c-modulo-p2|!c-ok-p2|=c-m-p2-verifica_testo:" & x301 & "|!c-ok-p2|=c-m-p2-verifica_testo:" & x300 & "|!c-ok-p2|" &
+    let x501 = "x".repeat(501)
+    let x500 = "x".repeat(500)
+    let clic = "#c-Luce|@b-completa|@c-mod-p2|?c-modulo-p2|!c-ok-p2|=c-m-p2-verifica_testo:" & x501 & "|!c-ok-p2|=c-m-p2-verifica_testo:" & x500 & "|!c-ok-p2|" &
       "@c-annulla-p2|?c-modulo-p2|?c-int-p2-verifica_testo|?FINE"
     var s = lancia42(d, clic, lunga)
     let q = sonde42(s)
     rec("AC-725", "il modulo si apre compilato, con l'id («Nome breve: g2b») e la riga che precisa («Precisa la promessa g2») non modificabili",
       q.len >= 7 and "Nome breve: g2b (non si cambia)" in q[0] and "Precisa la promessa g2 (non si cambia)" in q[0] and "Accetta questa riga" in q[0] and "Annulla" in q[0], cut($q, 500))
-    rec("AC-725", "con la verifica di 471 e di 301 caratteri «Accetta questa riga» è spento; con 300 si accende",
+    rec("AC-725", "con la verifica di 501 caratteri (la riga com'è e un testo da 501) «Accetta questa riga» è spento; con 500 si accende",
       q.len >= 7 and q[1] == "c-ok-p2 spento" and q[2] == "c-ok-p2 spento" and q[3] == "c-ok-p2 acceso", $q)
-    rec("AC-725", "Annulla chiude il modulo e la proposta è com'era (la verifica intera di 471 caratteri)", q.len >= 7 and "assente" in q[4] and q[5].endsWith(verLunga), cut($q, 400))
+    rec("AC-725", "Annulla chiude il modulo e la proposta è com'era (la verifica intera di 501 caratteri)", q.len >= 7 and "assente" in q[4] and q[5].endsWith(verLunga), cut($q, 400))
     s.finisci()
 
   # ---- AC-726 (W42-11): un giro completo, il file è quello dell'oracolo; «Torna indietro» rimette tutto
@@ -8228,7 +8743,7 @@ block w42:
     rec("AC-726", "Luce.csc scritto dalla finestra è quello dell'oracolo (`bcdd_prova refine` a mano), riga per riga; il dialogo pure",
       leggiSe(d / "Luce.csc").splitLines() == leggiSe(o / "Luce.csc").splitLines() and leggiSe(d / "Luce.csc.dialogo") == leggiSe(o / "Luce.csc.dialogo") and
       "g2b DETAILS g2" in leggiSe(d / "Luce.csc") and "g2a DETAILS g2" in leggiSe(d / "Luce.csc") and "Un'altra frase" notin leggiSe(d / "Luce.csc"), cut(leggiSe(d / "Luce.csc"), 900))
-    rec("AC-726", "il tempo 3 è uno solo (`--accept`), nessun save; il file ha la verifica corta, non quella di 471 caratteri", lanciRefine42(s).len == 2 and lanciRefine42(s)[1].endsWith("--json --accept Luce.csc") and azioniLanci(s).count("save") == 0 and "operatore, con un cronometro, misurando" notin leggiSe(d / "Luce.csc"), $azioniLanci(s))
+    rec("AC-726", "il tempo 3 è uno solo (`--accept`), nessun save; il file ha la verifica corta, non quella di 501 caratteri", lanciRefine42(s).len == 2 and lanciRefine42(s)[1].endsWith("--json --accept Luce.csc") and azioniLanci(s).count("save") == 0 and "operatore, con un cronometro, misurando" notin leggiSe(d / "Luce.csc"), $azioniLanci(s))
     s.finisci()
     let d2 = cartella42()
     let clic2 = clic.replace("|?FINE", "|@b-annulla|@f-ok|?FINE")
@@ -8372,6 +8887,298 @@ block w42:
     s.finisci()
 
 
+# ==== AC-Q30..AC-Q42: le domande dell'LLM tenute per dopo; W-49: la Scheda scorre in alto dopo la scrittura di Completa ====
+# Solo `tests/bcdd_prova`, `tests/bcdd-editor_prova` e l'LLM finto (`prove/f2/ULlmFinto.sh`): mai il `bcdd` di release, mai l'LLM vero.
+if xvfbOk:
+  block w47:
+    let rf47 = root / "prove" / "f2" / "refine"
+    let fintoLlm47 = root / "prove" / "f2" / "ULlmFinto.sh"
+    let tre47 = root / "prove" / "w47" / "tre_domande.json"             # tre domande (la 1 con tre scelte), nessuna proposta
+    let seconda47 = rf47 / "risposte" / "buona_seconda.json"            # due proposte valide (p1, p2): la seconda chiamata e il giro di risposta
+    let lampada47 = "ENTITY Lampada VERSION 0.1\n  PURPOSE \"La lampada\"\n  OFFERS Luce\nEND\n"
+    proc cartella47(): string =
+      result = newWd0()
+      copyFile(rf47 / "Luce.csc", result / "Luce.csc")
+      writeFile(result / "Lampada.csc", lampada47)
+    proc env47(s: Sess, prima = tre47): seq[(string, string)] =
+      createDir s.dir / "aux"
+      @[("BCDD_LLM", fintoLlm47), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_REGISTRO", s.dir / "chiamate.tsv"),
+        ("BCDD_FINTO_CONTA", s.dir / "aux" / "conta"), ("BCDD_FINTO_RISPOSTA", prima), ("BCDD_FINTO_RISPOSTA_2", seconda47),
+        ("BCDD_FINTO_RICHIESTA_2", s.dir / "aux" / "ric2")]
+    proc sonde47(s: Sess): seq[string] = leggiSe(s.trace).splitLines().filterIt("sonda Q:" in it).mapIt(it[it.find("sonda Q:") + 8 .. ^1])
+    proc lancia47(d, clic: string, extra: seq[(string, string)] = @[], args: seq[string] = @[], dim = "", prima = tre47, prepara: proc (s: Sess) = nil): Sess =
+      result = nuovaSessione()
+      if prepara != nil: prepara(result)
+      var ex = env47(result, prima) & @[("BCDD_EDITOR_PROVA_CLIC", clic)] & extra
+      if dim.len > 0: ex.add ("BCDD_EDITOR_PROVA_DIM", dim)
+      result.avviaEditor(args & @["--dir", d, "Lampada"], root, ex)
+      discard attendi(result.trace, "sonda Q:FINE", 90)
+      sleep(500)
+      raccogli(result)
+    proc tuttePagine47(s: Sess): string =
+      for f in walkFiles(s.trace & ".pagina.*"): result.add readFile(f) & "\n"
+    proc ultimaPagina47(s: Sess): string =
+      var n = 0
+      for f in walkFiles(s.trace & ".pagina.*"): n = max(n, parseInt(f.splitFile.ext[1 .. ^1]))
+      paginaN(s, n)
+    proc lanciRefine47(s: Sess): seq[string] = righe(s.lanci).filterIt(it.startsWith("refine "))
+    proc stdin47(args: seq[string], cwd: string, env: StringTableRef, input: string) =
+      let p = startProcess(bcddProva, workingDir = cwd, args = args, env = env, options = {})
+      p.inputStream.write(input)
+      p.inputStream.close()
+      discard p.outputStream.readAll()
+      discard p.waitForExit()
+      p.close()
+    proc prepara47(d: string, lasciaAperto = false) =
+      ## il giro del caso dello screenshot, a mano con `bcdd_prova`: tre domande, risposta alla 1, «Tieni per dopo» sulla 2 e sulla 3 (nel file: q1 e q2)
+      let aux = d & ".aux"
+      createDir aux
+      let env = envPulito(@[("BCDD_LLM", fintoLlm47), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_FINTO_CONTA", aux / "conta"),
+        ("BCDD_FINTO_RISPOSTA", tre47), ("BCDD_FINTO_RISPOSTA_2", seconda47)])
+      discard runExe(bcddProva, @["refine", "--json", "Luce.csc", "--csc", "Luce"], d, env)
+      stdin47(@["refine", "--json", "--answers", "Luce.csc"], d, env, """{"risposte":[{"n":1,"scelta":2},{"n":2,"dopo":true},{"n":3,"dopo":true}]}""")
+      if not lasciaAperto: discard runExe(bcddProva, @["refine", "--json", "--cancel", "Luce.csc"], d, env)
+    let q1Testo = "Una pressione a luce accesa fa ripartire il tempo da capo?"
+    let q2Testo = "Dopo un'interruzione della corrente la luce riparte spenta?"
+    let q0Testo = "Dopo quanto tempo senza pressioni la luce si deve spegnere?"
+    proc domandeIds(d: string): seq[string] =
+      let f = d / "Luce.csc.domande.json"
+      if not fileExists(f): return @[]
+      for x in parseJson(readFile(f))["domande"]: result.add x["id"].getStr
+
+    # ---- AC-Q30, AC-Q31: passo 2, «Tieni per dopo», «Annulla», Avanti; riquadro e contatore dopo il tempo 2
+    block:
+      let d = cartella47()
+      let clic = "#c-Luce|@b-completa|@c-dopo-2|?scheda-completa|!c-dopo-2|@c-dopo-annulla-2|?scheda-completa|@c-dopo-2|@c-dopo-3|@c-scelta-1-2|@c-avanti|@b-ricarica|?scheda-domande|?scheda-domande-cont|?FINE"
+      var s = lancia47(d, clic)
+      let q = sonde47(s)
+      rec("AC-Q30", "la sessione risponde a tutte le sonde", q.len >= 6, $q.len & " " & cut(leggiSe(s.dir / "errori")) & " " & cut(leggiSe(s.trace), 600))
+      rec("AC-Q31", "«Tieni per dopo» riduce la carta a una riga con «Tenuta per dopo» e «Annulla»", q.len >= 2 and "Tenuta per dopo" in q[0] and "Annulla" in q[0] and "assente" in q[1], cut($q, 400))
+      rec("AC-Q31", "dopo «Annulla» la domanda torna com'era (le sue scelte, «Tieni per dopo»); le altre due non erano tenute", q.len >= 4 and "Tenuta per dopo" notin q[2] and q0Testo in q[2] and "Tieni per dopo" in q[2], cut($q, 600))
+      let ric2 = leggiSe(s.dir / "aux" / "ric2")
+      rec("AC-Q30", "la seconda richiesta all'LLM porta solo la domanda 1 con la sua risposta (le tenute non vanno)", q0Testo in ric2 and q1Testo notin ric2 and q2Testo notin ric2, cut(ric2, 200))
+      rec("AC-Q30", "i refine sono: tempo 1, tempo 2 (--answers); il file delle domande ha le domande 2 e 3 (q1, q2), con i testi della risposta finta",
+        lanciRefine47(s).len == 2 and lanciRefine47(s)[1].endsWith("--json --answers Luce.csc") and domandeIds(d) == @["q1", "q2"] and
+        q1Testo in leggiSe(d / "Luce.csc.domande.json") and q2Testo in leggiSe(d / "Luce.csc.domande.json"), $lanciRefine47(s) & " " & $domandeIds(d))
+      rec("AC-Q30", "il riquadro «Domande tenute per dopo (2)» ha le due domande, «Rispondi» e «Scarta»; il contatore dice 2",
+        q.len >= 6 and "Domande tenute per dopo (2)" in q[3] and q1Testo in q[3] and q2Testo in q[3] and "Rispondi" in q[3] and "Scarta" in q[3] and "Chiedi all'LLM con queste risposte (0)" in q[3] and
+        "visibile" in q[4] and "Domande tenute per dopo: 2" in q[4], cut($q, 700))
+      rec("AC-Q30", "la striscia d'esito dice «2 domande tenute per dopo»", "2 domande tenute per dopo" in tuttePagine47(s), "")
+      rec("AC-Q30", "la finestra non ha scritto il .csc (nessun save), che è ancora com'era", azioniLanci(s).count("save") == 0 and readFile(d / "Luce.csc") == readFile(rf47 / "Luce.csc"), $azioniLanci(s))
+      s.finisci()
+
+    # ---- AC-Q32: il caso dello screenshot: il file cambia durante il passo 2 (l'LLM lo tocca alla seconda chiamata), poi Avanti
+    block:
+      let d = cartella47()
+      let clic = "#c-Luce|@b-completa|@c-dopo-2|@c-dopo-3|@c-scelta-1-2|@c-avanti|@b-ricarica|?scheda-domande|?FINE"
+      var s = lancia47(d, clic, @[("BCDD_FINTO_TOCCA", d / "Luce.csc")])
+      let q = sonde47(s)
+      let pag = tuttePagine47(s)
+      rec("AC-Q32", "il messaggio di `file_cambiato` come oggi («Il file è cambiato mentre aspettavo l'LLM: non ho scritto niente»)", "Il file è cambiato mentre aspettavo l'LLM: non ho scritto niente" in pag, cut(ultimaPagina47(s)[max(0, ultimaPagina47(s).find("Completa il")) .. ^1], 700) & " | " & cut(righe(s.lanci).join(";"), 300) & leggiSe(d / "Luce.csc.giro")[0 .. min(200, leggiSe(d / "Luce.csc.giro").len - 1)])
+      rec("AC-Q32", "il riquadro ha le due domande tenute (3: le due tenute e quella a cui si è risposto, A2 di 0.4) e sono nel file delle domande", q.len >= 1 and q1Testo in q[0] and q2Testo in q[0] and
+        domandeIds(d).len == 3, cut($q, 500) & $domandeIds(d))
+      rec("AC-Q32", "il .csc non l'ha scritto la finestra: ha solo la riga aggiunta da fuori", azioniLanci(s).count("save") == 0 and "riga aggiunta da un altro programma" in readFile(d / "Luce.csc") and
+        readFile(d / "Luce.csc").splitLines().len == readFile(rf47 / "Luce.csc").splitLines().len + 1, "")
+      s.finisci()
+
+    # ---- AC-Q33: Riprendi su un giro fermo alle domande con il file cambiato
+    block:
+      let dA = cartella47()
+      let envA = envPulito(@[("BCDD_LLM", fintoLlm47), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", "2026-10-16T18:00:00+02:00"), ("BCDD_FINTO_RISPOSTA", tre47)])
+      discard runExe(bcddProva, @["refine", "--json", "Luce.csc", "--csc", "Luce"], dA, envA)
+      let dB = cartella47()
+      discard runExe(bcddProva, @["refine", "--json", "Luce.csc", "--csc", "Luce"], dB, envA)
+      for d in [dA, dB]:
+        writeFile(d / "Luce.csc", readFile(d / "Luce.csc") & "-- riga aggiunta da fuori\n")
+      let clicA = "#c-Luce|@b-completa|?scheda-completa|@c-riprendi|?scheda-completa|!c-scelta-1-1|?c-salta-1|@c-dopo-2|@c-chiudi-giro|@b-ricarica|?scheda-domande|?FINE"
+      var sA = lancia47(dA, clicA)
+      let q = sonde47(sA)
+      rec("AC-Q33", "Riprendi con il file cambiato: la striscia dice che il file è cambiato e che si possono tenere per dopo; scelte spente, niente «Salta», solo «Tieni per dopo»",
+        q.len >= 5 and "Il file è cambiato dopo queste domande: adesso non si può rispondere" in q[1] and "Tieni per dopo" in q[1] and "spento" in q[2] and "assente" in q[3], cut($q, 600))
+      rec("AC-Q33", "«Chiudi il giro» con una tenuta: la domanda 2 è nel riquadro, il giro è chiuso (nessun .giro), il .csc è com'era dopo la modifica esterna",
+        q.len >= 5 and q1Testo in q[4] and "Domande tenute per dopo (1)" in q[4] and not fileExists(dA / "Luce.csc.giro") and domandeIds(dA) == @["q1"] and azioniLanci(sA).count("save") == 0, cut($q, 500) & $domandeIds(dA))
+      sA.finisci()
+      let clicB = "#c-Luce|@b-completa|@c-riprendi|@c-chiudi-giro|@b-ricarica|?scheda-domande|?FINE"
+      var sB = lancia47(dB, clicB)
+      rec("AC-Q33", "senza tenute «Chiudi il giro» manda `--cancel`: giro chiuso, nessun file delle domande",
+        lanciRefine47(sB).len >= 1 and lanciRefine47(sB)[^1].endsWith("--json --cancel Luce.csc") and not fileExists(dB / "Luce.csc.giro") and not fileExists(dB / "Luce.csc.domande.json"), $lanciRefine47(sB))
+      sB.finisci()
+
+    # ---- AC-Q34: riapertura in un processo nuovo: il segnale solo sulle domande il cui blocco è cambiato
+    block:
+      let dA = cartella47()
+      prepara47(dA)
+      let dB = cartella47()
+      prepara47(dB)
+      writeFile(dA / "Luce.csc", readFile(dA / "Luce.csc").replace("END\n", "  EVENT IN altro\nEND\n"))
+      let clic = "#c-Luce|?scheda-domande|?dom-seg-q1|?dom-seg-q2|?FINE"
+      var sA = lancia47(dA, clic)
+      let qA = sonde47(sA)
+      rec("AC-Q34", "con il connettore cambiato dopo le domande: le due carte portano «Il connettore è cambiato dopo la domanda: la domanda potrebbe non valere più»",
+        qA.len >= 3 and qA[0].count("Il connettore è cambiato dopo la domanda: la domanda potrebbe non valere più") == 2 and "visibile" in qA[1] and "visibile" in qA[2], cut($qA, 600))
+      sA.finisci()
+      var sB = lancia47(dB, clic)
+      let qB = sonde47(sB)
+      rec("AC-Q34", "con il file com'era: le domande ci sono, nessun segnale", qB.len >= 3 and q1Testo in qB[0] and "potrebbe non valere più" notin qB[0] and "assente" in qB[1] and "assente" in qB[2], cut($qB, 600))
+      sB.finisci()
+
+    # ---- AC-Q35, AC-Q42, W-49: Rispondi (scelta e parole), «Chiedi all'LLM…», proposte, scrivi; Torna indietro; la Scheda scorre in alto
+    block:
+      let d = cartella47()
+      prepara47(d)
+      let clic = "#c-Luce|@dom-rispondi-q1|@dom-scelta-q1-2|@dom-rispondi-q2|=dom-testo-q2:riparte come prima|?dom-chiedi|@dom-chiedi|?scheda-completa|@c-acc-p1|@c-sca-p2|" &
+        "_#scheda:100|<#scheda|@c-scrivi|<#scheda|?scheda-domande|@b-annulla|@f-ok|?FINE"
+      var s = lancia47(d, clic, dim = "1100x560", prima = seconda47)
+      let q = sonde47(s)
+      let lr = lanciRefine47(s)
+      rec("AC-Q35", "il giro di risposta è `refine --json Luce.csc --csc Luce --modello veloce --kept-answers`", lr.len >= 1 and lr[0].endsWith("--json Luce.csc --csc Luce --modello veloce --kept-answers"), $lr)
+      rec("AC-Q35", "«Chiedi all'LLM…» dice quante risposte (2) ed è acceso; il riquadro di Completa si apre al passo 3, con «Risposte a domande tenute per dopo» e le due proposte",
+        q.len >= 3 and "Chiedi all'LLM con queste risposte (2)" in q[0] and q[1].count("Riga proposta") == 2 and "Risposte a domande tenute per dopo" in q[1] and "Scrivi le righe accettate" in q[1], cut($q, 700))
+      rec("AC-Q35", "dopo «Scrivi»: righe scritte (Luce.csc con la proposta accettata, dialogo con le due risposte), le due domande sono sparite (file delle domande tolto)",
+        "g2a" in leggiSe(d / "Luce.csc") or "g2" in leggiSe(d / "Luce.csc"), "")
+      rec("W-49", "prima di «Scrivi» la Scheda è scorsa in fondo (scrollTop > 0); dopo la scrittura riuscita è all'inizio (scrollTop = 0)",
+        q.len >= 6 and "scrollTop=0 " notin q[3] and q[4].contains("scrollTop=0 "), cut($q, 700))
+      rec("AC-Q35", "il file delle domande non c'è più e il riquadro è nascosto", not fileExists(d / "Luce.csc.domande.json") and q.len >= 7 and "nascosto" in q[5], cut($q, 700))
+      rec("AC-Q35", "Torna indietro: Luce.csc com'era; l'esito finisce con «; le domande a cui hai risposto non sono rimesse fra quelle tenute per dopo»; il file delle domande non torna",
+        readFile(d / "Luce.csc") == readFile(rf47 / "Luce.csc") and "; le domande a cui hai risposto non sono rimesse fra quelle tenute per dopo" in ultimaPagina47(s) and not fileExists(d / "Luce.csc.domande.json"),
+        cut(ultimaPagina47(s)[max(0, ultimaPagina47(s).len - 500) .. ^1], 500))
+      s.finisci()
+      # la sonda: Torna indietro dopo un tempo 3 di Completa normale non ha il frammento
+      let d2 = cartella47()
+      var s2 = lancia47(d2, "#c-Luce|@b-completa|=c-testo-1:fra tre minuti circa|@c-avanti|@c-acc-p1|@c-sca-p2|@c-scrivi|@b-annulla|@f-ok|?FINE", prima = rf47 / "risposte" / "buona.json")
+      rec("AC-Q35", "SONDA: Torna indietro dopo un tempo 3 di Completa normale non ha il frammento delle domande tenute", "tenute per dopo" notin ultimaPagina47(s2) and "Scritti i file" in tuttePagine47(s2), cut(ultimaPagina47(s2)[max(0, ultimaPagina47(s2).len - 300) .. ^1]))
+      s2.finisci()
+
+    # ---- W-49: con un errore al tempo 3 (file cambiato) la Scheda non si sposta
+    block:
+      let d = cartella47()
+      let clic = "#c-Luce|@b-completa|=c-testo-1:fra tre minuti circa|@c-avanti|@c-acc-p1|@c-sca-p2|_#scheda:100|<#scheda|@c-scrivi|<#scheda|?FINE"
+      var s = lancia47(d, clic, @[("BCDD_EDITOR_PROVA_PRIMA", d / "Luce.csc" & "|" & readFile(rf47 / "Luce.csc").replace("\n", "\\n") & "-- cambiato da fuori\\n")], dim = "1100x420", prima = rf47 / "risposte" / "buona.json")
+      let q = sonde47(s)
+      rec("W-49", "con il file cambiato fra la lettura e la scrittura niente è scritto e la Scheda resta dov'era (scrollTop > 0)",
+        q.len >= 2 and "scrollTop=0 " notin q[0] and "scrollTop=0 " notin q[1] and not fileExists(d / "Luce.csc.dialogo"), cut($q, 500))
+      s.finisci()
+
+    # ---- AC-Q36: Scarta: «Annulla» (chiave `annulla`), poi Scarta; --lang en per «Cancel»
+    block:
+      let d = cartella47()
+      prepara47(d)
+      let clic = "#c-Luce|@dom-scarta-q1|?dom-conferma-q1|?dom-scarta-no-q1|@dom-scarta-no-q1|?scheda-domande|@dom-scarta-q1|@dom-scarta-ok-q1|?scheda-domande|?FINE"
+      var s = lancia47(d, clic)
+      let q = sonde47(s)
+      rec("AC-Q36", "la conferma dice «Scarto la domanda? Non si potrà recuperare.» e il bottone di rinuncia è «Annulla»", q.len >= 2 and "Scarto la domanda? Non si potrà recuperare." in q[0] and q[1].endsWith("Annulla"), cut($q, 400))
+      rec("AC-Q36", "con «Annulla» la domanda resta; con «Scarta» parte `--drop-kept q1`, la carta sparisce e resta la q2; nessun «Torna indietro» (non è un'azione)",
+        q.len >= 4 and q1Testo in q[2] and "--drop-kept q1" in righe(s.lanci).join(" ") and q1Testo notin q[3] and q2Testo in q[3] and domandeIds(d) == @["q2"] and "Torna indietro" notin q[3], cut($q, 700) & $domandeIds(d))
+      s.finisci()
+      let d2 = cartella47()
+      prepara47(d2)
+      var s2 = lancia47(d2, "#c-Luce|@dom-scarta-q1|?dom-scarta-no-q1|?FINE", args = @["--lang", "en"])
+      let q2 = sonde47(s2)
+      rec("AC-Q36", "con --lang en il bottone di rinuncia è «Cancel» (la chiave `annulla`)", q2.len >= 1 and q2[0].endsWith("Cancel"), cut($q2, 300))
+      s2.finisci()
+
+    # ---- AC-Q37: bottoni spenti, con il motivo nel titolo
+    block:
+      let d = cartella47()
+      prepara47(d, lasciaAperto = true)
+      var s = lancia47(d, "#c-Luce|!dom-rispondi-q1|~dom-rispondi-q1|!dom-scarta-q1|~dom-scarta-q1|!dom-chiedi|?FINE")
+      let q = sonde47(s)
+      rec("AC-Q37", "con un giro aperto sullo stesso file: Rispondi e Scarta spenti col titolo «Chiudi prima il giro di Completa»; Chiedi all'LLM spento",
+        q.len >= 6 and "spento" in q[0] and "Chiudi prima il giro di Completa" in q[1] and "spento" in q[2] and "Chiudi prima il giro di Completa" in q[3] and "spento" in q[4], cut($q, 600))
+      s.finisci()
+      let d2 = cartella47()
+      prepara47(d2)
+      writeFile(d2 / ".bcdd-rinomina", "x\ny\nz\n")
+      var s2 = lancia47(d2, "#c-Luce|!dom-rispondi-q1|!dom-scarta-q1|?FINE")
+      let q2 = sonde47(s2)
+      rec("AC-Q37", "con il giornale di una rinomina: Rispondi e Scarta spenti", q2.len >= 2 and "spento" in q2[0] and "spento" in q2[1], cut($q2, 400))
+      s2.finisci()
+      let d3 = cartella47()
+      prepara47(d3)
+      writeFile(d3 / "Luce.csc", readFile(d3 / "Luce.csc").replace("END\n", "  EVENT IN pressione\nEND\n"))
+      var s3 = lancia47(d3, "#c-Luce|!dom-rispondi-q1|~dom-rispondi-q1|!dom-scarta-q1|?FINE")
+      let q3 = sonde47(s3)
+      rec("AC-Q37", "con errori di `check` nel connettore: Rispondi spento (il titolo dice di correggere), Scarta acceso", q3.len >= 3 and "spento" in q3[0] and q3[1].len > "dom-rispondi-q1 titolo=".len and "acceso" in q3[2], cut($q3, 500))
+      s3.finisci()
+
+    # ---- AC-Q38, AC-Q39: orfane, file non valido, testo non fidato
+    block:
+      let d = cartella47()
+      prepara47(d)
+      let t0f = readFile(d / "Luce.csc.domande.json")
+      writeFile(d / "Luce.csc.domande.json", t0f.replace("\"blocco\": \"Luce\"", "\"blocco\": \"Fantasma\""))
+      var s = lancia47(d, "#c-Luce|?scheda-domande|?dom-rispondi-q1|?FINE")
+      let q = sonde47(s)
+      rec("AC-Q38", "domande orfane: il gruppo «Domande su connettori o entità che non trovo più (2)» nella Scheda del primo blocco, solo Scarta (niente Rispondi)",
+        q.len >= 2 and "Domande su connettori o entità che non trovo più (2)" in q[0] and "Scarta" in q[0] and "Rispondi" notin q[0] and "assente" in q[1], cut($q, 500))
+      s.finisci()
+      let d2 = cartella47()
+      prepara47(d2)
+      writeFile(d2 / "Luce.csc.domande.json", "{ non json")
+      var s2 = lancia47(d2, "#c-Luce|?scheda-domande|?rq-domande|?scheda-nome|?FINE")
+      let q2 = sonde47(s2)
+      rec("AC-Q38", "file non valido: un solo avviso col motivo, nessuna carta; la finestra si apre come senza domande", q2.len >= 3 and "Il file delle domande Luce.csc.domande.json non si può usare:" in q2[0] and "assente" in q2[1] and "Luce" in q2[2], cut($q2, 500))
+      s2.finisci()
+      let dN = cartella47()
+      prepara47(dN)
+      removeFile(dN / "Luce.csc.domande.json")
+      createDir(dN / "Luce.csc.domande.json")
+      writeFile(dN / "Luce.csc.domande.json" / "altro.txt", "x\n")
+      var sN = lancia47(dN, "#c-Luce|?scheda-domande|?rq-domande|?scheda-nome|?FINE")
+      let qN = sonde47(sN)
+      rec("AC-Q38", "una cartella al posto del file: l'avviso `kDomNonFile` (senza «cancellalo»), nessuna carta; la finestra si apre", qN.len >= 3 and "Al posto del file delle domande Luce.csc.domande.json c'è una cartella o un collegamento simbolico che non porta a un file" in qN[0] and
+        "Per ripartire cancellalo" notin qN[0] and "assente" in qN[1] and "Luce" in qN[2] and fileExists(dN / "Luce.csc.domande.json" / "altro.txt"), cut($qN, 500))
+      sN.finisci()
+      let d3 = cartella47()
+      prepara47(d3)
+      var j3 = parseJson(readFile(d3 / "Luce.csc.domande.json"))
+      j3["domande"][0]["testo"] = %"<img src=x onerror=document.title='x'>"
+      writeFile(d3 / "Luce.csc.domande.json", pretty(j3))
+      var s3 = lancia47(d3, "#c-Luce|?scheda-domande|\"#scheda-domande img|?FINE")
+      let q3 = sonde47(s3)
+      rec("AC-Q39", "il testo della domanda con `<img …>` è mostrato come testo; nessun elemento img nuovo", q3.len >= 2 and "<img src=x onerror=document.title='x'>" in q3[0] and "n=0" in q3[1], cut($q3, 400))
+      s3.finisci()
+
+    # ---- AC-Q40: --lang en
+    block:
+      let d = cartella47()
+      prepara47(d)
+      var s = lancia47(d, "#c-Luce|?scheda-domande|?scheda-domande-cont|@dom-rispondi-q1|?dom-chiedi|?FINE", args = @["--lang", "en"])
+      let q = sonde47(s)
+      rec("AC-Q40", "riquadro, contatore e bottoni in inglese", q.len >= 3 and "Questions kept for later (2)" in q[0] and "Answer" in q[0] and "Discard" in q[0] and "Questions kept for later: 2" in q[1] and
+        "Ask the language model with these answers (0)" in q[2], cut($q, 600))
+      s.finisci()
+      let d2 = cartella47()
+      var s2 = lancia47(d2, "#c-Luce|@b-completa|@c-dopo-2|?scheda-completa|?FINE", args = @["--lang", "en"])
+      let q2 = sonde47(s2)
+      rec("AC-Q40", "nel passo 2: «Keep for later», poi «Kept for later» e «Undo»", q2.len >= 1 and "Kept for later" in q2[0] and "Undo" in q2[0] and "Keep for later" in q2[0], cut($q2, 500))
+      s2.finisci()
+
+    # ---- AC-Q42: `domande_non_aggiornate` al tempo 3 (un bcdd finto che scrive .csc e dialogo e dice che il file delle domande non è stato riscritto)
+    block:
+      let d = cartella47()
+      prepara47(d)
+      proc finto(s: Sess) =
+        let aux = d & ".bak"
+        writeFile(s.bin / "bcdd_prova", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" & s.lanci & ".completi'\nif [ \"$1\" = \"--lang\" ]; then A=\"$2\"; shift 2; fi\nprintf '%s\\n' \"$*\" >> '" & s.lanci & "'\n" &
+          "case \"$*\" in\n  *--accept*)\n    IN=$(cat)\n    cp '" & d / "Luce.csc.domande.json" & "' '" & aux & "'\n    printf '%s' \"$IN\" | '" & bcddProva & "' ${A:+--lang \"$A\"} \"$@\" >/dev/null\n" &
+          "    cp '" & aux & "' '" & d / "Luce.csc.domande.json" & "'\n    printf '%s\\n' '{\"forma\": \"bcdd-giro\", \"versione\": 1, \"tempo\": 3, \"errore\": \"domande_non_aggiornate\", \"tolte\": []}'\n" &
+          "    printf '%s\\n' 'bcdd refine: righe scritte. Il file delle domande Luce.csc.domande.json non è stato aggiornato: le domande a cui hai risposto restano fra quelle tenute per dopo. Toglile con Scarta nella Scheda.' >&2\n    exit 1;;\n" &
+          "  *) exec '" & bcddProva & "' ${A:+--lang \"$A\"} \"$@\";;\nesac\n")
+        setFilePermissions(s.bin / "bcdd_prova", {fpUserExec, fpUserRead, fpUserWrite})
+      let clic = "#c-Luce|@dom-rispondi-q1|@dom-scelta-q1-1|@dom-chiedi|@c-acc-p1|@c-sca-p2|@c-scrivi|?scheda-completa|?dom-scarta-q1|!dom-scarta-q1|@b-annulla|@f-ok|?FINE"
+      var s = lancia47(d, clic, prima = seconda47, prepara = finto)
+      let q = sonde47(s)
+      let pag = tuttePagine47(s)
+      rec("AC-Q42", "l'esito è il messaggio di bcdd senza il prefisso; il riquadro di Completa è chiuso (né «copia» né «riprova»)",
+        "righe scritte. Il file delle domande Luce.csc.domande.json non è stato aggiornato: le domande a cui hai risposto restano fra quelle tenute per dopo. Toglile con Scarta nella Scheda." in pag and
+        "bcdd refine: righe scritte" notin pag and q.len >= 1 and "nascosto" in q[0] and "Riprova" notin pag, cut($q, 500))
+      rec("AC-Q42", "le domande a cui si è risposto sono ancora nel riquadro, con Scarta acceso", q.len >= 3 and "visibile" in q[1] and "acceso" in q[2] and domandeIds(d) == @["q1", "q2"], cut($q, 500) & $domandeIds(d))
+      rec("AC-Q42", "Torna indietro riporta il .csc com'era (il dialogo, creato dall'azione, resta) e il frammento sulle domande compare",
+        readFile(d / "Luce.csc") == readFile(rf47 / "Luce.csc") and "non sono rimesse fra quelle tenute per dopo" in ultimaPagina47(s), cut(ultimaPagina47(s)[max(0, ultimaPagina47(s).len - 400) .. ^1], 400))
+      s.finisci()
+
+
 spegni(xvfb)
 removeDir(tmpBase)
 var acFail680 = 0
@@ -8383,7 +9190,11 @@ for ac in acOrder:
   if acPass[ac] != acTotal[ac]: inc acFail0
 rec("AC-199", "nessun criterio dell'editor è fallito", acFail0 == 0, $acFail0 & " criteri non riusciti")
 var totalPass, totalAll, acFail = 0
-acOrder.sort(proc(a, b: string): int = cmp(parseInt(a[3 .. ^1]), parseInt(b[3 .. ^1])))
+proc numeroAc(a: string): int =
+  ## il numero di un criterio per l'ordine di stampa: AC-724 → 724; AC-Q30 → 30; W-49 → 49
+  let d = a.filterIt(it in {'0' .. '9'}).join
+  if d.len > 0: parseInt(d) else: 0
+acOrder.sort(proc(a, b: string): int = cmp(numeroAc(a), numeroAc(b)))
 for ac in acOrder:
   let ok = acPass[ac] == acTotal[ac]
   totalPass += acPass[ac]

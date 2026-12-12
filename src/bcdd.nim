@@ -3,8 +3,13 @@
 # 040:1:1 bcdd: strumento a riga di comando per scrivere CSC BCDD: `new`, `check`, `ratify`, `refine`.
 # 040:1:2 Codici d'uscita: 0 bene, 1 errori (o file esistente per `new`), 2 uso o file non leggibile,
 # 040:1:3 3 solo righe non riconosciute con --strict (GRAMMATICA_F1 sezioni 10 e 11).
+# 040:1:4 con Nim 2.2.10 e 2.2.12 `bcdd rename` usa memoria già liberata e va in SIGSEGV (2.2.8, 2.4.0 e 2.4.2 funzionano): meglio non compilare.
+when (NimMajor, NimMinor, NimPatch) >= (2, 2, 10) and (NimMajor, NimMinor, NimPatch) <= (2, 2, 12):
+  {.error: "bcdd cannot be built with Nim " & NimVersion & ": `bcdd rename` crashes when built with Nim 2.2.10 or 2.2.12. Use Nim 2.4.x (see BUILD_LINUX.md or BUILD_WINDOWS.md).".}
 import std/os
-import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys, bcddversione, bcddnote
+import bcddcheck, bcddprog, bcddnew, bcddsafe, bcddratify, bcddrefine, bcddsave, bcddrename, bcddtesti, bcddsys, bcddversione, bcddnote, bcddconf
+from bcddcoerenza import runConsistency
+from bcddsemplifica import runSimplify
 
 proc fail(msg: string, code: int) = die(msg, code)
 
@@ -147,6 +152,9 @@ proc main() =
   of "save": runSave(args[1 .. ^1])
   of "rename": runRename(args[1 .. ^1])
   of "notes": runNotes(args[1 .. ^1])
+  of "llm": runLlm(args[1 .. ^1])
+  of "consistency": runConsistency(args[1 .. ^1])      # 040:8:1: per la finestra; non è nella riga d'uso generale
+  of "simplify": runSimplify(args[1 .. ^1])      # 040:9:1: per la finestra; non è nella riga d'uso generale
   else: fail(testo(kUsoGenerale), 2)
 
 main()

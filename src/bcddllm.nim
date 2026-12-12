@@ -20,6 +20,7 @@ const
 type
   LlmOutcome* = enum
     loOk, loStartFailed, loNotFound, loTimeout, loInterrupted, loExitCode, loTooBig
+    loUnreachable, loHttp, loBadEnvelope      # 100:1:6 solo il fornitore `locale` (bcddlocale)
 
   LlmResult* = object
     outcome*: LlmOutcome
@@ -29,6 +30,10 @@ type
     cause*: string           # solo loStartFailed
     searched*: string        # solo loNotFound: dove si è cercato `claude`
     durationMs*: int
+    httpStatus*: int         # 100:1:7 solo `locale`: stato HTTP (loHttp)
+    modelName*: string       # solo `locale`: campo `model` della busta, "" se non c'è
+    finish*: string          # solo `locale`: `finish_reason`, "" se non c'è
+    reasoning*: bool         # solo `locale`: `reasoning_content` non vuoto
 
 var gInterrupted: bool
 

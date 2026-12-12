@@ -25,9 +25,9 @@ CSC Archivio VERSION 0.4
                          file scritto a metà"
                  VERIFY BY JUDGEMENT "l'operatore, interrompendo il comando"
   GUARANTEE w-4: VERBAL "Aggiungi mette ogni riga nuova dopo l'ultimo dettaglio già presente della
-                         riga che dettaglia, contando anche i dettagli dei dettagli, e le righe
-                         nuove nell'ordine in cui arrivano: un dettaglio non si stacca mai dalla
-                         riga che dettaglia"
+                         riga che esso dettaglia, contando anche i dettagli dei dettagli, e le
+                         righe nuove nell'ordine in cui arrivano: un dettaglio non si stacca mai
+                         dalla riga che esso dettaglia"
                  VERIFY BY INSPECTION "il file prima e dopo, con dettagli già presenti su due livelli"
   GUARANTEE w-5: VERBAL "Sostituisci mette le righe nuove al posto della dichiarazione indicata,
                          nello stesso punto: l'inizio della prima riga fino ai due punti (tipo, id,

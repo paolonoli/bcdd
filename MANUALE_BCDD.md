@@ -1616,8 +1616,8 @@ blocchi: 1
 7. CSC NOMINATE E NON CONTROLLATE: 0
 
 14. DA GIUDICARE: 2
-  riga 18: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 20: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 18: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 20: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 esito: nessun errore
 ```
@@ -4408,8 +4408,8 @@ blocchi: 1
 7. CSC NOMINATE E NON CONTROLLATE: 0
 
 14. DA GIUDICARE: 2
-  riga 19: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 21: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 19: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 21: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 15. CONTROLLI NON ESEGUITI: 3
   storie: righe 37, 42, 45, 47
@@ -4527,9 +4527,9 @@ giudicare:
 
 ```
 14. DA GIUDICARE: 3
-  riga 17: GUARANTEE g1a DETAILS g1: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 20: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 22: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 17: GUARANTEE g1a DETAILS g1: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 20: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 22: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 ```
 
 **Formula in un'entità.** Una promessa d'entità si può scrivere come formula. Gli elementi si nominano con il
@@ -4785,11 +4785,11 @@ blocchi: 1
   riga 38: ASSUME a1 verbale
 …
 14. DA GIUDICARE: 5
-  riga 21: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 25: GUARANTEE g3a DETAILS g3: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 28: GUARANTEE g4a DETAILS g4: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 29: GUARANTEE g4b DETAILS g4: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 36: GUARANTEE g7a DETAILS g7: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 21: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 25: GUARANTEE g3a DETAILS g3: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 28: GUARANTEE g4a DETAILS g4: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 29: GUARANTEE g4b DETAILS g4: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 36: GUARANTEE g7a DETAILS g7: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 15. CONTROLLI NON ESEGUITI: 4
   storie: righe 41, 46, 49, 51, 54
@@ -5247,11 +5247,11 @@ blocchi: 1
 1. ERRORI: 0
 …
 14. DA GIUDICARE: 5
-  riga 22: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 26: GUARANTEE g3a DETAILS g3: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 29: GUARANTEE g4a DETAILS g4: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 30: GUARANTEE g4b DETAILS g4: coerenza fra la riga e la riga che dettaglia, una delle due a parole
-  riga 37: GUARANTEE g7a DETAILS g7: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 22: GUARANTEE g2b DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 26: GUARANTEE g3a DETAILS g3: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 29: GUARANTEE g4a DETAILS g4: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 30: GUARANTEE g4b DETAILS g4: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
+  riga 37: GUARANTEE g7a DETAILS g7: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 15. CONTROLLI NON ESEGUITI: 4
   storie: righe 49, 54, 57, 59, 62

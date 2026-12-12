@@ -243,7 +243,10 @@ Il modulo di una promessa chiede «Cosa promette», «Come si controlla» («a g
 oppure «scritta come formula») e «Chi lo giudica, o che cosa si guarda». L'identificativo lo sceglie l'editor, con il
 prefisso delle promesse già presenti e il primo numero libero (per esempio, dopo `c1` viene `c2`). Ogni campo segnala
 ciò che la grammatica non ammette, per esempio le virgolette dentro una frase, e finché un campo non è valido
-«Salva» non scrive.
+«Salva» non scrive. «Cosa promette» (o «Cosa si suppone») e «Chi lo giudica» sono caselle a più righe, alte quanto il testo fino a un
+massimo e poi con la barra di scorrimento; Invio non va a capo, perché nel file la frase sta su una riga sola. La frase può avere al
+massimo 1000 caratteri e la verifica 500; se il testo di partenza è già più lungo, il limite è la sua lunghezza, così una riga lunga si
+corregge sempre senza allungarla, e il messaggio d'errore dice il limite in vigore.
 
 Un clic su una riga gialla apre il suo modulo già compilato, con «Salva», «Togli» e «Annulla»; per promesse e
 presupposti anche «Approva» (sezione 8) e «Rinomina l'identificativo…» (sezione 9). Le righe che nessun
@@ -264,15 +267,62 @@ scritti nel modulo vanno persi. La casella di testo fa la stessa verifica.
 tramite `bcdd refine` (capitolo 8). «Veloce» e «Accurato» scelgono il modello. Si risponde alle domande, si accettano o si scartano le
 proposte («Accetta», «Scarta») e solo «Scrivi le righe accettate» scrive: le righe nuove restano da approvare.
 Una sessione di Completa, dalla prima domanda alla scrittura delle righe, si chiama **giro**. Completa non parte se
-il file ha errori, e richiede Claude Code, come descritto nella pagina «Scaricare».
+il file ha errori, e richiede Claude Code o un modello linguistico locale, come descritto nella pagina «Scaricare».
+
+Una domanda a cui non si vuole rispondere subito si conserva con «Tieni per dopo». La Scheda mostra poi il riquadro «Domande tenute
+per dopo», anche se nel frattempo il file è cambiato: in questo caso il riquadro avvisa che la domanda potrebbe non valere più.
+«Rispondi» apre la casella della risposta e «Chiedi all'LLM con queste risposte» comincia un giro nuovo sul testo attuale; «Scarta»
+elimina la domanda senza possibilità di recupero.
+
+«Verifica la coerenza (chiede all'LLM)», accanto a «Completa», chiede a un modello linguistico di confrontare le righe della
+CSC o dell'entità scelta con quelle delle CSC e delle entità che essa cita o da cui è citata, in tutte le cartelle aperte, e di
+segnalare i contrasti (`bcdd consistency`). Usa lo stesso «Veloce» o «Accurato» di Completa, può richiedere alcuni minuti e si
+interrompe con «Ferma». Non parte se il file ha errori; mentre lavora, Completa è spento. L'esito sta nel riquadro «Coerenza» della
+Scheda: per ogni contrasto, la domanda, il motivo e le due righe per intero, con la CSC o l'entità e il file. «Vale questa riga» registra la
+scelta e propone «Correggi…» per l'altra riga: se è da approvare si apre il modulo della riga, se è approvata si apre «Nuova versione»,
+già compilata. «Non è un contrasto» sposta la coppia in «Esclusi», da dove «Riapri» la riporta fra gli aperti. Nessun contrasto
+trovato non prova che non ce ne siano. L'esito resta nel file `NOME.csc.coerenza.json`; se dopo la verifica cambia il testo di
+una CSC o di un'entità confrontata, il riquadro dice «Da rifare» e la verifica va ripetuta.
+
+Le carte restano nell'ordine dell'esito: decidere non le sposta, solo quelle «cambiato» vanno in fondo. Nella Scheda di una CSC o di
+un'entità che non ha una verifica propria il riquadro «Coerenza» c'è lo stesso, se la verifica di un'altra CSC o entità ha trovato
+contrasti che la riguardano: mostra solo il gruppo «Contrasti trovati verificando altre CSC o entità», con un bottone «Torna ai
+contrasti di…» per ogni CSC o entità verificata, che riporta alla sua Scheda sul riquadro; il contatore «Contrasti» li conta. Se la
+riga da correggere perde in più contrasti decisi, «Correggi…» scrive una sola frase con tutte le righe che prevalgono e, scritta la
+nuova versione, apre subito il modulo della riga, con sopra i testi interi di quelle righe; se la riga è già da approvare il modulo si
+apre direttamente, e annullando la nuova versione non si apre niente. Approvare una riga che perde in un contrasto deciso, da sola o
+con altre, è possibile: la conferma avvisa che la riga è ancora in contrasto con le righe che prevalgono e che il testo non è cambiato
+dopo la scelta, e non blocca.
+Mentre nella Scheda è aperto un modulo, «Nuova versione» o un'approvazione, i riquadri «Coerenza» e «Semplifica» sono ridotti al titolo,
+al contatore e a un bottone «Mostra» (resta anche «Torna ai contrasti di…»), così il modulo resta in alto anche se i risultati arrivano
+dopo; «Mostra» li riapre e, chiuso il modulo, tornano per intero. Le righe della stessa CSC o entità si scrivono insieme: «g2 e g3 di
+Termostato».
+
+«Semplifica (chiede all'LLM)», accanto a «Verifica la coerenza», propone di **unire** righe che dicono la stessa regola per casi
+diversi e di **dividere** una riga con più promesse indipendenti (`bcdd simplify`). Vale per le righe di una CSC o di un'entità
+scritte a parole, al più sei proposte per volta. È spento, con il motivo scritto sotto il bottone, se manca la verifica («Prima premi
+“Verifica la coerenza”»), se il testo è cambiato dopo la verifica, se restano contrasti aperti (anche decisi ma non corretti) o se una
+CSC o un'entità collegata ha errori. Usa lo stesso «Veloce» o «Accurato», si interrompe con «Ferma» e, mentre lavora, gli altri bottoni sono
+spenti. Ogni proposta è una carta: le righe di partenza e il risultato, per intero e affiancati; la tabella «Dove finisce ogni parte
+del testo», con le parti tolte perché ripetono un'altra e, in evidenza, quelle il cui testo è diverso; le righe che citano un
+identificatore che sparisce. `bcdd` controlla che ogni parte abbia una destinazione dichiarata, non che il testo nuovo dica la stessa
+cosa: lo giudica la persona. **Nessuna proposta è accettata da sé**: «Accetta» e «Scarta» per ciascuna, poi frase e numero della
+versione e «Scrivi la nuova versione», acceso con almeno una proposta accettata. Una proposta non valida mostra la ragione e non si
+può accettare. Le righe cambiate tornano da approvare; «Torna indietro» rimette il file com'era. «Lascia stare» chiude senza scrivere.
+Le proposte non scritte restano nel file `NOME.csc.semplifica`: riaperta la cartella, la Scheda dice che ci sono proposte non ancora
+scritte e offre «Riprendi» e «Chiudi». Se il file è cambiato dopo le proposte, `bcdd` non scrive niente e va rifatta la verifica.
+
+Nel riquadro «Coerenza», i contrasti che hanno una riga in comune stanno insieme, sotto un titolo con quella riga, la sua CSC o entità e il numero
+dei contrasti; i gruppi più grandi vengono prima e gli altri contrasti restano in fondo, senza titolo. È solo una presentazione: nel
+file non cambia niente.
 
 **Righe proposte per intero e «Modifica e accetta».** Ogni riga proposta mostra la frase, il modo di controllo e il testo della
 verifica per intero, a capo dove serve, senza parole tagliate. Quando `bcdd` scarta una riga perché la frase o il testo della
 verifica non rispetta un limite (vuoto, con virgolette doppie, su più righe, troppo lungo), la ragione sta sopra la riga, il
-campo che sfora ha il bordo rosso e sotto compare il conteggio («471 caratteri, al più 300»). «Modifica e accetta» apre, dentro
+campo che sfora ha il bordo rosso e sotto compare il conteggio («612 caratteri, al più 500»). «Modifica e accetta» apre, dentro
 il riquadro, il modulo della promessa o del presupposto già compilato con la proposta. Il nome breve e la riga che si precisa
 sono scritti sopra i campi e non si cambiano. Il modulo controlla mentre si scrive ciò che controllerà `bcdd`: frase non vuota,
-al più 1000 caratteri, senza virgolette doppie e su una riga; testo della verifica al più 300 caratteri. «Accetta questa riga» si
+al più 1000 caratteri, senza virgolette doppie e su una riga; testo della verifica al più 500 caratteri. «Accetta questa riga» si
 attiva solo quando i controlli passano; «Annulla» riporta la proposta com'era. La riga modificata mostra le righe come
 diventeranno e la nota «modificata», e si può riaprire o scartare. «Modifica e accetta» c'è anche sulle proposte valide e
 sulle sostituzioni. Tipo, nome breve e riga che si precisa restano quelli della proposta. «Scrivi le righe accettate» manda a
@@ -618,6 +668,9 @@ file possono comparire:
 | `NOME.csc.prima` | `bcdd save`: il testo com'era prima dell'ultima scrittura (o il file tolto), usato da «Torna indietro di un'azione» |
 | `NOME.csc.giro` | `bcdd refine`: un giro di Completa rimasto aperto; alla riapertura dell'entità o del connettore l'editor propone di riprenderlo o di chiuderlo |
 | `NOME.csc.dialogo` | `bcdd refine`: domande e risposte di Completa |
+| `NOME.csc.domande.json` | `bcdd refine`: le domande di Completa tenute per dopo |
+| `NOME.csc.coerenza.json` | `bcdd consistency`: l'esito di «Verifica la coerenza» per la CSC o l'entità scelta, con le scelte sui contrasti |
+| `NOME.csc.semplifica` | `bcdd simplify`: le proposte di «Semplifica» non ancora scritte né chiuse; si toglie con «Scrivi la nuova versione» o «Lascia stare» |
 | `.bcdd-rinomina` | `bcdd rename`: il giornale di una rinomina in corso; resta solo se la rinomina si è fermata a metà |
 | `WORK_REGISTER.md` | l'editor, con «Nuova decisione»: una riga di decisione aggiunta al registro, o un registro nuovo con la prima riga. Con «Il registro è in un'altra cartella…», un rinvio nuovo o un rinvio aggiunto in fondo a un `WORK_REGISTER.md` senza decisioni |
 | `WORK_REGISTER.md.prima` | l'editor: il registro com'era prima dell'ultima riga aggiunta, per rimetterlo a mano; non serve a «Torna indietro di un'azione» |
@@ -633,5 +686,5 @@ senza cambiare lo stato di una decisione.
 `tema` (il tema, `notte` o `giorno`), `cartella` (le cartelle dell'ultima apertura), `cartelle-memoria` (l'insieme
 delle cartelle per ogni cartella principale, sezione 1) e `chi` (l'ultimo valore di «Chi decide», sezione 8).
 
-**Rete.** L'editor non usa la rete. Solo «Completa», tramite `bcdd refine` e Claude Code, invia dati al modello
-linguistico; i dati inviati sono descritti nella pagina «Informazioni su questo sito».
+**Rete.** L'editor non usa la rete. Solo «Completa», «Verifica la coerenza» e «Semplifica», tramite `bcdd refine`, `bcdd consistency` e
+`bcdd simplify`, inviano dati al modello linguistico: con Claude Code oppure, se è configurato, con un modello locale; i dati inviati sono descritti nella pagina «Informazioni su questo sito».

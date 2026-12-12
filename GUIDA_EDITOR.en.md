@@ -228,7 +228,10 @@ The form of a guarantee asks for “What it guarantees”, “How it is checked�
 something” or “written as a formula”) and “Who judges it, or what is looked at”. The identifier is chosen by the
 editor, with the prefix of the guarantees already present and the first free number (for example, `c2` comes after
 `c1`). Each field reports what the grammar does not allow, for example quotation marks inside a sentence, and as long
-as a field is not valid “Save” does not write.
+as a field is not valid “Save” does not write. “What it promises” (or “What is assumed”) and “Who judges it” are multi-line boxes, as
+tall as the text up to a maximum and then with a scroll bar; Enter does not start a new line, because in the file the sentence is on a
+single line. The sentence may have at most 1000 characters and the check 500; if the starting text is already longer, the limit is its
+length, so that a long line can always be corrected without making it longer, and the error message states the limit in force.
 
 A click on a yellow line opens its form already filled in, with “Save”, “Remove” and “Cancel”; for guarantees and
 assumptions also “Approve” (section 8) and “Rename the identifier…” (section 9). The lines that no form handles (the
@@ -248,16 +251,63 @@ values entered are lost. The text box performs the same check.
 through `bcdd refine` (chapter 8). “Fast” and “Accurate” choose the model. The questions are answered, the proposals are accepted or
 discarded (“Accept”, “Discard”) and only “Write the accepted lines” writes: the new lines remain pending approval.
 A session of Complete, from the first question to the writing of the lines, is called a **round**. Complete does not
-start if the file has errors, and it requires Claude Code, as described on the “Download” page.
+start if the file has errors, and it requires Claude Code or a local language model, as described on the “Download” page.
+
+To answer a question at another time, use “Keep for later”. The Card then shows the “Questions kept for later” panel, even if the
+file has changed in the meantime: in that case the panel warns that the question may no longer apply. “Answer” opens the answer box
+and “Ask the language model with these answers” starts a new round on the current text; “Discard” deletes the question, which
+cannot be recovered.
+
+“Check consistency (asks the language model)”, next to “Complete”, asks a language model to compare the lines of the chosen
+CSC or entity with those of the CSCs and entities it cites or is cited by, in all the open folders, and to report the conflicts
+(`bcdd consistency`). It uses the same “Fast” or “Accurate” as Complete, may take a few minutes and is interrupted with “Stop”. It does
+not start if the file has errors; while it works, Complete is disabled. The result is in the “Consistency” panel of the Card: for each
+conflict, the question, the reason and the two lines in full, with the CSC or entity and the file. “This line holds” records the choice and offers
+“Correct…” for the other line: if it is pending approval the form of the line opens, if it is approved “New version” opens, already
+filled in. “Not a conflict” moves the pair to “Excluded”, from where “Reopen” puts it back among the open ones. Finding no conflicts
+does not prove that there are none. The result stays in the file `NAME.csc.coerenza.json`; if after the check the text of a compared
+CSC or entity changes, the panel says “Run it again” and the check has to be repeated.
+
+The cards keep the order of the result: deciding does not move them, only the “changed” ones go to the bottom. In the Card of a CSC or
+entity that has no check of its own the “Consistency” panel is still shown, if the check of another CSC or entity found conflicts that
+concern it: it shows only the group “Conflicts found while checking other CSCs or entities”, with a “Back to the conflicts of…” button
+for each CSC or entity checked, which returns to its Card on the panel; the “Conflicts” counter counts them. If the line to correct
+loses in several decided conflicts, “Correct…” writes one sentence with all the lines that hold and, once the new version is written,
+opens the form of the line at once, with the full texts of those lines above it; if the line is already pending approval the form opens
+directly, and cancelling the new version opens nothing. Approving a line that loses in a decided conflict, alone or with others, is
+possible: the confirmation warns that the line still conflicts with the lines that hold and that the text has not changed since the
+choice, and does not block.
+While a form, “New version” or an approval is open in the Card, the “Consistency” and “Simplify” panels are reduced to the title, the
+counter and a “Show” button (and “Back to the conflicts of…” stays), so that the form stays at the top even when the results arrive
+late; “Show” opens them again, and when the form is closed they come back in full. Lines of the same CSC or entity are written together:
+“g2 and g3 of Termostato”.
+
+“Simplify (asks the language model)”, next to “Check consistency”, proposes **merging** lines that state the same rule for different
+cases and **splitting** a line with several independent guarantees (`bcdd simplify`). It applies to the lines of a CSC or an entity
+written in words, at most six proposals at a time. It is disabled, with the reason written under the button, if there is no check
+(“Press ‘Check consistency’ first”), if the text has changed since the check, if open conflicts remain (also decided but not corrected)
+or if a linked CSC or entity has errors. It uses the same “Fast” or “Accurate”, is interrupted with “Stop”, and while it works the other buttons
+are disabled. Each proposal is a card: the starting lines and the result, in full and side by side; the table “Where each part of the
+text goes”, with the parts removed because they repeat another one and, highlighted, those whose text is different; the lines that cite
+an identifier that disappears. `bcdd` checks that every part has a declared destination, not that the new text says the same thing:
+that is the person's judgement. **No proposal is accepted by default**: “Accept” and “Discard” for each one, then the sentence, the
+version number and “Write the new version”, enabled with at least one proposal accepted. An invalid proposal shows its reason and cannot
+be accepted. The changed lines return to pending approval; “Undo the last action” puts the file back as it was. “Write nothing” closes without writing. The
+proposals not yet written stay in the file `NAME.csc.semplifica`: when the folder is reopened, the Card says there are proposals not yet
+written and offers “Resume” and “Close”. If the file has changed since the proposals, `bcdd` writes nothing and the check has to be run again.
+
+In the “Consistency” panel, the conflicts that share a line are shown together, under a heading with that line, its CSC or entity and the number
+of conflicts; the largest groups come first and the other conflicts stay at the bottom, without a heading. This is only a presentation:
+nothing changes in the file.
 
 **Proposed lines in full and “Edit and accept”.** Every proposed line shows the sentence, the way it is checked and the text of the
 check in full, wrapped where necessary, with no words cut. When `bcdd` discards a line because the sentence or the text of the
 check breaks a limit (empty, containing double quotation marks, on more than one line, too long), the reason is shown above the
-line, the field that exceeds the limit has a red border, and the count appears below it (“471 characters, at most 300”). “Edit and
+line, the field that exceeds the limit has a red border, and the count appears below it (“612 characters, at most 500”). “Edit and
 accept” opens, inside the panel, the form of the guarantee or of the assumption already filled in with the proposal. The short name and
 the line that is being detailed are written above the fields and cannot be changed. While the text is being typed, the form checks what
 `bcdd` will check: a sentence that is not empty, at most 1000 characters, without double quotation marks and on one line; a text of the
-check of at most 300 characters. “Accept this line” is enabled only when the checks pass; “Cancel” puts the proposal back as it was. The
+check of at most 500 characters. “Accept this line” is enabled only when the checks pass; “Cancel” puts the proposal back as it was. The
 edited line shows the lines as they will become and the note “edited”, and it can be reopened or discarded. “Edit and accept” is also
 available on valid proposals and on replacements. The type, the short name and the line that is being detailed remain those of the
 proposal. “Write the accepted lines” sends `bcdd` the accepted lines and the edited ones, and `bcdd` performs all the checks again. If an
@@ -604,6 +654,9 @@ files the following may appear:
 | `NAME.csc.prima` | `bcdd save`: the text as it was before the last write (or the removed file), used by “Undo the last action” |
 | `NAME.csc.giro` | `bcdd refine`: a round of Complete left open; on reopening the entity or the connector the editor offers to resume it or to close it |
 | `NAME.csc.dialogo` | `bcdd refine`: questions and answers of Complete |
+| `NAME.csc.domande.json` | `bcdd refine`: the questions of Complete kept for later |
+| `NAME.csc.coerenza.json` | `bcdd consistency`: the result of “Check consistency” for the chosen CSC or entity, with the choices made on the conflicts |
+| `NAME.csc.semplifica` | `bcdd simplify`: the proposals of “Simplify” not yet written or closed; removed by “Write the new version” or “Write nothing” |
 | `.bcdd-rinomina` | `bcdd rename`: the journal of a rename in progress; it remains only if the rename stopped halfway |
 | `WORK_REGISTER.md` | the editor, with “New decision”: a decision row added to the register, or a new register with the first row. With “The register is in another folder…”, a new pointer or a pointer added at the end of a `WORK_REGISTER.md` without decisions |
 | `WORK_REGISTER.md.prima` | the editor: the register as it was before the last row added, for restoring it by hand; it is not used by “Undo the last action” |
@@ -619,5 +672,5 @@ on Linux and in `%APPDATA%` on Windows, never in the project folder. The files a
 theme, `notte` or `giorno`), `cartella` (the folders of the last opening), `cartelle-memoria` (the set of folders for
 each main folder, section 1) and `chi` (the last value of “Who decides”, section 8).
 
-**Network.** The editor does not use the network. Only “Complete”, through `bcdd refine` and Claude Code, sends data
-to the language model; the data sent is described on the “About this site” page.
+**Network.** The editor does not use the network. Only “Complete”, “Check consistency” and “Simplify”, through `bcdd refine`, `bcdd consistency` and
+`bcdd simplify`, send data to the language model: with Claude Code or, if configured, with a local model; the data sent is described on the “About this site” page.

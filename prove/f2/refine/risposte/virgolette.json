@@ -1,0 +1,1 @@
+{"formato": "bcdd-refine-5", "domande": [{"testo": "Quale formato?", "scelte": ["usa il formato \"ISO\"", "percorso C:\\dati\\luce"]}], "proposte": [], "nuove_csc": [{"nome": "Spia", "motivo": "parla di \"stati\" e di C:\\spia"}], "sostituzioni": [], "interfaccia": [{"riga": "EVENT IN \"pressione\" C:\\x", "motivo": "il nome \"pressione\" è citato"}]}

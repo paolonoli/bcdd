@@ -98,7 +98,7 @@ REGOLE DEL BCDD CHE VALGONO QUI (grammatica F1 1.2)
   assunzioni.
 - Una garanzia a parole dice che cosa si promette e come si verifica: per giudizio di qualcuno
   (JUDGEMENT) oppure ispezionando qualcosa (INSPECTION).
-- Un dettaglio è più preciso della riga che dettaglia, non la contraddice e non ne allarga il campo.
+- Un dettaglio è più preciso della riga che esso dettaglia, non la contraddice e non ne allarga il campo.
 - Il testo di una proposta è una frase sola, su una riga, senza virgolette doppie.
 - Le parole chiave del BCDD sono in inglese; il testo delle garanzie è nella lingua della CSC.
 
@@ -160,7 +160,7 @@ blocchi: 1
 7. CSC NOMINATE E NON CONTROLLATE: 0
 
 14. DA GIUDICARE: 1
-  riga 14: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga 14: GUARANTEE g2a DETAILS g2: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 esito: nessun errore
 ----- fine rapporto -----

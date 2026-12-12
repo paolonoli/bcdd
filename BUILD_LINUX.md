@@ -5,7 +5,9 @@ The `bcdd-editor` window has its own section, added separately below.
 
 Tested on Debian 13 (x86-64) with Nim 2.4.x. The same steps apply to Ubuntu.
 
-Use Nim 2.4.x. A `bcdd` built with Nim 2.2.10 crashes (SIGSEGV) in `bcdd rename`; the cause has not yet been isolated.
+Use Nim 2.4.x. The source refuses to compile with Nim 2.2.10 to 2.2.12: a `bcdd` built with 2.2.10 or 2.2.12 crashes (SIGSEGV) in `bcdd rename`. The root cause has not been isolated.
+
+`nimble build` and a direct `nim c` can use different Nim versions: `nimble` may pick a Nim from `~/.nimble/pkgs2`, while `nim c` uses the one in `PATH`. `nimble build` prints the one it uses (`Info: using ...`).
 
 On 64-bit ARM (aarch64, for example a Raspberry Pi 4 or 5 with a 64-bit OS) no prebuilt package is available yet: build `bcdd` from source as described below. Debian 12 ships Nim 1.6, which is too old: install Nim 2.4.x from <https://nim-lang.org/install_unix.html> (the `linux_arm64` archive), not with `apt`.
 
@@ -15,7 +17,7 @@ On 64-bit ARM (aarch64, for example a Raspberry Pi 4 or 5 with a 64-bit OS) no p
 
 - A C compiler and the C library headers.
 - Git (nimble uses it to fetch the dependency).
-- Nim 2.4.x (see the note above on Nim 2.2.10).
+- Nim 2.4.x (see the note above on Nim 2.2.10 and 2.2.12).
 - The nimble package manager (installed together with Nim).
 - A POSIX shell (`sh`, `bash`) and the usual coreutils: the test suite uses small shell scripts as a fake language model.
 

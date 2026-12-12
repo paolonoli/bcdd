@@ -171,7 +171,7 @@ function applicaLingua() {
   applicaAlbero();
   aggiornaLingua();
 }
-function linguaBloccata() { return completa !== null ? 'lingua_no_giro' : (sporco ? 'lingua_no_modifiche' : ''); }
+function linguaBloccata() { return occ() ? 'lingua_no_giro' : (sporco ? 'lingua_no_modifiche' : ''); }
 function aggiornaLingua() {
   aggiornaRicarica();
   var perche = linguaBloccata();
@@ -1134,7 +1134,7 @@ function ridisegnaAzioni() {
   } else {
     a.appendChild(pulsante('b-parte', T('b_parte'), '', () => apriModulo('parte')));
     // «Nuova variante…» è acceso per ogni entità mostrata da dentro; spento con Completa aperto, come gli altri bottoni che scrivono
-    var bva = pulsante('b-variante', T('b_variante'), '', () => apriModuloVariante(e.varianti && e.varianti.length ? 'scelta' : 'gruppo'), completa !== null);
+    var bva = pulsante('b-variante', T('b_variante'), '', () => apriModuloVariante(e.varianti && e.varianti.length ? 'scelta' : 'gruppo'), occ());
     bva.title = T('b_variante_aiuto');
     a.appendChild(bva);
     // le azioni scrivono per riga, quindi valgono per le parti della configurazione mostrata, comuni o di variante
@@ -1149,11 +1149,11 @@ function ridisegnaAzioni() {
       // : il posto puntato si rinomina dal Banco, accanto a «Togli la parte»
       var spPosto = {kind: 'part', vecchio: puntato.parte, blocco: e.nome, dove: 'entita'};
       var inVar = parteInVariante(e, puntato.parte);          // BCDD/: la parte sta dentro una VARIANT
-      var bpr = pulsante('b-rinomina-posto', T('b_rinomina_posto'), '', () => avviaRinomina(spPosto), completa !== null || inVar);
+      var bpr = pulsante('b-rinomina-posto', T('b_rinomina_posto'), '', () => avviaRinomina(spPosto), occ() || inVar);
       bpr.title = inVar ? T('b_variante_non_qui') : T('b_rinomina_aiuto');
       a.appendChild(bpr);
       // le copie della parte puntata, accanto a «Rinomina la parte…» e a «Togli la parte»
-      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), completa !== null);          // per riga, anche dentro una variante
+      var bco = pulsante('b-copie', T('b_copie'), '', () => apriModulo('copie'), occ());          // per riga, anche dentro una variante
       bco.title = T('b_copie_aiuto');
       a.appendChild(bco);
       // «Sposta prima» / «Sposta dopo» scambiano la riga della parte con quella vicina dello stesso gruppo
@@ -1163,7 +1163,7 @@ function ridisegnaAzioni() {
           var me = e.parti[idxPuntata(e)];
           ripunta = {entita: e.nome, parte: puntato.parte};
           invia({azione: 'sposta_parte', entita: e.nome, parte: me.parte, verso: x[0], riga: String(me.riga)});
-        }, completa !== null || v < 0);
+        }, occ() || v < 0);
         bs.title = T('b_ordine_aiuto');
         a.appendChild(bs);
       });
@@ -2160,6 +2160,7 @@ function ridisegnaScheda() {
   vn.hidden = !(oggetto && oggetto.scheda.versione_nuova);
   vn.textContent = vn.hidden ? '' : T('versione_nuova');
   ridisegnaAzioniScheda(oggetto);
+  ridisegnaDomande(oggetto);
   ridisegnaRotti(oggetto);
   schedaNote = noteScheda(oggetto);
   ridisegnaNoteContatore();
@@ -2172,6 +2173,8 @@ function ridisegnaScheda() {
   }
   ridisegnaRapporto(oggetto);
   ridisegnaCompleta();
+  ridisegnaCoerenza(oggetto);
+  ridisegnaSemplifica(oggetto);
   ridisegnaApprova();
 }
 
@@ -2258,6 +2261,26 @@ function campoV(m, id, etichetta, valore, controlla) {
   return {campo: i, riga: l, verifica: verifica};
 }
 
+// la frase e la verifica di una promessa o di un'ipotesi sono testi lunghi (fino a 1560 caratteri nel caso reale): una casella a più righe, alta quanto
+// il testo entro un massimo, poi con la barra di scorrimento; Invio non va a capo (nel .csc la frase sta in una riga sola)
+function campoVLungo(m, id, etichetta, valore, controlla) {
+  var l = el('label', null, etichetta);
+  var i = el('textarea', 'casella-riga');
+  i.id = id;
+  i.rows = 1;
+  if (valore) i.value = valore;
+  l.appendChild(i);
+  var e = el('div', 'campo-err');
+  e.id = 'e-' + id;
+  l.appendChild(e);
+  var adatta = () => { i.style.height = 'auto'; i.style.height = Math.min(i.scrollHeight + 2, 240) + 'px'; };
+  var verifica = () => { var t = controlla(i.value); e.textContent = t; return t === ''; };
+  i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
+  i.addEventListener('input', () => { adatta(); verifica(); });
+  m.appendChild(l);
+  adatta();
+  return {campo: i, riga: l, verifica: verifica, adatta: adatta};
+}
 function ridisegnaAzioniScheda(oggetto) {
   var a = $('scheda-azioni');
   svuota(a);
@@ -2273,7 +2296,7 @@ function ridisegnaAzioniScheda(oggetto) {
       a.appendChild(bo);
     }
   }
-  a.appendChild(pulsante('b-completa', T('b_completa'), 'accento', avviaCompleta, completa !== null));
+  a.appendChild(pulsante('b-completa', T('b_completa'), 'accento', avviaCompleta, occ()));
   var gm = el('span', 'gruppo-modello');
   gm.setAttribute('role', 'group');
   gm.setAttribute('aria-label', T('modello_gruppo'));
@@ -2284,11 +2307,21 @@ function ridisegnaAzioniScheda(oggetto) {
     bm.type = 'button';
     bm.title = T('modello_aiuto');
     bm.setAttribute('aria-pressed', modelloScelto === k ? 'true' : 'false');
-    bm.disabled = completa !== null;
+    bm.disabled = occ();
     bm.addEventListener('click', () => { modelloScelto = k; ridisegna(); });
     gm.appendChild(bm);
   });
   a.appendChild(gm);
+  var bco = pulsante('b-coerenza', T('b_coerenza'), '', avviaCoerenza, coSpento(oggetto) !== '');      // dopo Completa e Veloce/Accurato (la scelta vale per tutti)
+  bco.title = coSpento(oggetto) !== '' ? coSpento(oggetto) : T('b_coerenza_aiuto');
+  a.appendChild(bco);
+  var gsm = el('span', 'sm-motivo');                  // «Semplifica», con il motivo per cui è spento scritto sotto
+  var msp = smSpento(oggetto);
+  var bsm = pulsante('b-semplifica', T('b_semplifica'), '', avviaSemplifica, occ() || msp.spento);
+  bsm.title = msp.motivo !== '' ? msp.motivo : T('b_semplifica_aiuto');
+  gsm.appendChild(bsm);
+  if (msp.motivo !== '') { var mm = el('span', 'cc-nota', msp.motivo); mm.id = 'b-semplifica-motivo'; gsm.appendChild(mm); }
+  a.appendChild(gsm);
   a.appendChild(pulsante('b-scopo', T('b_scopo'), '', () => {
     var d = null, ds = dichiarazioni();
     for (var i = 0; i < ds.length; i++) if (ds[i].genere === 'scopo') d = ds[i];
@@ -2346,7 +2379,7 @@ function ridisegnaAzioniScheda(oggetto) {
     bt.title = T('b_togli_csc_aiuto', nomeCsc);
     a.appendChild(bt);
   }
-  if (completa !== null) for (var k = 0; k < a.childNodes.length; k++) a.childNodes[k].disabled = true;
+  if (occ()) for (var k = 0; k < a.childNodes.length; k++) a.childNodes[k].disabled = true;
 }
 
 function GIA_APPROVATA() { return T('gia_approvata'); }
@@ -2435,7 +2468,7 @@ function apriCasella(o, da, a, iniz, titolo) {
   if (mi && !esBlocco(o) && (base.tipo === 'csc' || base.tipo === 'entita')) {
     // : una riga che il modulo non conosce (una storia) si rinomina da qui
     var spId2 = {kind: 'id', vecchio: mi[2], blocco: o.nome, dove: base.tipo === 'csc' ? 'csc' : 'entita'};
-    riga.appendChild(pulsante('f-rinomina-id', T('b_rinomina_id'), '', () => avviaRinomina(spId2), completa !== null));
+    riga.appendChild(pulsante('f-rinomina-id', T('b_rinomina_id'), '', () => avviaRinomina(spId2), occ()));
   }
   riga.appendChild(pulsante('f-annulla', T('annulla'), '', () => chiudiScheda()));
   m.appendChild(riga);
@@ -2473,7 +2506,7 @@ function apriVersioneVoci(spec) {
   m.appendChild(el('div', 'titolo', multi ? T('nv_titolo_n', distinti.length) : T('versione_titolo', voci[0].nome)));
   if (!multi) m.appendChild(el('div', 'muto piccolo', T(voci[0].nv.intestazione ? 'versione_nota_int' : 'versione_nota')));
   else m.appendChild(el('div', 'muto piccolo', T('versione_nota_n')));
-  var cf = campoV(m, 'f-frase', T('che_cosa_cambia'), '', (s) => {
+  var cf = campoV(m, 'f-frase', T('che_cosa_cambia'), spec.frase || '', (s) => {
     var t = s.trim();
     if (!t) return T('v_scrivi_cambia');
     if (lunghezza(t) > 200) return T('v_troppo_lunga_200');
@@ -2603,6 +2636,7 @@ function apriVersioneVoci(spec) {
       if (spec.ripeti) msg.ripeti = spec.ripeti;
     }
     chiudiScheda();
+    correggiDopo = spec.dopo || null;           // scritta la versione si apre il modulo della riga; se la persona annulla non si arriva qui
     invia(msg);
   }));
   riga.appendChild(pulsante('f-annulla', T('annulla'), '', () => chiudiScheda()));
@@ -2703,12 +2737,14 @@ function apriModuloScheda(genere, d) {
     verifiche.push(cs.verifica);
     invio = () => ({azione: 'scheda_scopo', tipo: base.tipo, nome: base.nome, frase: cs.campo.value.trim()});
   } else if (genere === 'promessa' || genere === 'ipotesi') {
-    var cf = campoV(m, 'f-frase', T(genere === 'promessa' ? 'f_cosa_promette' : 'f_cosa_si_suppone'), d ? d.frase : '', vFrase(400, false));
+    // i limiti sono quelli di bcdd (1000 e 500); se il testo di partenza è già più lungo il limite è la sua lunghezza: una riga lunga si corregge senza allungarla
+    var limF = Math.max(MAX_CAMPO.testo, d ? lunghezza(d.frase) : 0), limC = Math.max(MAX_CAMPO.verifica_testo, d ? lunghezza(d.chi) : 0);
+    var cf = campoVLungo(m, 'f-frase', T(genere === 'promessa' ? 'f_cosa_promette' : 'f_cosa_si_suppone'), d ? d.frase : '', vFrase(limF, false));
     var opzioni = [['JUDGEMENT', T('come_giudizio')], ['INSPECTION', T('come_ispezione')]];
     if (nuovo) opzioni.push(['FORMULA', T('come_formula')]);      // A-15
     var sc = scelta(m, 'f-come', T('f_come_si_controlla'), opzioni);
     if (d) sc.value = d.come;
-    var cc = campoV(m, 'f-chi', T('f_chi_giudica'), d ? d.chi : '', vFrase(400, false));
+    var cc = campoVLungo(m, 'f-chi', T('f_chi_giudica'), d ? d.chi : '', vFrase(limC, false));
     // la formula: campo a spaziatura fissa su più righe; il campo «Chi lo giudica» sparisce (una formula non ha VERIFY)
     var lf = el('label', null, T('f_formula'));
     var tf = el('textarea', 'casella');
@@ -2734,6 +2770,7 @@ function apriModuloScheda(genere, d) {
       cf.riga.hidden = comeFormula();
       cc.riga.hidden = comeFormula();
       lf.hidden = !comeFormula();
+      if (!comeFormula()) { cf.adatta(); cc.adatta(); }
     };
     sc.addEventListener('change', mostraFormula);
     m.appendChild(lf);
@@ -2786,12 +2823,14 @@ function apriModuloScheda(genere, d) {
       chiudiScheda();
       appr = {chiave: base.tipo + ':' + base.nome, modo: 'riga', scelte: {}, ids: [d.id], numero: ''};
       ridisegna();
+      var ab = $('scheda-approva');          // il riquadro dell'approvazione, con l'avviso se c'è, si porta in vista
+      if (ab && !ab.hidden && ab.scrollIntoView) ab.scrollIntoView({block: 'nearest'});
     }));
   }
   if (d && (genere === 'promessa' || genere === 'ipotesi')) {
     // : l'identificativo di una riga si cambia con la rinomina, non con il modulo
     var spId = {kind: 'id', vecchio: d.id, blocco: o.nome, dove: base.tipo === 'csc' ? 'csc' : 'entita'};
-    riga.appendChild(pulsante('f-rinomina-id', T('b_rinomina_id'), '', () => avviaRinomina(spId), completa !== null));
+    riga.appendChild(pulsante('f-rinomina-id', T('b_rinomina_id'), '', () => avviaRinomina(spId), occ()));
   }
   if (d && genere !== 'scopo') {
     riga.appendChild(pulsante('f-togli', T('b_togli'), 'togli', () => {
@@ -2876,6 +2915,7 @@ function ridisegna() {
   var memo = ricordaScorrimento();
   ridisegnaTutto();
   rimettiScorrimento(memo);
+  coPortaSu();
   // il modulo «Modifica e accetta» appena aperto (o riaperto da bcdd) si porta in vista, dopo che lo scorrimento è stato rimesso:
   // il riquadro non è nel documento finché il ridisegno non è finito, quindi non si può farlo mentre lo si costruisce
   if (completa && completa.scorriA) {
@@ -2891,6 +2931,8 @@ function ridisegnaTutto() {
   // il riquadro di Completa appartiene a ciò che è scelto; scegliendo altro si chiude (il giro resta in FILE.giro: si riprende
   // con Completa, «Riprendi»). Una chiamata all'LLM in corso non si interrompe: il riquadro si nasconde e, a risposta arrivata, si chiude.
   if (completa !== null && completa.fase !== 'attesa' && !completaQui()) completa = null;
+  if (coerenza !== null && coerenza.fase !== 'attesa' && !coQui()) coerenza = null;       // lo stesso per il riquadro «Coerenza»
+  if (semp !== null && semp.fase !== 'attesa' && !smQui()) semp = null;                  // e per «Semplifica»
   var e = entita(corrente);
   if (vista === 'dentro' && !haVistaDentro(e)) vista = 'fuori';
   var cartellaBreve = M.cartella.replace(/\/+$/, '').split('/').pop() || M.cartella;
@@ -2954,6 +2996,8 @@ function bcddDisegna(testo, ora, esito, seleziona) {
     ripunta = null;
   }
   ultimoEsito = esito ? JSON.parse(esito) : null;
+  coNuovoModello();
+  smNuovoModello();
   esitoDecisione(ultimoEsito);
   if (ultimoEsito && ultimoEsito.completa) esitoCompleta(ultimoEsito.completa);
   scegliRigheNuove();
@@ -2975,6 +3019,14 @@ function bcddDisegna(testo, ora, esito, seleziona) {
   // un file cambiato fuori non si scrive: il modulo aperto si chiude e i suoi valori si perdono (nessuno stato non salvato oltre il modulo stesso)
   if (ultimoEsito && ultimoEsito.cambiato) { chiudiModulo(); chiudiScheda(); }
   ridisegna();
+  if (ultimoEsito) {
+    var cdo = correggiDopo;
+    correggiDopo = null;
+    if (cdo && ultimoEsito.ok) coApriRiga(cdo.tipo, cdo.nome, cdo.id, cdo.vincono);
+  }
+  // dopo «Scrivi le righe accettate» riuscito (anche il tempo 3 di un giro di risposta a domande tenute) la Scheda scorre all'inizio, dove c'è «Da approvare»:
+  // le righe nuove si vedono subito. Con un errore, «Lascia stare» o un giro chiuso senza scrivere (`scritto` assente) la vista non si sposta.
+  if (ultimoEsito && ultimoEsito.ok && ultimoEsito.completa && ultimoEsito.completa.scritto) $('scheda').scrollTop = 0;
   mostraSaltati();
   $('avvio').hidden = true;                 // il disegno è pronto, la schermata di avvio sparisce subito (nessun tempo minimo)
   if (rinominaDopo) { var rd = rinominaDopo; rinominaDopo = null; if (rinomEsiste(rd)) apriRinomina(rd); }
@@ -3014,7 +3066,7 @@ function elencoErrori(o) {
 }
 function avviaCompleta() {
   var o = oggettoSel();
-  if (!o || completa !== null) return;
+  if (!o || occ()) return;
   if (sel.tipo === 'csc' && o.scopo_da_compilare) { apriScopoPrima(); return; }
   chiudiScheda();
   chiudiModulo();
@@ -3044,7 +3096,7 @@ function apriScopoPrima() {
 function chiudiCompleta() { completa = null; ridisegna(); }
 function nuoveRisposte(domande) {
   var r = [];
-  for (var i = 0; i < domande.length; i++) r.push({scelta: 0, testo: '', salta: false});
+  for (var i = 0; i < domande.length; i++) r.push({scelta: 0, testo: '', salta: false, dopo: false});
   return r;
 }
 function riempiProposte(u) {
@@ -3061,7 +3113,7 @@ function riempiProposte(u) {
 }
 function dopoTempo1(u) {
   if (u.precisa) completa.fase = 'precisa';
-  else if (u.domande.length > 0) {
+  else if (u.domande && u.domande.length > 0) {
     completa.fase = 'domande';
     completa.domande = u.domande;
     completa.risp = nuoveRisposte(u.domande);
@@ -3091,6 +3143,12 @@ function bcddCompleta(testo) {
     else if (p.codice === 0 && u && u.tempo === 2) {
       riempiProposte(u);
       if (u.domande_ignorate > 0) completa.nota = T('domande_ignorate', u.domande_ignorate);
+    } else if (p.codice === 1 && u && u.errore === 'file_cambiato' && u.domande && u.domande.length > 0) {
+      // : il giro è fermo alle domande e il file è cambiato: il giro resta aperto, le domande si possono solo tenere per dopo
+      completa.fase = 'domande';
+      completa.domande = u.domande;
+      completa.risp = nuoveRisposte(u.domande);
+      completa.cambiato = true;
     } else if (p.codice === 1 && u && u.errore === 'file_cambiato') {
       completa.fase = 'copia';
       completa.copia = u;
@@ -3107,13 +3165,21 @@ function bcddCompleta(testo) {
     if (p.codice === 1 && u && u.errore === 'giro_aperto') {
       completa.fase = 'aperto';
     } else if (p.codice === 0 && u && u.tempo === 1) {
-      dopoTempo1(u);
+      if (u.ripresa) {
+        // : il giro di risposta a domande tenute: subito le proposte (passo 3), sul testo attuale
+        riempiProposte(u);
+        completa.cambiata = !!u.cambiata;
+        if (u.domande_ignorate > 0) completa.nota = T('domande_ignorate', u.domande_ignorate);
+      } else dopoTempo1(u);
     } else {
       completa.fase = 'errore';
       completa.messaggio = msg;
     }
   } else {
-    if (p.codice === 0 && u && u.tempo === 2) {
+    if (completa.cambiato && p.codice === 1 && u && u.errore === 'file_cambiato') {
+      // «Chiudi il giro» con delle domande tenute: bcdd le ha scritte e ha chiuso il giro; non c'è altro da mostrare (l'esito dice quante sono)
+      completa = null;
+    } else if (p.codice === 0 && u && u.tempo === 2) {
       riempiProposte(u);
       if (u.domande_ignorate > 0) completa.nota = T('domande_ignorate', u.domande_ignorate);
     } else if (p.codice === 4 || fd === 'risposte_fallite') {
@@ -3160,7 +3226,7 @@ function esitoCompleta(c) {
 }
 // le righe proposte per intero e il modulo «Modifica e accetta». I campi interi vengono da bcdd (`testo_intero`, `verifica_intera`,
 // `verifica_testo_intero`), il campo a cui si riferisce la ragione da `campo`: la pagina non lo ricava dal testo.
-var MAX_CAMPO = {testo: 1000, verifica_testo: 300};
+var MAX_CAMPO = {testo: 1000, verifica_testo: 500};
 function datiOriginali(x) { return {testo: x.testo_intero || '', verifica: x.verifica_intera || 'JUDGEMENT', verifica_testo: x.verifica_testo_intero || ''}; }
 function correttaFatta(n) { return !!(completa.corr[n] && completa.corr[n].fatta); }
 function datiDi(x) { return correttaFatta(x.n) ? completa.corr[x.n] : datiOriginali(x); }
@@ -3323,6 +3389,13 @@ function ridisegnaCompleta() {
   box.hidden = false;
   var c = completa, i, k, b;
   box.appendChild(el('div', 'cc-testa', T('cc_testa', cosa(c))));
+  if (c.ripresa) {
+    // il giro nato da domande tenute per dopo
+    var th = el('div', 'cc-eti', T('dom_testa_giro'));
+    th.id = 'c-testa-giro';
+    box.appendChild(th);
+    if (c.cambiata) { var tc = el('div', 'cc-nota', T('dom_testo_cambiato')); tc.id = 'c-testo-cambiato'; box.appendChild(tc); }
+  }
   if (c.modelloGiro && c.fase !== 'attesa') box.appendChild(el('div', 'cc-eti', T('cc_modello_giro', modelloNome(c.modello))));
   if (c.nota) box.appendChild(el('div', 'cc-nota', c.nota));
   var riga = el('div', 'riga-btn');
@@ -3386,15 +3459,30 @@ function ridisegnaCompleta() {
     });
     riga.appendChild(pulsante('c-chiudi', T('chiudi'), '', chiudiCompleta));
   } else if (c.fase === 'domande') {
+    if (c.cambiato) { var rc = el('div', 'cc-msg', T('dom_riprendi_cambiato')); rc.id = 'c-riprendi-cambiato'; box.appendChild(rc); }
     for (i = 0; i < c.domande.length; i++) {
       var q = c.domande[i], r = c.risp[i];
-      var carta = cartaCompleta('cc-q' + (r.salta ? ' cc-salta' : ''), (c.domande.length > 1 ? T('cc_domanda_n', i + 1, c.domande.length) : T('cc_domanda_llm')));
+      var titoloQ = c.domande.length > 1 ? T('cc_domanda_n', i + 1, c.domande.length) : T('cc_domanda_llm');
+      if (r.dopo) {
+        // : la carta ridotta a una riga: il testo tagliato, «Tenuta per dopo» e «Annulla», che la riporta com'era
+        var cd = cartaCompleta('cc-q cc-salta cc-dopo', titoloQ);
+        cd.id = 'c-carta-' + (i + 1);
+        var tq = Array.from(q.testo);
+        cd.appendChild(el('div', 'cc-nota', (tq.length > 80 ? tq.slice(0, 80).join('') + '…' : q.testo) + ' · ' + T('dom_tenuta')));
+        var rd = el('div', 'riga-btn');
+        rd.appendChild(pulsante('c-dopo-annulla-' + (i + 1), T('dom_annulla_tenuta'), '', ((ii) => () => { c.risp[ii] = {scelta: 0, testo: '', salta: false, dopo: false}; ridisegna(); })(i)));
+        cd.appendChild(rd);
+        box.appendChild(cd);
+        continue;
+      }
+      var carta = cartaCompleta('cc-q' + (r.salta ? ' cc-salta' : ''), titoloQ);
       carta.appendChild(el('div', 'cc-domanda', q.testo));
       var sc = el('div', 'cc-scelte');
       for (k = 0; k < q.scelte.length; k++) {
         b = el('button', 'cc-scelta' + (r.scelta === k + 1 ? ' on' : ''), q.scelte[k]);
         b.id = 'c-scelta-' + (i + 1) + '-' + (k + 1);
-        b.addEventListener('click', ((ii, kk) => () => { c.risp[ii] = {scelta: kk, testo: '', salta: false}; ridisegna(); })(i, k + 1));
+        if (c.cambiato) b.disabled = true;
+        b.addEventListener('click', ((ii, kk) => () => { c.risp[ii] = {scelta: kk, testo: '', salta: false, dopo: false}; ridisegna(); })(i, k + 1));
         sc.appendChild(b);
       }
       carta.appendChild(sc);
@@ -3404,6 +3492,7 @@ function ridisegnaCompleta() {
       inp.id = 'c-testo-' + (i + 1);
       inp.value = r.testo;
       inp.maxLength = 400;
+      if (c.cambiato) inp.disabled = true;
       // niente ridisegno mentre si scrive (si perderebbero il fuoco e il clic): si aggiorna a mano ciò che si vede
       inp.addEventListener('input', ((ii, campo, scelte, cartaQ) => () => {
         c.risp[ii].testo = campo.value;
@@ -3419,23 +3508,40 @@ function ridisegnaCompleta() {
       lab.appendChild(inp);
       carta.appendChild(lab);
       var rb = el('div', 'riga-btn');
-      rb.appendChild(pulsante('c-salta-' + (i + 1), T(r.salta ? 'b_saltata' : 'b_salta'), '', ((ii) => () => { c.risp[ii] = {scelta: 0, testo: '', salta: true}; ridisegna(); })(i)));
+      if (!c.cambiato) rb.appendChild(pulsante('c-salta-' + (i + 1), T(r.salta ? 'b_saltata' : 'b_salta'), '', ((ii) => () => { c.risp[ii] = {scelta: 0, testo: '', salta: true, dopo: false}; ridisegna(); })(i)));
+      rb.appendChild(pulsante('c-dopo-' + (i + 1), T('dom_tieni'), '', ((ii) => () => { c.risp[ii] = {scelta: 0, testo: '', salta: false, dopo: true}; ridisegna(); })(i)));
       carta.appendChild(rb);
       box.appendChild(carta);
     }
-    riga.appendChild(pulsante('c-avanti', T('b_avanti'), 'primario', () => {
-      var ris = [];
-      for (var j = 0; j < c.domande.length; j++) {
-        var x = c.risp[j];
-        if (x.scelta > 0) ris.push({n: j + 1, scelta: x.scelta});
-        else if (x.testo.trim() !== '') ris.push({n: j + 1, testo: x.testo.trim()});
-      }
-      c.fase = 'attesa';
-      c.tempo = 2;
-      ridisegna();
-      invia({azione: 'completa_risposte', tipo: c.tipo, nome: c.nome, risposte: ris});
-    }));
-    riga.appendChild(pulsante('c-lascia', T('b_lascia'), '', () => invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome})));
+    var nDopo = 0;
+    for (i = 0; i < c.risp.length; i++) if (c.risp[i].dopo) nDopo++;
+    if (c.cambiato) {
+      // «Chiudi il giro» manda il tempo 2 con le sole voci `dopo` (bcdd scrive le tenute e chiude il giro), oppure `--cancel` se nessuna è tenuta
+      riga.appendChild(pulsante('c-chiudi-giro', T('b_chiudi_giro'), 'primario', () => {
+        var voci = [];
+        for (var j = 0; j < c.domande.length; j++) if (c.risp[j].dopo) voci.push({n: j + 1, dopo: true});
+        if (voci.length === 0) { invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome}); return; }
+        c.fase = 'attesa';
+        c.tempo = 2;
+        ridisegna();
+        invia({azione: 'completa_risposte', tipo: c.tipo, nome: c.nome, risposte: voci});
+      }));
+    } else {
+      riga.appendChild(pulsante('c-avanti', T('b_avanti'), 'primario', () => {
+        var ris = [];
+        for (var j = 0; j < c.domande.length; j++) {
+          var x = c.risp[j];
+          if (x.dopo) ris.push({n: j + 1, dopo: true});
+          else if (x.scelta > 0) ris.push({n: j + 1, scelta: x.scelta});
+          else if (x.testo.trim() !== '') ris.push({n: j + 1, testo: x.testo.trim()});
+        }
+        c.fase = 'attesa';
+        c.tempo = 2;
+        ridisegna();
+        invia({azione: 'completa_risposte', tipo: c.tipo, nome: c.nome, risposte: ris});
+      }));
+      riga.appendChild(pulsante('c-lascia', T('b_lascia'), '', () => invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome})));
+    }
   } else if (c.fase === 'proposte') {
     var nAcc = 0;
     // sceltaBtn: i bottoni di una riga proposta. `x` è la proposta o la sostituzione (con `campo`), `modificabile` dice se «Modifica e accetta» c'è
@@ -3549,6 +3655,834 @@ function ridisegnaCompleta() {
     riga.appendChild(pulsante('c-lascia', T('b_lascia'), '', () => invia({azione: 'completa_chiudi', tipo: c.tipo, nome: c.nome})));
   }
   box.appendChild(riga);
+}
+
+// ---- : le domande dell'LLM tenute per dopo. Il file `NOME.csc.domande.json` lo scrive solo bcdd; qui si leggono i dati del modello
+// (`M.domande[file]`, già col loro stato) e si lanciano le azioni: «Chiedi all'LLM con queste risposte» (giro di risposta) e «Scarta». Tutto il testo che viene dal file
+// entra come testo (`textContent`), mai come HTML (ED15).
+var domAperte = {};     // file NUL id -> {scelta, testo}: le carte aperte con «Rispondi»
+var domConferma = {};   // file NUL id -> true: la conferma di «Scarta» è aperta
+function domChiave(o, id) { return o.file + '\0' + id; }
+function domandeScheda(o) {
+  var r = {proprie: [], orfane: [], avviso: '', fx: null, tipo: ''};
+  var fx = o && M && M.domande ? M.domande[o.file] : null;
+  if (!fx || !o.scheda) return r;
+  r.fx = fx;
+  r.tipo = sel && sel.tipo === 'csc' ? 'CSC' : (sel && sel.tipo === 'entita' ? 'ENTITY' : '');
+  var righe = {};
+  o.scheda.righe.forEach((x) => { righe[x.n] = true; });
+  var primo = fx.primo > 0 && righe[fx.primo];          // ciò che non si lega a un blocco sta nella scheda del primo blocco del file
+  if (primo && !fx.valido) r.avviso = fx.nonFile ? T('dom_nonfile', o.file + '.domande.json') : T('dom_file', o.file + '.domande.json', fx.motivo);
+  fx.domande.forEach((d) => {
+    if (d.stato === 'orfana') { if (primo) r.orfane.push(d); }
+    else if (r.tipo !== '' && d.tipo === r.tipo && d.blocco === o.nome) r.proprie.push(d);
+  });
+  return r;
+}
+// perché Rispondi, Chiedi all'LLM e Scarta sono spenti ('' se accesi); `perRisposta` per i due che chiamano l'LLM (stesse regole di Completa, §5.2, §13.2)
+function domSpento(o, perRisposta) {
+  if (giornalePresente()) return T('giornale_spento');
+  var fx = M && M.domande ? M.domande[o.file] : null;
+  if (occ() || (fx && fx.giro)) return T('dom_spento_giro');
+  if (perRisposta) {
+    if (o.errori && (o.errori.length > 0 || o.stato === 'zoppa')) return T('cc_bloccato', cosa({tipo: sel.tipo, nome: sel.nome}));
+    if (sel.tipo === 'csc' && o.scopo_da_compilare) return T('scopo_prima');
+  }
+  return '';
+}
+function domRisposte(o, lista) {
+  var ris = [];
+  lista.forEach((d) => {
+    var a = domAperte[domChiave(o, d.id)];
+    if (!a) return;
+    if (a.scelta > 0) ris.push({id: d.id, scelta: a.scelta});
+    else if (a.testo.trim() !== '') ris.push({id: d.id, testo: a.testo.trim()});
+  });
+  return ris;
+}
+function chiediDomande(o, lista) {
+  var ris = domRisposte(o, lista);
+  if (ris.length === 0 || domSpento(o, true) !== '') return;
+  chiudiScheda();
+  chiudiModulo();
+  completa = {tipo: sel.tipo, nome: sel.nome, fase: 'attesa', tempo: 1, nota: '', messaggio: '', elenco: [], domande: [], risp: [],
+    proposte: [], sostituzioni: [], cscAParte: [], interfaccia: [], scelta: {}, copia: null, giroAperto: false, ripresa: true, modello: modelloScelto};
+  domAperte = {};
+  domConferma = {};
+  ridisegna();
+  invia({azione: 'completa_domande', tipo: completa.tipo, nome: completa.nome, modello: modelloScelto, risposte: ris});
+}
+function cartaDomanda(o, d, lista) {
+  var k = domChiave(o, d.id);
+  var carta = el('div', 'cc-carta cc-q dom-carta');
+  carta.setAttribute('data-id', 'dom-' + d.id);
+  var orf = d.stato === 'orfana';
+  if (orf) carta.appendChild(el('div', 'cc-nota', d.tipo + ' ' + d.blocco));
+  carta.appendChild(el('div', 'cc-domanda', d.testo));
+  var segnale = d.stato === 'cambiata' ? T(d.tipo === 'CSC' ? 'dom_cambiata_csc' : 'dom_cambiata_ent') :
+    (d.stato === 'ignota' ? T(d.tipo === 'CSC' ? 'dom_ignota_csc' : 'dom_ignota_ent') : '');
+  if (segnale !== '') { var sg = el('div', 'cc-nota dom-segnale', segnale); sg.id = 'dom-seg-' + d.id; carta.appendChild(sg); }
+  var info = el('div', 'cc-nota', (d.data || '').substring(0, 10) + ' · ' + T('modello_nome_' + d.modello) + ' · ' + d.fornitore);
+  carta.appendChild(info);
+  var motivo = domSpento(o, false), motivoR = domSpento(o, true);
+  var ap = domAperte[k];
+  if (!orf && ap) {
+    var sc = el('div', 'cc-scelte');
+    d.scelte.forEach((t, kk) => {
+      var b = el('button', 'cc-scelta' + (ap.scelta === kk + 1 ? ' on' : ''), t);
+      b.id = 'dom-scelta-' + d.id + '-' + (kk + 1);
+      b.addEventListener('click', () => { domAperte[k] = {scelta: kk + 1, testo: ''}; ridisegna(); });
+      sc.appendChild(b);
+    });
+    carta.appendChild(sc);
+    var lab = el('label', null, T('cc_oppure'));
+    var inp = el('input');
+    inp.type = 'text';
+    inp.id = 'dom-testo-' + d.id;
+    inp.value = ap.testo;
+    inp.maxLength = 400;
+    // niente ridisegno mentre si scrive (si perderebbero il fuoco e il clic): si aggiorna a mano ciò che si vede
+    inp.addEventListener('input', () => {
+      ap.testo = inp.value;
+      if (inp.value !== '') { ap.scelta = 0; for (var m = 0; m < sc.childNodes.length; m++) sc.childNodes[m].className = 'cc-scelta'; }
+      domAggiornaChiedi(o, lista);
+    });
+    lab.appendChild(inp);
+    carta.appendChild(lab);
+  }
+  var rb = el('div', 'riga-btn');
+  if (!orf) {
+    var br = pulsante('dom-rispondi-' + d.id, T('dom_rispondi'), '', () => {
+      if (domAperte[k]) delete domAperte[k];
+      else {
+        // la bozza (la risposta data e non usata, O-2) compila in anticipo: una scelta se coincide con una scelta della domanda, se no il testo
+        var a = {scelta: 0, testo: ''};
+        if (d.bozza !== null && d.bozza !== undefined) { var ix = d.scelte.indexOf(d.bozza); if (ix >= 0) a.scelta = ix + 1; else a.testo = d.bozza; }
+        domAperte[k] = a;
+      }
+      ridisegna();
+    }, motivoR !== '');
+    if (motivoR !== '') br.title = motivoR;
+    rb.appendChild(br);
+  }
+  var bs = pulsante('dom-scarta-' + d.id, T('dom_scarta'), '', () => { domConferma[k] = true; ridisegna(); }, motivo !== '' || !!domConferma[k]);
+  if (motivo !== '') bs.title = motivo;
+  rb.appendChild(bs);
+  carta.appendChild(rb);
+  if (domConferma[k]) {
+    var cf = el('div', 'cc-msg', T('dom_scarta_conferma'));
+    cf.id = 'dom-conferma-' + d.id;
+    carta.appendChild(cf);
+    var rc = el('div', 'riga-btn');
+    rc.appendChild(pulsante('dom-scarta-ok-' + d.id, T('dom_scarta'), 'togli', () => {
+      delete domConferma[k];
+      delete domAperte[k];
+      invia({azione: 'domanda_scarta', 'file': o.file, id: d.id});
+    }, motivo !== ''));
+    rc.appendChild(pulsante('dom-scarta-no-' + d.id, T('annulla'), '', () => { delete domConferma[k]; ridisegna(); }));      // una rinuncia, non la revoca di un'azione: la chiave `annulla`
+    carta.appendChild(rc);
+  }
+  return carta;
+}
+function domAggiornaChiedi(o, lista) {
+  var b = $('dom-chiedi');
+  if (!b) return;
+  var n = domRisposte(o, lista).length;
+  b.textContent = T('dom_chiedi', n);
+  b.disabled = n === 0 || domSpento(o, true) !== '';
+}
+function ridisegnaDomande(o) {
+  var box = $('scheda-domande'), cont = $('scheda-domande-cont');
+  svuota(box);
+  var ds = o ? domandeScheda(o) : {proprie: [], orfane: [], avviso: ''};
+  var n = ds.proprie.length;
+  cont.hidden = n === 0;
+  cont.textContent = n === 0 ? '' : T('dom_contatore', n);
+  cont.onclick = () => { var q = $('rq-domande'); if (q && q.scrollIntoView) q.scrollIntoView({block: 'nearest'}); };
+  box.hidden = n === 0 && ds.orfane.length === 0 && ds.avviso === '';
+  if (box.hidden) return;
+  if (ds.avviso !== '') { var av = el('div', 'cc-msg cc-err', ds.avviso); av.id = 'dom-avviso'; box.appendChild(av); }
+  if (n > 0) {
+    var q = el('div', 'dom-gruppo');
+    q.id = 'rq-domande';
+    q.appendChild(el('div', 'cc-testa', T('dom_riquadro', n)));
+    ds.proprie.forEach((d) => q.appendChild(cartaDomanda(o, d, ds.proprie)));
+    var rr = el('div', 'riga-btn');
+    var bc = pulsante('dom-chiedi', T('dom_chiedi', 0), 'primario', () => chiediDomande(o, ds.proprie), true);
+    rr.appendChild(bc);
+    q.appendChild(rr);
+    box.appendChild(q);
+    domAggiornaChiedi(o, ds.proprie);
+    var mc = domSpento(o, true);
+    if (mc !== '') bc.title = mc;
+  }
+  if (ds.orfane.length > 0) {
+    var g = el('div', 'dom-gruppo');
+    g.id = 'rq-domande-orfane';
+    g.appendChild(el('div', 'cc-testa', T('dom_orfane', ds.orfane.length)));
+    ds.orfane.forEach((d) => g.appendChild(cartaDomanda(o, d, [])));
+    box.appendChild(g);
+  }
+}
+
+// ---- : «Verifica la coerenza». Una chiamata all'LLM (come Completa, con «Ferma»); l'esito sta in `NOME.csc.coerenza.json`, che scrive solo bcdd.
+// Qui si leggono i dati (`consistency --show`, tenuti in `coCache` finché la «generazione» del programma non cambia) e si lanciano `--decide` e la nuova versione.
+// Tutto il testo che viene dall'LLM o dai file entra come testo (`textContent`), mai come HTML (ED15). Un solo riquadro lavora alla volta: `occ `.
+var coerenza = null;       // {tipo, nome, fase: attesa | errore | grande, messaggio, uscita}: la verifica in corso o finita male
+var coCache = {};          // 'tipo:nome' -> l'uscita di `consistency` (bcdd-coerenza-esito), o {illeggibile: messaggio}
+var coChiesto = {};        // 'tipo:nome' -> true: un `--show` chiesto e non ancora tornato
+var coGen = -1;            // la generazione del programma con cui `coCache` è valida
+var coEsclusiAperti = false;
+function occ() { return completa !== null || (coerenza !== null && coerenza.fase === 'attesa') || (semp !== null && semp.fase === 'attesa'); }
+function coKey(tipo, nome) { return tipo + ':' + nome; }
+function coQui() { return coerenza !== null && sel !== null && sel.tipo === coerenza.tipo && sel.nome === coerenza.nome; }
+function coTipoPagina(t) { return t === 'CSC' ? 'csc' : 'entita'; }
+// perché «Verifica la coerenza» è spenta ('' se accesa): come Completa, errori del file e rinomina interrotta
+function coSpento(o) {
+  if (!o || esBlocco(o) || !sel || (sel.tipo !== 'csc' && sel.tipo !== 'entita')) return '';
+  if (giornalePresente()) return T('giornale_spento');
+  if (o.errori && (o.errori.length > 0 || o.stato === 'zoppa')) return T('co_bloccato', cosa({tipo: sel.tipo, nome: sel.nome}));
+  return '';
+}
+function avviaCoerenza() {
+  var o = oggettoSel();
+  if (!o || occ() || coSpento(o) !== '') return;
+  chiudiScheda();
+  chiudiModulo();
+  coerenza = {tipo: sel.tipo, nome: sel.nome, fase: 'attesa', messaggio: '', uscita: null, modello: modelloScelto};
+  coChiesto = {};
+  ridisegna();
+  invia({azione: 'coerenza_avvia', tipo: sel.tipo, nome: sel.nome, modello: modelloScelto});
+}
+function coEsitoDi(p) {
+  var u = p.uscita;
+  if (p.codice === 0 && u && u.forma === 'bcdd-coerenza-esito') return u;
+  return {illeggibile: p.errore || T('bcdd_non_ha_risposto')};
+}
+// la risposta del programma: `mostra` (`--show`, subito) o `avvia` (la verifica con l'LLM)
+function bcddCoerenza(testo) {
+  var p = JSON.parse(testo), k = coKey(p.tipo, p.nome), u = p.uscita;
+  coGen = p.gen;
+  if (p.quale === 'mostra') {
+    delete coChiesto[k];
+    coCache[k] = coEsitoDi(p);
+    ridisegna();
+    return;
+  }
+  coChiesto = {};
+  if (coerenza === null) return;
+  if (p.codice === 0 && u && u.forma === 'bcdd-coerenza-esito') {
+    coCache = {};
+    coCache[k] = u;
+    coerenza = null;
+  } else if (p.fermato || p.codice === 130) {
+    coerenza.fase = 'errore';
+    coerenza.messaggio = T('fermato');
+  } else if (p.codice === 1 && u && u.errore === 'troppo_grande') {
+    coerenza.fase = 'grande';
+    coerenza.uscita = u;
+  } else {
+    coerenza.fase = 'errore';
+    coerenza.messaggio = p.errore || T('bcdd_non_ha_risposto');
+  }
+  ridisegna();
+}
+// a ogni disegno del programma: una generazione nuova butta ciò che si sapeva; l'esito di `--decide` porta già l'uscita nuova del blocco mostrato
+function coNuovoModello() {
+  if (!M || !M.coerenza) return;
+  if (M.coerenza.gen !== coGen) { coCache = {}; coChiesto = {}; coGen = M.coerenza.gen; }
+  var c = ultimoEsito && ultimoEsito.coerenza;
+  if (c) { if (c.uscita) coCache[c.chiave] = c.uscita; else delete coCache[c.chiave]; coGen = c.gen; }
+}
+// la Scheda mostra un blocco che ha, forse, una verifica: se nelle cartelle c'è un file della coerenza e non lo si è ancora letto, si chiede `--show`
+function coRichiedi(o) {
+  if (!M || !M.coerenza || !M.coerenza.presente || !o || esBlocco(o) || !sel || (sel.tipo !== 'csc' && sel.tipo !== 'entita')) return;
+  if (coerenza !== null && coerenza.fase === 'attesa') return;
+  var k = coKey(sel.tipo, sel.nome);
+  if (coCache[k] !== undefined || coChiesto[k]) return;
+  coChiesto[k] = true;
+  invia({azione: 'coerenza_mostra', tipo: sel.tipo, nome: sel.nome});
+}
+function coContrasti(u) {          // tutti, con «dove sta la verifica» (per `--decide`): propri e trovati da altre verifiche
+  var r = [];
+  (u.contrasti || []).forEach((c) => r.push({c: c, altro: false, 'file': u.file, blocco: u.blocco}));
+  (u.altri || []).forEach((c) => r.push({c: c, altro: true, 'file': c.verifica_file, blocco: c.verifica_blocco}));
+  return r;
+}
+function coDecidi(x, esito) {
+  invia({azione: 'coerenza_decidi', tipo: sel.tipo, nome: sel.nome, 'file': x.file, blocco: x.blocco, id: x.c.id, esito: esito});
+}
+function coVai(r) {            // il clic su una riga: la Scheda del suo blocco, alla riga
+  selezionaScheda(coTipoPagina(r.tipo_blocco), r.blocco);
+  if (oggettoDi(coTipoPagina(r.tipo_blocco), r.blocco)) portaARiga(r.riga);
+}
+// tutte le righe che vincono su `perde` nei contrasti `deciso` del blocco mostrato (propri e trovati da altre verifiche)
+function coVincenti(perde, vale) {
+  var u = coCache[coKey(sel.tipo, sel.nome)], r = [];
+  if (u && !u.illeggibile) coContrasti(u).forEach((x) => {
+    var c = x.c;
+    if (c.stato !== 'deciso') return;
+    var v = c.esito === 'vale1' ? c.riga1 : (c.esito === 'vale2' ? c.riga2 : null), p = c.esito === 'vale1' ? c.riga2 : c.riga1;
+    if (v && p.id === perde.id && p.blocco === perde.blocco && !r.some((y) => y.id === v.id && y.blocco === v.blocco)) r.push(v);
+  });
+  if (r.length === 0 && vale) r.push(vale);
+  return r;
+}
+// i testi per intero delle righe che vincono, sopra il modulo della riga da correggere
+function coSopraModulo(vincono) {
+  var m = $('scheda-modulo');
+  if (!m || m.hidden || !vincono || vincono.length === 0) return;
+  var box = el('div', 'co-gruppo');
+  box.id = 'co-sopra';
+  vincono.forEach((v, k) => {
+    box.appendChild(el('div', 'cc-eti', T('co_sopra', v.id, v.blocco)));
+    var t = el('div', 'cc-righe co-testo');
+    t.id = 'co-sopra-' + (k + 1);
+    t.appendChild(el('div', null, v.testo));
+    box.appendChild(t);
+  });
+  m.insertBefore(box, m.firstChild);
+}
+var correggiDopo = null;   // {tipo, nome, id, vincono}: dopo la nuova versione scritta si apre il modulo di quella riga
+function coApriRiga(tipo, nome, id, vincono) {
+  selezionaScheda(tipo, nome);
+  var o = oggettoDi(tipo, nome);
+  if (!o || !o.scheda) return;
+  var d = null;
+  o.scheda.dich.forEach((x) => { if (x.id === id && !x.contratto) d = x; });
+  if (d) {
+    apriModuloScheda(d.genere, d);
+    coSopraModulo(vincono);
+    var mo = $('scheda-modulo');          // il modulo si apre in vista, sopra i testi delle righe che vincono
+    if (mo && mo.scrollIntoView) mo.scrollIntoView({block: 'start'});
+  }
+}
+// «Correggi X…»: riga da approvare = il modulo della riga; riga approvata = «Nuova versione» (§21.2) con quel blocco incluso, quella riga scelta e la frase,
+// poi, scritta la versione, il modulo della riga (2.9, punti 4-5)
+function coCorreggi(altra, vale) {
+  var vincono = coVincenti(altra, vale);
+  var tipo = coTipoPagina(altra.tipo_blocco);
+  selezionaScheda(tipo, altra.blocco);
+  var o = oggettoDi(tipo, altra.blocco);
+  if (!o || !o.scheda) return;
+  if (altra.approvata && o.scheda.nv) {
+    var nv = o.scheda.nv;
+    var pre = nv.righe.filter((x) => x.id === altra.id).map((x) => x.id);
+    var frase = vincono.length === 1 ? T('co_frase', altra.id, vincono[0].id, vincono[0].blocco) :
+      T('co_frase_n', altra.id, coElencoRighe(vincono));
+    apriVersioneVoci({voci: [{tipo: tipo, nome: altra.blocco, fl: o.file, nv: nv, incluso: true, pre: pre, richieste: []}], blocca: null, ripeti: null,
+      frase: frase, dopo: {tipo: tipo, nome: altra.blocco, id: altra.id, vincono: vincono}});
+    return;
+  }
+  var d = null;
+  o.scheda.dich.forEach((x) => { if (x.id === altra.id && !x.contratto) d = x; });
+  if (d) { apriModuloScheda(d.genere, d); coSopraModulo(vincono); }
+  portaARiga(altra.riga);
+}
+function coRigaCarta(pref, n, r, tieni, spento, onVale) {
+  var box = el('div', 'co-riga' + (tieni ? ' co-vale' : ''));
+  box.setAttribute('data-id', pref + '-r' + n);
+  var et = T('co_riga_di', r.id, r.blocco) + ' · ' + r.file + ' · ' + T(r.approvata ? 'co_approvata' : 'co_da_approvare') + (r.presente ? '' : ' · ' + T('co_non_c_e'));
+  box.appendChild(el('div', 'cc-eti', et));
+  var tx = el('div', 'cc-righe co-testo');
+  tx.appendChild(el('div', null, r.testo));
+  tx.title = T('co_vai_aiuto');
+  tx.addEventListener('click', () => coVai(r));
+  box.appendChild(tx);
+  box.appendChild(pulsante(pref + '-vale-' + n, T('co_vale'), tieni ? 'primario' : '', onVale, spento || tieni));
+  return box;
+}
+function coCarta(x, esclusa) {
+  var c = x.c, pref = 'co-' + (x.altro ? 'a-' : '') + c.id;
+  var cl = 'cc-carta cc-c' + (c.stato === 'deciso' ? ' deciso' : (c.stato === 'cambiato' ? ' cambiato' : ''));
+  var carta = el('div', cl);
+  carta.setAttribute('data-id', pref);
+  carta.appendChild(el('div', 'cc-domanda', c.domanda));
+  carta.appendChild(el('div', 'cc-testo', c.motivo));
+  var spento = occ() || giornalePresente();
+  var vince = c.esito === 'vale1' ? c.riga1 : (c.esito === 'vale2' ? c.riga2 : null);
+  var perde = c.esito === 'vale1' ? c.riga2 : (c.esito === 'vale2' ? c.riga1 : null);
+  var cam = c.stato === 'cambiato';
+  carta.appendChild(coRigaCarta(pref, 1, c.riga1, vince === c.riga1 && !cam, spento || cam || esclusa, () => coDecidi(x, 'vale1')));
+  carta.appendChild(coRigaCarta(pref, 2, c.riga2, vince === c.riga2 && !cam, spento || cam || esclusa, () => coDecidi(x, 'vale2')));
+  if (cam) {
+    var nc = el('div', 'cc-msg cc-err', T('co_cambiato'));
+    nc.id = pref + '-cambiato';
+    carta.appendChild(nc);
+    return carta;
+  }
+  var rb = el('div', 'riga-btn');
+  if (esclusa) {
+    rb.appendChild(pulsante(pref + '-riapri', T('co_riapri'), '', () => coDecidi(x, 'aperto'), spento));
+  } else {
+    if (vince) {
+      var dm = el('div', 'cc-fatto');
+      dm.id = pref + '-deciso';
+      dm.textContent = T('co_deciso', vince.id, perde.id);
+      carta.appendChild(dm);
+      rb.appendChild(pulsante(pref + '-correggi', T('co_correggi', perde.id), 'primario', () => coCorreggi(perde, vince), spento));
+    }
+    rb.appendChild(pulsante(pref + '-no', T('co_non_contrasto'), '', () => coDecidi(x, 'no'), spento));
+  }
+  carta.appendChild(rb);
+  return carta;
+}
+// le righe che compaiono in più di un contrasto; si toglie via via il gruppo più grande
+function coOrdine(lista) { return lista.filter((x) => x.c.stato !== 'cambiato').concat(lista.filter((x) => x.c.stato === 'cambiato')); }
+function coGruppi(lista) {
+  var resto = lista.slice(), gruppi = [];
+  for (;;) {
+    var conta = {}, chiavi = [];
+    resto.forEach((x) => [x.c.riga1, x.c.riga2].forEach((r) => {
+      var k = r.blocco + ':' + r.id;
+      if (!conta[k]) { conta[k] = {n: 0, r: r}; chiavi.push(k); }
+      conta[k].n++;
+    }));
+    var best = null;
+    chiavi.forEach((k) => { if (conta[k].n >= 2 && (best === null || conta[k].n > conta[best].n)) best = k; });
+    if (best === null) break;
+    var g = {riga: conta[best].r, lista: []}, rimasti = [];
+    resto.forEach((x) => { if ([x.c.riga1, x.c.riga2].some((r) => r.blocco + ':' + r.id === best)) g.lista.push(x); else rimasti.push(x); });
+    gruppi.push(g);
+    resto = rimasti;
+  }
+  return {gruppi: gruppi, liberi: resto};
+}
+// «Torna ai contrasti di X»: la Scheda di quel blocco, sul riquadro «Coerenza»
+var coVaiSu = false;       // «Torna ai contrasti»: il riquadro può arrivare dopo (la rilettura `--show`): si porta in cima appena c'è
+function coPortaSu() {
+  if (!coVaiSu) return;
+  var q = $('rq-coerenza'), s = $('scheda');
+  if (q && s && !q.closest('[hidden]')) { s.scrollTop += q.getBoundingClientRect().top - s.getBoundingClientRect().top; coVaiSu = false; return; }
+  if (!sel || coCache[coKey(sel.tipo, sel.nome)] !== undefined) coVaiSu = false;      // i dati ci sono e il riquadro no: non arriverà
+}
+function coTorna(nome) {
+  var t = oggettoDi('csc', nome) ? 'csc' : 'entita';
+  coVaiSu = true;
+  selezionaScheda(t, nome);
+  coPortaSu();
+}
+// le righe `ids` del blocco scelto che perdono in un contrasto `deciso` (propri e trovati da altre verifiche): {id, vincono}
+function coAvvisi(o, ids) {
+  var u = sel ? coCache[coKey(sel.tipo, sel.nome)] : undefined, r = [];
+  if (!u || u.illeggibile) return r;
+  ids.forEach((id) => {
+    var v = coVincenti({id: id, blocco: o.nome}, null);
+    if (v.length > 0) r.push({id: id, vincono: v});
+  });
+  return r;
+}
+// le righe che vincono, raggruppate per blocco: «ac1h e ac1e di X», «a, b e c di X»; blocchi diversi separati da una virgola
+function coElencoRighe(v) {
+  var blocchi = [], per = {};
+  v.forEach((r) => { if (!per[r.blocco]) { per[r.blocco] = []; blocchi.push(r.blocco); } per[r.blocco].push(r.id); });
+  return blocchi.map((b) => {
+    var ids = per[b];
+    return ids.length === 1 ? T('co_riga_di', ids[0], b) : T('co_righe_di', ids.slice(0, -1).join(', '), ids[ids.length - 1], b);
+  }).join(', ');
+}
+// con un modulo, «Nuova versione» o un'approvazione aperti nella Scheda, «Coerenza» e «Semplifica» si riducono (titolo, contatore, «Mostra»)
+var coMostra = false;
+function schedaAperta() {
+  var m = $('scheda-modulo');
+  if (m !== null && !m.hidden) return true;
+  if (appr === null) return false;
+  if (appr.modo !== 'elenco' || appr.numero !== '') return true;      // l'elenco «Da approvare» c'è sempre: conta solo se la persona ha già scelto qualcosa
+  for (var k in appr.scelte) if (appr.scelte[k]) return true;
+  return false;
+}
+function coRidotto() {
+  if (!schedaAperta()) coMostra = false;
+  return schedaAperta() && !coMostra;
+}
+function coBottoneMostra(id) {
+  var r = el('div', 'riga-btn');
+  r.appendChild(pulsante(id, T('co_mostra'), '', () => { coMostra = true; ridisegna(); }));
+  return r;
+}
+function coAttesa() {
+  return !!(sel && M && M.coerenza && M.coerenza.presente && (sel.tipo === 'csc' || sel.tipo === 'entita') && coCache[coKey(sel.tipo, sel.nome)] === undefined);
+}
+function coNumero(u) {         // i contrasti aperti e decisi, per il contatore della Scheda
+  var n = 0;
+  coContrasti(u).forEach((x) => { if (x.c.stato === 'aperto' || x.c.stato === 'deciso') n++; });
+  return n;
+}
+function ridisegnaCoerenza(oggetto) {
+  var box = $('scheda-coerenza'), cont = $('scheda-coerenza-cont');
+  svuota(box);
+  coRichiedi(oggetto);
+  var ok = oggetto && !esBlocco(oggetto) && sel && (sel.tipo === 'csc' || sel.tipo === 'entita');
+  var u = ok && coCache[coKey(sel.tipo, sel.nome)] !== undefined ? coCache[coKey(sel.tipo, sel.nome)] : null;
+  var vista = u !== null && !u.illeggibile && (u.stato !== 'assente' || (u.altri || []).length > 0);      // senza verifica propria, il riquadro c'è se altre verifiche hanno trovato contrasti
+  var solaltri = vista && u.stato === 'assente';
+  var n = vista ? coNumero(u) : 0;
+  cont.hidden = n === 0;
+  cont.textContent = n === 0 ? '' : T('co_contatore', n);
+  cont.onclick = () => { var q = $('rq-coerenza'); if (q && q.scrollIntoView) q.scrollIntoView({block: 'nearest'}); };
+  var inCorso = ok && coerenza !== null && coQui();
+  if (bloccoAttivo() !== null || !ok || (!vista && !inCorso && !(u !== null && u.illeggibile))) { box.hidden = true; return; }
+  box.hidden = false;
+  var q = el('div', 'co-gruppo');
+  q.id = 'rq-coerenza';
+  box.appendChild(q);
+  q.appendChild(el('div', 'cc-testa', T('co_testa', sel.nome)));
+  var riga = el('div', 'riga-btn');
+  if (inCorso && coerenza.fase === 'attesa') {
+    q.appendChild(el('div', 'cc-msg', T('co_chiedo')));
+    q.appendChild(el('div', 'cc-nota', T('cc_un_po')));
+    riga.appendChild(pulsante('co-ferma', T('b_ferma'), 'togli', () => invia({azione: 'completa_ferma'})));
+    q.appendChild(riga);
+    return;
+  }
+  if (inCorso && coerenza.fase === 'errore') {
+    var er = el('div', 'cc-msg cc-err', coerenza.messaggio);
+    er.id = 'co-errore';
+    q.appendChild(er);
+  } else if (inCorso && coerenza.fase === 'grande') {
+    var g = coerenza.uscita, lunghi = (g.byte || []).slice().sort((a, b) => b.byte - a.byte).slice(0, 3).map((b) => b.nome + ' (' + b.byte + ')').join(', ');
+    var gm = el('div', 'cc-msg cc-err', T('co_troppo', g.totale, g.limite, lunghi));
+    gm.id = 'co-troppo';
+    q.appendChild(gm);
+  }
+  if (inCorso) {
+    riga.appendChild(pulsante('co-chiudi', T('chiudi'), '', () => { coerenza = null; ridisegna(); }));
+    q.appendChild(riga);
+    if (!vista) return;
+  }
+  if (u !== null && u.illeggibile) {
+    var il = el('div', 'cc-msg cc-err', u.illeggibile);
+    il.id = 'co-illeggibile';
+    q.appendChild(il);
+    return;
+  }
+  if (coRidotto()) {
+    var tutti0 = coContrasti(u);
+    if (n > 0) { var cn = el('div', 'cc-nota', T('co_contatore', n)); cn.id = 'co-ridotto-n'; q.appendChild(cn); }
+    var vis0 = [];
+    tutti0.forEach((x) => { if (x.altro && x.c.stato !== 'non_contrasto' && vis0.indexOf(x.blocco) < 0) vis0.push(x.blocco); });
+    var rt0 = el('div', 'riga-btn');
+    vis0.forEach((bl) => rt0.appendChild(pulsante('co-torna-' + bl, T('co_torna', bl), '', () => coTorna(bl))));
+    if (vis0.length > 0) q.appendChild(rt0);
+    q.appendChild(coBottoneMostra('co-mostra'));
+    return;
+  }
+  if (!solaltri) {
+    q.appendChild(el('div', 'cc-nota', (u.data || '').substring(0, 10) + ' · ' + T('modello_nome_' + u.modello)));
+    var st = el('div', u.stato === 'attuale' ? 'cc-eti' : 'cc-msg cc-err');
+    st.id = 'co-stato';
+    st.textContent = u.stato === 'attuale' ? T('co_attuale') : T('co_superata', (u.cambiamenti || []).map((x) => x.nome).join(', '));
+    q.appendChild(st);
+    var nb = (u.blocchi || []).length;
+    var ln = el('div', 'cc-nota', T('co_lette', T(u.righe_lette === 1 ? 'co_n_riga' : 'co_n_righe', u.righe_lette), T(nb === 1 ? 'co_n_blocco' : 'co_n_blocchi', nb)));
+    ln.id = 'co-lette';
+    q.appendChild(ln);
+    if ((u.non_confrontati || []).length > 0) {
+      var nf = el('div', 'cc-nota', T('co_fuori', u.non_confrontati.map((x) => x.nome).join(', ')));
+      nf.id = 'co-fuori';
+      q.appendChild(nf);
+    }
+    if (u.limite_raggiunto) { var lm = el('div', 'cc-nota', T('co_limite')); lm.id = 'co-limite'; q.appendChild(lm); }
+  }
+  var tutti = coContrasti(u);
+  if (tutti.length === 0) { var nn = el('div', 'cc-msg', T('co_nessuno')); nn.id = 'co-nessuno'; q.appendChild(nn); return; }
+  var ordine = ['aperto', 'deciso', 'cambiato'];
+  var propri = tutti.filter((x) => !x.altro && x.c.stato !== 'non_contrasto');
+  var ordinati = coOrdine;                 // l'ordine dell'esito; decidere non sposta la carta, solo i `cambiato` vanno in fondo
+  var gr = coGruppi(propri);                // i contrasti che hanno una riga in comune stanno insieme, sotto un titolo con quella riga
+  gr.gruppi.forEach((g) => {
+    var gb = el('div', 'co-gruppo');
+    gb.id = 'co-g-' + g.riga.id;
+    gb.appendChild(el('div', 'cc-eti', T('co_gruppo', g.riga.id, g.riga.blocco, g.lista.length)));
+    ordinati(g.lista).forEach((x) => gb.appendChild(coCarta(x, false)));
+    q.appendChild(gb);
+  });
+  ordinati(gr.liberi).forEach((x) => q.appendChild(coCarta(x, false)));
+  var altri = tutti.filter((x) => x.altro && x.c.stato !== 'non_contrasto');
+  if (altri.length > 0) {
+    var ga = el('div', 'co-gruppo');
+    ga.id = 'co-altri';
+    ga.appendChild(el('div', 'cc-eti', T('co_altri')));
+    var visti = [];
+    altri.forEach((x) => { if (visti.indexOf(x.blocco) < 0) visti.push(x.blocco); });      // 2.9, punto 3: un bottone per ogni blocco verificato
+    var rt = el('div', 'riga-btn');
+    visti.forEach((bl) => rt.appendChild(pulsante('co-torna-' + bl, T('co_torna', bl), '', () => coTorna(bl))));
+    ga.appendChild(rt);
+    coOrdine(altri).forEach((x) => ga.appendChild(coCarta(x, false)));
+    q.appendChild(ga);
+  }
+  var esclusi = tutti.filter((x) => x.c.stato === 'non_contrasto');
+  if (esclusi.length > 0) {
+    var be = pulsante('co-esclusi', T('co_esclusi', esclusi.length), '', () => { coEsclusiAperti = !coEsclusiAperti; ridisegna(); });
+    be.setAttribute('aria-expanded', coEsclusiAperti ? 'true' : 'false');
+    q.appendChild(be);
+    if (coEsclusiAperti) esclusi.forEach((x) => q.appendChild(coCarta(x, true)));
+  }
+}
+
+// ---- : «Semplifica». Le proposte stanno in `NOME.csc.semplifica`, che scrive solo `bcdd simplify`; la finestra le legge con `--show` e manda solo numeri (`--accept`).
+// `bcdd` prova che ogni parte del testo ha una destinazione dichiarata, non che il testo nuovo la dica: lo giudica la persona, per questo la carta mostra tutto affiancato.
+// Niente è accettato da sé. Tutto ciò che viene dall'LLM o dai file entra come testo (`textContent`), mai come HTML.
+var semp = null;           // {tipo, nome, fase: attesa | errore | grande | vuota, messaggio, uscita}: la chiamata in corso o finita male
+var smCache = {};          // file -> l'uscita di `simplify --show` (bcdd-semplifica), con le proposte da giudicare
+var smScelte = {};         // file -> {p1: true | false}: ciò che la persona ha deciso (assente = non ancora)
+var smCampi = {};          // file -> {frase, versione}: ciò che sta scrivendo in fondo
+function smQui() { return semp !== null && sel !== null && sel.tipo === semp.tipo && sel.nome === semp.nome; }
+function smAperta(f) { return !!(M && M.coerenza && M.coerenza.semplifica && M.coerenza.semplifica.indexOf(f) >= 0); }
+// perché «Semplifica» è spenta: {spento, motivo}; il motivo si scrive sotto il bottone (§4), vuoto se non c'è niente da dire
+function smSpento(o) {
+  var no = {spento: false, motivo: ''};
+  if (!o || esBlocco(o) || !sel || (sel.tipo !== 'csc' && sel.tipo !== 'entita')) return no;
+  var c = coSpento(o);
+  if (c !== '') return {spento: true, motivo: c};
+  if (smCache[o.file] || smAperta(o.file)) return {spento: true, motivo: ''};      // ci sono già proposte: le gestisce il riquadro
+  var u = coCache[coKey(sel.tipo, sel.nome)];
+  if (u === undefined) return {spento: true, motivo: (M && M.coerenza && M.coerenza.presente) ? '' : T('sm_prima')};
+  if (u.illeggibile) return {spento: true, motivo: u.illeggibile};
+  var sp = u.semplifica, m = sp ? (sp.si_puo ? '' : sp.motivo) : (u.stato === 'assente' ? 'verifica_assente' : '');
+  if (m === '') return no;
+  if (m === 'verifica_superata') return {spento: true, motivo: T('sm_rifai')};
+  if (m === 'contrasti_aperti') return {spento: true, motivo: T('sm_contrasti', coNumero(u))};
+  if (m === 'collegato_con_errori') return {spento: true, motivo: T('sm_errori', (u.non_confrontati || []).map((x) => x.nome).join(', '))};
+  return {spento: true, motivo: T('sm_prima')};
+}
+function avviaSemplifica() {
+  var o = oggettoSel();
+  if (!o || occ() || smSpento(o).spento) return;
+  chiudiScheda();
+  chiudiModulo();
+  semp = {tipo: sel.tipo, nome: sel.nome, fase: 'attesa', messaggio: '', uscita: null};
+  ridisegna();
+  invia({azione: 'semplifica_avvia', tipo: sel.tipo, nome: sel.nome, modello: modelloScelto});
+}
+function smMessaggio(p) {
+  var u = p.uscita;
+  if (u && u.errore === 'file_cambiato') return T('sm_cambiato');
+  return p.errore || T('bcdd_non_ha_risposto');
+}
+// la risposta del programma: `mostra` (`--show`, «Riprendi») o `avvia` (le proposte, con l'LLM)
+function bcddSemplifica(testo) {
+  var p = JSON.parse(testo), u = p.uscita;
+  coGen = p.gen;
+  if (p.quale === 'mostra') {
+    if (p.codice === 0 && u && u.forma === 'bcdd-semplifica' && Array.isArray(u.proposte)) {
+      smCache[u.file] = u;
+      semp = null;
+      var t = coTipoPagina(u.tipo_blocco);
+      if (sel === null || t !== sel.tipo || u.blocco !== sel.nome) selezionaScheda(t, u.blocco);
+    } else {
+      semp = {tipo: p.tipo, nome: p.nome, fase: 'errore', messaggio: smMessaggio(p), uscita: null};
+    }
+    ridisegna();
+    return;
+  }
+  if (semp === null) return;
+  if (p.codice === 0 && u && u.forma === 'bcdd-semplifica' && Array.isArray(u.proposte)) {
+    if (u.proposte.length === 0) semp.fase = 'vuota';
+    else { smCache[u.file] = u; smScelte[u.file] = {}; delete smCampi[u.file]; semp = null; }
+  } else if (p.fermato || p.codice === 130) {
+    semp.fase = 'errore';
+    semp.messaggio = T('fermato');
+  } else if (p.codice === 1 && u && u.errore === 'troppo_grande') {
+    semp.fase = 'grande';
+    semp.uscita = u;
+  } else {
+    semp.fase = 'errore';
+    semp.messaggio = smMessaggio(p);
+  }
+  ridisegna();
+}
+// a ogni disegno del programma: un file senza più proposte le butta; l'esito di una scrittura o di una chiusura toglie quelle del suo file
+function smNuovoModello() {
+  if (!M || !M.coerenza) return;
+  var ap = M.coerenza.semplifica || [];
+  Object.keys(smCache).forEach((f) => { if (ap.indexOf(f) < 0) { delete smCache[f]; delete smScelte[f]; delete smCampi[f]; } });
+  var s = ultimoEsito && ultimoEsito.semplifica;
+  if (!s) return;
+  var k = s.chiave.indexOf(':'), o = oggettoDi(s.chiave.substring(0, k), s.chiave.substring(k + 1));
+  if (o && s.stato !== 'errore') { delete smCache[o.file]; delete smScelte[o.file]; delete smCampi[o.file]; }
+  if (s.stato === 'chiusa') semp = null;
+}
+function smCarta(f, pr) {
+  var st = smScelte[f] || (smScelte[f] = {});
+  var id = 'sm-' + pr.n, sc = st[pr.n];
+  var carta = el('div', 'cc-carta ' + (pr.valida ? 'sm-p' + (sc === true ? ' accettata' : (sc === false ? ' scartata' : '')) : 'sm-invalida'));
+  carta.setAttribute('data-id', id);
+  var par = pr.partenza || [], ris = pr.risultato || [];
+  var ti = el('div', 'cc-testa', pr.tipo === 'unione' ? T('sm_unisce', par.length) : T('sm_divide', par.length > 0 ? par[0].id : '', ris.length));
+  ti.id = id + '-titolo';
+  carta.appendChild(ti);
+  if (pr.motivo) carta.appendChild(el('div', 'cc-nota', pr.motivo));
+  if (!pr.valida) {
+    var rg = el('div', 'cc-msg cc-err', T('sm_non_valida', pr.ragione || pr.codice || ''));
+    rg.id = id + '-ragione';
+    carta.appendChild(rg);
+  }
+  if (par.length > 0 || ris.length > 0) {
+    var lati = el('div', 'sm-lati');
+    var l1 = el('div', 'sm-lato');
+    l1.id = id + '-partenza';
+    l1.appendChild(el('div', 'cc-eti', T('sm_partenza')));
+    par.forEach((r) => {
+      l1.appendChild(el('div', 'cc-eti', r.id + ' · ' + T(r.approvata ? 'co_approvata' : 'co_da_approvare')));
+      var bx = el('div', 'cc-righe');
+      bx.id = id + '-p-' + r.id;
+      bx.appendChild(el('div', null, r.testo));
+      if (r.verifica_testo) bx.appendChild(el('div', 'cc-nota', r.verifica_testo));
+      l1.appendChild(bx);
+    });
+    var l2 = el('div', 'sm-lato');
+    l2.id = id + '-risultato';
+    l2.appendChild(el('div', 'cc-eti', T('sm_risultato')));
+    ris.forEach((x, k) => {
+      l2.appendChild(el('div', 'cc-eti', x.id + (x.dettaglia ? ' · ' + x.dettaglia : '')));
+      var by = el('div', 'cc-righe');
+      by.id = id + '-r-' + (k + 1);
+      (x.righe || []).forEach((rr) => by.appendChild(el('div', null, rr)));
+      l2.appendChild(by);
+    });
+    lati.appendChild(l1);
+    lati.appendChild(l2);
+    carta.appendChild(lati);
+  }
+  if ((pr.pezzi || []).length > 0) {
+    carta.appendChild(el('div', 'cc-eti', T('sm_dove')));
+    var tb = el('table', 'sm-tab');
+    tb.id = id + '-dove';
+    var th = el('tr');
+    th.appendChild(el('th', null, T('sm_col_parte')));
+    th.appendChild(el('th', null, T('sm_col_dove')));
+    tb.appendChild(th);
+    pr.pezzi.forEach((z) => {
+      var tr = el('tr', z.uguale === false ? 'diverso' : null);
+      tr.id = id + '-pz-' + z.pezzo;
+      tr.appendChild(el('td', null, z.testo));
+      var td = el('td');
+      td.appendChild(el('div', null, z.ripete ? T('sm_tolta', '«' + (z.ripete_testo || z.ripete) + '»') : (z.finisce_in || []).join(', ')));
+      if (z.uguale === false) td.appendChild(el('div', 'cc-msg cc-err', T('sm_diverso')));
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    });
+    carta.appendChild(tb);
+  }
+  if ((pr.dettagli_spostati || []).length > 0) {
+    var dt = el('div', 'cc-nota', T('sm_dettagli', pr.dettagli_spostati.join(', ')));
+    dt.id = id + '-dettagli';
+    carta.appendChild(dt);
+  }
+  var cit = pr.citazioni || [];
+  if (cit.length > 0) {
+    var ids = [];
+    cit.forEach((c) => { if (ids.indexOf(c.id) < 0) ids.push(c.id); });
+    var cb = el('div', 'cc-msg');
+    cb.id = id + '-citazioni';
+    cb.appendChild(el('div', null, T('sm_citano', ids.join(', '))));
+    cit.forEach((c) => cb.appendChild(el('div', 'sm-cita', c.file + ' · ' + c.riga + ' · ' + c.testo)));
+    carta.appendChild(cb);
+  }
+  if (pr.valida) {
+    var spento = occ() || giornalePresente();
+    var rb = el('div', 'riga-btn');
+    if (sc !== undefined) {
+      var lb = el('span', 'cc-fatto', T(sc ? 'b_accettata' : 'b_scartata'));
+      lb.id = id + '-stato';
+      rb.appendChild(lb);
+    }
+    if (sc !== true) rb.appendChild(pulsante(id + '-accetta', T('b_accetta'), 'primario', () => { st[pr.n] = true; ridisegna(); }, spento));
+    if (sc !== false) rb.appendChild(pulsante(id + '-scarta', T('b_scarta'), '', () => { st[pr.n] = false; ridisegna(); }, spento));
+    carta.appendChild(rb);
+  }
+  return carta;
+}
+function ridisegnaSemplifica(oggetto) {
+  var box = $('scheda-semplifica');
+  svuota(box);
+  var ok = oggetto && !esBlocco(oggetto) && sel && (sel.tipo === 'csc' || sel.tipo === 'entita');
+  if (bloccoAttivo() !== null || !ok) { box.hidden = true; return; }
+  var f = oggetto.file, u = smCache[f] || null;
+  var qui = semp !== null && smQui();
+  var suo = u !== null && coTipoPagina(u.tipo_blocco) === sel.tipo && u.blocco === sel.nome;
+  var ripresa = smAperta(f) && u === null;            // proposte rimaste da una volta prima (o da fuori): prima si chiede se riprenderle
+  if (!qui && !suo && !ripresa) { box.hidden = true; return; }
+  box.hidden = false;
+  var q = el('div', 'co-gruppo');
+  q.id = 'rq-semplifica';
+  box.appendChild(q);
+  q.appendChild(el('div', 'cc-testa', T('sm_testa', sel.nome)));
+  var riga = el('div', 'riga-btn');
+  if (!(qui && semp.fase === 'attesa') && coRidotto()) { q.appendChild(coBottoneMostra('sm-mostra')); return; }
+  if (qui && semp.fase === 'attesa') {
+    q.appendChild(el('div', 'cc-msg', T('sm_chiedo')));
+    q.appendChild(el('div', 'cc-nota', T('cc_un_po')));
+    riga.appendChild(pulsante('sm-ferma', T('b_ferma'), 'togli', () => invia({azione: 'completa_ferma'})));
+    q.appendChild(riga);
+    return;
+  }
+  if (qui) {
+    var mx;
+    if (semp.fase === 'errore') { mx = el('div', 'cc-msg cc-err', semp.messaggio); mx.id = 'sm-errore'; }
+    else if (semp.fase === 'grande') {
+      var g = semp.uscita, lunghi = (g.byte || []).slice().sort((a, b) => b.byte - a.byte).slice(0, 3).map((b) => b.nome + ' (' + b.byte + ')').join(', ');
+      mx = el('div', 'cc-msg cc-err', T('co_troppo', g.totale, g.limite, lunghi));
+      mx.id = 'sm-troppo';
+    } else { mx = el('div', 'cc-msg', T('sm_nessuna')); mx.id = 'sm-nessuna'; }
+    q.appendChild(mx);
+    riga.appendChild(pulsante('sm-chiudi', T('chiudi'), '', () => { semp = null; ridisegna(); }));
+    q.appendChild(riga);
+  }
+  if (ripresa) {
+    var rp = el('div', 'cc-msg', T('sm_aperte'));
+    rp.id = 'sm-aperte';
+    q.appendChild(rp);
+    var rr = el('div', 'riga-btn');
+    var tipo = sel.tipo, nome = sel.nome;
+    rr.appendChild(pulsante('sm-riprendi', T('b_riprendi'), 'primario', () => invia({azione: 'semplifica_mostra', tipo: tipo, nome: nome}), occ()));
+    rr.appendChild(pulsante('sm-chiudi-aperte', T('chiudi'), '', () => invia({azione: 'semplifica_chiudi', tipo: tipo, nome: nome}), occ()));
+    q.appendChild(rr);
+    return;
+  }
+  if (!suo) return;
+  q.appendChild(el('div', 'cc-nota', (u.data || '').substring(0, 10) + ' · ' + T('modello_nome_' + u.modello)));
+  var st = smScelte[f] || (smScelte[f] = {});
+  var validi = 0;
+  u.proposte.forEach((pr) => { q.appendChild(smCarta(f, pr)); if (pr.valida) validi++; });
+  var acc = u.proposte.filter((pr) => pr.valida && st[pr.n] === true).map((pr) => pr.n);
+  var fine = el('div', 'co-gruppo');
+  fine.id = 'sm-fine';
+  q.appendChild(fine);
+  var sc = smCampi[f] || (smCampi[f] = {frase: '', versione: (oggetto.scheda && oggetto.scheda.nv) ? oggetto.scheda.nv.proposta : ''});
+  var scrivi;
+  var fraseErr = (s) => {
+    var t = s.trim();
+    if (!t) return T('v_scrivi_cambia');
+    if (lunghezza(t) > 200) return T('v_troppo_lunga_200');
+    if (/[\u0000-\u001f\u007f]/.test(t)) return T('v_una_riga');
+    return '';
+  };
+  var verErr = (s) => {
+    var t = s.trim();
+    if (!NUMERO_VERSIONE.test(t) || t.length > 24) return T('v_numero_versione');
+    if (t === u.versione_attuale) return T('v_numero_attuale', u.versione_attuale);
+    return '';
+  };
+  var agg = () => { scrivi.disabled = occ() || giornalePresente() || acc.length === 0 || fraseErr(sc.frase) !== '' || verErr(sc.versione) !== ''; };
+  if (validi > 0) {
+    fine.appendChild(el('div', 'cc-nota', T('sm_tornano')));
+    var cf = campoV(fine, 'sm-frase', T('che_cosa_cambia'), sc.frase, (s) => { sc.frase = s; agg(); return fraseErr(s); });
+    var cv = campoV(fine, 'sm-versione', T('numero_versione'), sc.versione, (s) => { sc.versione = s; agg(); return verErr(s); });
+    void cf; void cv;
+  }
+  var rf = el('div', 'riga-btn');
+  var tipo2 = sel.tipo, nome2 = sel.nome;
+  if (validi > 0) {
+    scrivi = pulsante('sm-scrivi', T('sm_scrivi'), 'primario', () => {
+      invia({azione: 'semplifica_accetta', tipo: tipo2, nome: nome2, accettate: acc, versione: sc.versione.trim(), frase: sc.frase.trim()});
+    }, true);
+    rf.appendChild(scrivi);
+    agg();
+  }
+  rf.appendChild(pulsante('sm-lascia', T('b_lascia'), '', () => invia({azione: 'semplifica_chiudi', tipo: tipo2, nome: nome2}), occ()));
+  fine.appendChild(rf);
 }
 
 // ---- Approva: una riga, le righe scelte, il connettore intero. Il numero della decisione si scrive a mano:
@@ -4179,7 +5113,7 @@ function ridisegnaApprovaCorpo() {
   var o = oggettoSel();
   var chiave = chiaveSel();
   if (appr && appr.chiave !== chiave) appr = null;
-  if (!o || completa !== null) { box.hidden = true; return; }
+  if (!o || occ()) { box.hidden = true; return; }
   if (esBlocco(o)) { ridisegnaApprovaBlocco(o, box, chiave); return; }
   var da = o.scheda.da_approvare;
   if (appr && appr.modo === 'elenco') {
@@ -4237,7 +5171,7 @@ function ridisegnaApprovaCorpo() {
     if (!ok) return;
     var n = 0;
     for (var kk in appr.scelte) if (appr.scelte[kk]) n++;
-    ok.disabled = !numeroApprovabile() || (modo === 'elenco' && n === 0);
+    ok.disabled = !numeroApprovabile() || (modo === 'elenco' && n === 0) || coAttesa();      // i contrasti del blocco si chiedono prima di mostrare la conferma
   };
   if (modo === 'elenco') {
     if (!appr) appr = {chiave: chiave, modo: 'elenco', scelte: {}, ids: [], numero: ''};
@@ -4272,7 +5206,14 @@ function ridisegnaApprovaCorpo() {
     }
     return scelteIds();
   };
+  var cb = el('div', 'cc-msg cc-err');          // la riga perde in un contrasto deciso e il testo non è cambiato
+  cb.id = 'ap-contrasti';
+  box.insertBefore(cb, box.children[2] || null);          // subito sotto il titolo, in vista anche nel riquadro che scorre
   aggG = () => {
+    svuota(cb);
+    var av = coAvvisi(o, scelti());
+    cb.hidden = av.length === 0;
+    av.forEach((a) => cb.appendChild(el('div', null, T('co_avviso', a.id, coElencoRighe(a.vincono)))));
     svuota(gb);
     var ch = dettagliChiusi(o, scelti());
     gb.hidden = ch.length === 0;
@@ -5327,7 +6268,7 @@ var NOME_COPIA = /^[^.\/\\<>:"|?*\u0000-\u001f\u007f][^\/\\<>:"|?*\u0000-\u001f\
 function copiaSpenta() {
   // CP1: il motivo per cui il comando è spento, o ''
   if (giornalePresente()) return T('giornale_spento');
-  if (completa !== null) return T('cp_spento_completa');
+  if (occ()) return T('cp_spento_completa');
   if (sporco) return T('cp_spento_modifica');
   return '';
 }
@@ -5519,7 +6460,7 @@ function rinomEsiste(sp) {
 }
 // E1: con una modifica non salvata la striscia chiede, come Ricarica (e-9): perdere la modifica (si rilegge e si apre il modulo) o tenerla
 function avviaRinomina(sp) {
-  if (completa !== null || giornalePresente()) return;
+  if (occ() || giornalePresente()) return;
   if (!sporco) { apriRinomina(sp); return; }
   var a = $('avviso');
   svuota(a);
@@ -5775,7 +6716,7 @@ function mostraGiornale() {
 var LETTURA = ['nd-annulla', 'nd-scegli', 'f-annulla', 'b-apri', 'b-altro', 'rin-ricarica', 'f-ripristina'];
 function spegniScritture() {
   if (!giornalePresente()) return;
-  ['azioni', 'scheda-azioni', 'modulo', 'scheda-modulo', 'scheda-approva', 'scheda-completa', 'decisione-vela'].forEach((id) => {
+  ['azioni', 'scheda-azioni', 'modulo', 'scheda-modulo', 'scheda-approva', 'scheda-completa', 'scheda-domande', 'decisione-vela'].forEach((id) => {
     var c = $(id);
     if (!c) return;
     c.querySelectorAll('button, input, select, textarea').forEach((b) => {
@@ -5788,7 +6729,7 @@ function spegniScritture() {
 // rete di sicurezza: un clic su un bottone che scrive, con il giornale presente, non parte (il programma rifiuterebbe comunque)
 document.addEventListener('click', (ev) => {
   var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
-  if (!b || !giornalePresente() || LETTURA.indexOf(b.id) >= 0 || !b.closest('#azioni, #scheda-azioni, #modulo, #scheda-modulo, #scheda-approva, #scheda-completa, #decisione-vela')) return;
+  if (!b || !giornalePresente() || LETTURA.indexOf(b.id) >= 0 || !b.closest('#azioni, #scheda-azioni, #modulo, #scheda-modulo, #scheda-approva, #scheda-completa, #scheda-domande, #decisione-vela')) return;
   ev.preventDefault();
   ev.stopImmediatePropagation();
 }, true);

@@ -8,6 +8,7 @@ tests/nimcache/
 tests/tbcdd
 tests/teditor
 tests/trinomina
+tests/tfornitori
 tests/bcdd_prova
 tests/bcdd-editor_prova
 tests/*.exe

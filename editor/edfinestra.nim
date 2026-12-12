@@ -9,6 +9,7 @@ from std/unicode import Rune, runeAt, toLower, size, runeLen, runes, `$`
 import checksums/sha2
 import ../src/bcddversione
 import ../src/bcddnote
+import ../src/bcdddomande
 import edfin, edbcdd, edmodello, edazioni, edtesti, edtraccia, edlinea, edrif, edreg, edcopia
 
 const
@@ -410,6 +411,9 @@ var
   refTempo = 0
   refFermato = false
   completaEsito: JsonNode = nil          # per la pagina: come è finita un'azione di Completa (chiuso, copia, riprova)
+  semplificaEsito: JsonNode = nil        # per la pagina, l'esito di `simplify --accept` o `--cancel` ({chiave, stato, uscita})
+  coerenzaEsito: JsonNode = nil          # per la pagina, l'esito di `consistency` dopo «Vale questa riga» o «Non è un contrasto» ({chiave, uscita, gen})
+  coTipo, coNome = ""                    # il blocco della verifica in corso
   offertaNb: JsonNode = nil              # il rifiuto di un'azione che «Nuova versione» può sbloccare: i blocchi e l'azione da ripetere
 
 type Modifica = object
@@ -427,6 +431,8 @@ var
   registrata = ""                        # la decisione (D-n) che l'azione in corso ha scritto nel registro (W11)
   registrataDove = ""                    # e dove la persona la vede
   ultimaDecisione = ""                   # quella dell'ultima azione: «Torna indietro» non la toglie, e lo dice una volta (W11)
+  rispostaGiro = false                   # l'azione in corso è il tempo 3 di un giro di risposta a domande tenute per dopo (l'uscita porta `tolte`)
+  ultimaRisposta = false                 # e lo era l'ultima: «Torna indietro» riporta .csc e dialogo ma non rimette le domande, e lo dice
   modifiche: seq[Modifica]               # i file toccati dall'azione in corso
   ultima: seq[Modifica]                  # quelli dell'ultima azione riuscita almeno in parte, solo in questa apertura
   descrUltima = ""
@@ -569,9 +575,46 @@ proc firmaCartella(): string =
     let fn = cartelle[i] / nomeFileNote(p)
     try: righe.add $i & "/" & p & ".note|" & $getLastModificationTime(fn).toUnixFloat() & "|" & $getFileSize(fn)
     except OSError: righe.add $i & "/" & p & ".note|-"
+  for (i, p) in elencoCsc():                                      # : anche il file delle domande tenute per dopo (nome, data, dimensione; assente se manca)
+    let fn = cartelle[i] / nomeFileDomande(p)
+    try: righe.add $i & "/" & p & ".domande|" & $getLastModificationTime(fn).toUnixFloat() & "|" & $getFileSize(fn)
+    except OSError: righe.add $i & "/" & p & ".domande|-"
+    righe.add $i & "/" & p & ".giro|" & $fileExists(cartelle[i] / (p & ".giro"))                # un giro aperto o chiuso da fuori cambia ciò che si può fare con le domande tenute
   for i in 0 ..< cartelle.len: righe.add $i & "/giornale|" & $giornaleInCartella(i)       # un giornale comparso o sparito da fuori è un cambiamento
+  for (i, p) in elencoCsc():                                      # : anche il file della coerenza accanto al `.csc` (righe `.coerenza|`, riconoscibili)
+    let fn = cartelle[i] / (p & ".coerenza.json")
+    try: righe.add $i & "/" & p & ".coerenza|" & $getLastModificationTime(fn).toUnixFloat() & "|" & $getFileSize(fn)
+    except OSError: righe.add $i & "/" & p & ".coerenza|-"
+  for (i, p) in elencoCsc():                                      # : anche le proposte di semplificazione aperte (righe `.semplifica|`)
+    righe.add $i & "/" & p & ".semplifica|" & $fileExists(cartelle[i] / (p & ".semplifica"))
   righe.sort()
   righe.join("\n")
+
+proc senzaCoerenza(firma: string): string =
+  ## la firma senza le righe dei file della coerenza: scrive quei file solo `bcdd consistency`, e scriverli non è un cambiamento dei `.csc`.
+  for r in firma.splitLines():
+    if ".coerenza|" notin r and ".semplifica|" notin r: result.add r & "\n"
+
+var
+  coFirma = ""                           # la firma con cui è stata contata `coGen`
+  coGen = 0                              # cambia a ogni cambiamento della firma: la pagina butta ciò che sapeva della coerenza e lo rilegge
+  coCacheNim: Table[string, JsonNode]    # `consistency --show` già letto, per `tipo:nome`, valido finché `coGen` non cambia
+
+proc aggiornaGenCoerenza() =
+  let f = firmaCartella()
+  if f != coFirma:
+    coFirma = f
+    inc coGen
+    coCacheNim.clear()
+
+proc semplificaAperte(): seq[string] =
+  ## i `.csc` che hanno accanto `FILE.semplifica` (proposte non ancora scritte né chiuse); la pagina li chiede con `--show` quando mostra il loro blocco.
+  for (i, p) in elencoCsc():
+    if fileExists(cartelle[i] / (p & ".semplifica")): result.add p
+
+proc coerenzaPresente(): bool =
+  for (i, p) in elencoCsc():
+    if fileExists(cartelle[i] / (p & ".coerenza.json")): return true
 
 var
   scanDaLeggere: seq[string]             # la scansione a passi: i file ancora da leggere,
@@ -698,6 +741,30 @@ proc noteJson(): JsonNode =
     for s in StatoNota: cn[$s] = %e.conteggi[s]
     result[f] = %*{"avviso": e.avvisoFile, "troppe": e.avvisoTroppe, "primo": primo, "note": nn, "conteggi": cn}
 
+proc domandeJson(): JsonNode =
+  ## : per ogni `.csc` che ha un file di domande tenute per dopo, l'esito del modulo comune (`src/bcdddomande.nim`) con i dati
+  ## di `check --json` che l'editor ha già: nessun processo in più. Sola lettura. I motivi sono già nella lingua della finestra; lo stato di ogni domanda è
+  ## `orfana`, `cambiata`, `ignota` o `uguale`.
+  result = newJObject()
+  for (f, dir, j) in fileInTutti():
+    let pDom = dir / nomeFileDomande(f)
+    let df = leggiDomande(pDom, $lingua)
+    if not df.esiste: continue
+    let nonFile = df.nonFile          # una cartella, o un collegamento che non porta a un file, al posto del file
+    var primo = 0
+    for d in dichDaCheckJson(j):
+      if d.intestazione and (primo == 0 or d.da < primo): primo = d.da
+    var dd = newJArray()
+    if df.valido:
+      let blocchi = blocchiDaCheckJson(j)
+      let righe = righeDaCheckJson(j)
+      for d in df.domande:
+        var sc = newJArray()
+        for x in d.scelte: sc.add %x
+        dd.add %*{"id": d.id, "tipo": d.tipoBlocco, "blocco": d.blocco, "testo": d.testo, "scelte": sc, "bozza": (if d.haBozza: %d.bozza else: newJNull()),
+          "data": d.data, "modello": d.modello, "fornitore": d.fornitore, "stato": $statoDomanda(d, blocchi, righe)}
+    result[f] = %*{"valido": df.valido, "motivo": df.motivo, "primo": primo, "domande": dd, "giro": fileExists(dir / (f & ".giro")), "nonFile": nonFile}
+
 proc oggiTesto(): string = now().format("yyyy-MM-dd")
 
 proc indicePrincipale(): int =
@@ -712,6 +779,9 @@ proc modelloTesto(): string =
   ## e i nomi che stanno in più cartelle (la cartella tenuta e quella lasciata fuori).
   var m = buildBanco(titoloCartella, caricati)
   m["note"] = noteJson()                # le note di riscontro, per file
+  m["domande"] = domandeJson()          # le domande tenute per dopo, per file
+  aggiornaGenCoerenza()
+  m["coerenza"] = %*{"presente": coerenzaPresente(), "gen": coGen, "semplifica": semplificaAperte()}          # : c'è un file della coerenza? e la «generazione» che dice alla pagina quando rileggere
   var cs = newJArray()
   for i, d in cartelle:
     var fs = newJArray()
@@ -780,6 +850,9 @@ when defined(bcddEditorProva):
       traccia("attesa_fuoco")
       attesaAttiva = true
       return
+    if t == "ATTESA":
+      traccia("attesa_disegno")            # aspetta il prossimo disegno (la risposta di una rilettura che la pagina chiede da sé dopo un disegno)
+      return
     traccia("clic " & t)
     valuta("", "bcddProvaClic(" & escapeJson(t) & ")", cbClic)
 
@@ -816,6 +889,8 @@ proc esitoJson(ok: bool, testo: string): JsonNode =
   if dentroDopo: result["dentro"] = %true
   if fileCambiatoFuori: result["cambiato"] = %true             # la pagina chiude il modulo aperto
   if completaEsito != nil: result["completa"] = completaEsito
+  if coerenzaEsito != nil: result["coerenza"] = coerenzaEsito
+  if semplificaEsito != nil: result["semplifica"] = semplificaEsito
   if not ok and offertaNb != nil: result["offerta"] = offertaNb
   # 005:2:7 (pezzo 6) Se l'errore parla di righe precise, la pagina apre la casella di testo su di esse
   if not ok and rifCasella.da > 0:
@@ -847,10 +922,21 @@ proc consegnaRefine(tempo, codice: int, o, e: string) =
   p["uscita"] = u
   aggiornaCompleta(p)
 
+proc rinfresca(esito: JsonNode)
+
 proc fineRefine(o, e: string, codice: int, segnalato: bool) {.nimcall.} =
   let c = if segnalato and refFermato: 130 else: codice
   traccia("fine refine tempo " & $refTempo & " codice " & $c)
   consegnaRefine(refTempo, c, o, e)
+  if refTempo == 2 and c != 130:
+    # : il tempo 2 con domande tenute scrive il loro file, anche quando il file è cambiato (codice 1): il riquadro della Scheda si
+    # aggiorna (rilettura) e la striscia d'esito dice quante sono. Un tempo 2 senza `tenute` non cambia niente qui.
+    try:
+      let j = parseJson(o)
+      if j.kind == JObject and j.hasKey("tenute") and j["tenute"].kind == JArray and j["tenute"].len > 0:
+        let n = j["tenute"].len
+        rinfresca(esitoJson(true, if n == 1: tx(kDomEsito) else: tx(kDomEsitoN, n)))
+    except CatchableError: discard
 
 proc avviaRefine(tempo: int, args: seq[string], input: string) =
   ## Lancia il tempo 1 o 2; se non parte, lo dice alla pagina come un errore di bcdd (codice 255).
@@ -860,6 +946,118 @@ proc avviaRefine(tempo: int, args: seq[string], input: string) =
   let v = @[programma, "--lang", $lingua] & args           # ogni lancio porta --lang con la lingua effettiva, mai quella dell'ambiente
   var m = ""
   if not avviaAsincrono(v, input, fineRefine, m): consegnaRefine(tempo, 255, "", m)
+
+# 005:2:10 «Verifica la coerenza»: una chiamata all'LLM, come Completa (asincrona, con «Ferma» che manda SIGINT, fuori dai 30 s dei comandi).
+# `--show` e `--decide` non chiamano l'LLM e sono comandi come gli altri (eseguiBcdd). L'uscita arriva alla pagina con `bcddCoerenza`.
+proc aggiornaCoerenza(payload: JsonNode) =
+  inc numDisegno
+  traccia("disegno " & $numDisegno & " coerenza")
+  let chiamata = "bcddCoerenza(" & escapeJson($payload) & ");"
+  when defined(bcddEditorProva):
+    valuta(chiamata, "document.body.textContent + bcddProvaStato()", cbDisegno, numDisegno)
+  else:
+    valuta(chiamata, "", cbDisegno, numDisegno)
+
+proc uscitaCoerenza(o: string): JsonNode =
+  ## L'uscita `bcdd-coerenza-esito` (o l'errore con `forma` `bcdd-errore`, se c'è), o nil.
+  try:
+    let j = parseJson(o)
+    if j.kind == JObject: return j
+  except CatchableError: discard
+  nil
+
+proc coerenzaScritta() =
+  ## Il file della coerenza lo scrive solo `bcdd consistency`: se i `.csc` sono quelli di prima, la firma nuova è quella buona (niente «cambiato da fuori»).
+  if senzaCoerenza(firmaCartella()) == senzaCoerenza(ultimaFirma): ultimaFirma = firmaCartella()
+  aggiornaGenCoerenza()
+
+proc fineCoerenza(o, e: string, codice: int, segnalato: bool) {.nimcall.} =
+  let c = if segnalato and refFermato: 130 else: codice
+  traccia("fine coerenza codice " & $c)
+  coerenzaScritta()
+  var p = newJObject()
+  p["quale"] = %"avvia"
+  p["tipo"] = %coTipo
+  p["nome"] = %coNome
+  p["codice"] = %c
+  p["errore"] = %e.strip(leading = false, chars = {'\n'})
+  p["fermato"] = %refFermato
+  let u = uscitaCoerenza(o)
+  p["uscita"] = if u == nil: newJNull() else: u
+  p["gen"] = %coGen
+  aggiornaCoerenza(p)
+
+proc argomentiCoerenza(file: string): seq[string] =
+  @["consistency", "--json", file] & argomentiDir(cartelle, cartellaDi(file))
+
+proc aggiornaSemplifica(payload: JsonNode) =
+  inc numDisegno
+  traccia("disegno " & $numDisegno & " semplifica")
+  let chiamata = "bcddSemplifica(" & escapeJson($payload) & ");"
+  when defined(bcddEditorProva):
+    valuta(chiamata, "document.body.textContent + bcddProvaStato()", cbDisegno, numDisegno)
+  else:
+    valuta(chiamata, "", cbDisegno, numDisegno)
+
+proc avviaLLM(args: seq[string], file: string, fine: FineProcesso, p: JsonNode, riporta: proc (x: JsonNode) {.nimcall.}) =
+  ## Il lancio asincrono di una chiamata all'LLM (verifica della coerenza, proposte di semplificazione): `p` è il messaggio per la pagina se il lancio non riesce.
+  refFermato = false
+  try: setCurrentDir(cartelle[cartellaDi(file)])
+  except OSError: discard
+  traccia("lancio --lang " & $lingua & " " & args.join(" "))
+  let v = @[programma, "--lang", $lingua] & args           # come ogni lancio, con la lingua effettiva
+  var m = ""
+  if not avviaAsincrono(v, "", fine, m):
+    p["codice"] = %255
+    p["errore"] = %m
+    riporta(p)
+
+proc avviaCoerenza(tipo, nome, file, modello: string) =
+  coTipo = tipo
+  coNome = nome
+  var p = newJObject()
+  p["quale"] = %"avvia"
+  p["tipo"] = %tipo
+  p["nome"] = %nome
+  p["fermato"] = %false
+  p["uscita"] = newJNull()
+  p["gen"] = %coGen
+  avviaLLM(argomentiCoerenza(file) & @["--csc", nome, "--modello", modello], file, fineCoerenza, p, aggiornaCoerenza)
+
+# 005:2:11 «Semplifica»: le proposte (una chiamata all'LLM, come Completa e la verifica) stanno in `FILE.semplifica`, che scrive solo `bcdd simplify`;
+# la finestra manda numeri (`--accept`, `--cancel`) e legge con `--show`. L'uscita arriva alla pagina con `bcddSemplifica`.
+var smTipo, smNome: string
+
+proc fineSemplifica(o, e: string, codice: int, segnalato: bool) {.nimcall.} =
+  let c = if segnalato and refFermato: 130 else: codice
+  traccia("fine semplifica codice " & $c)
+  coerenzaScritta()
+  var p = newJObject()
+  p["quale"] = %"avvia"
+  p["tipo"] = %smTipo
+  p["nome"] = %smNome
+  p["codice"] = %c
+  p["errore"] = %e.strip(leading = false, chars = {'\n'})
+  p["fermato"] = %refFermato
+  let u = uscitaCoerenza(o)
+  p["uscita"] = if u == nil: newJNull() else: u
+  p["gen"] = %coGen
+  aggiornaSemplifica(p)
+
+proc argomentiSemplifica(file: string): seq[string] =
+  @["simplify", "--json", file] & argomentiDir(cartelle, cartellaDi(file))
+
+proc avviaSemplifica(tipo, nome, file, modello: string) =
+  smTipo = tipo
+  smNome = nome
+  var p = newJObject()
+  p["quale"] = %"avvia"
+  p["tipo"] = %tipo
+  p["nome"] = %nome
+  p["fermato"] = %false
+  p["uscita"] = newJNull()
+  p["gen"] = %coGen
+  avviaLLM(argomentiSemplifica(file) & @["--csc", nome, "--modello", modello], file, fineSemplifica, p, aggiornaSemplifica)
 
 # 005:3:1 Le azioni del banco: una scrittura per volta, con `bcdd save` o `bcdd new`
 proc fileDiEntita(nome: string): string =
@@ -1158,6 +1356,10 @@ proc annullaUltima(): string =
     # W11: «Torna indietro» riporta la CSC com'era e non toglie la riga dal registro; lo dice una volta
     notaEsito.add (if notaEsito.len > 0: "; " else: "") & tx(kRegTornaIndietro, ultimaDecisione)
     ultimaDecisione = ""
+  if ultimaRisposta:
+    # le domande a cui si è risposto non sono rimesse fra quelle tenute; un frammento in minuscolo come quello della decisione
+    notaEsito.add (if notaEsito.len > 0: "; " else: "") & tx(kDomTornaIndietro)
+    ultimaRisposta = false
   ultima = @[]
   descrUltima = ""
 
@@ -1187,16 +1389,20 @@ proc rimettiScritti(): string =
     else: altri = true
   let resta = if creati.len == 0: "" elif creati.len == 1: tx(kRestaUnFile, creati[0]) else: tx(kRestanoFile, creati.join(", "))
   let precedente = (ultima, descrUltima, ultimaVersione)
+  let precRisposta = ultimaRisposta
+  ultimaRisposta = false                              # il frammento riguarda solo l'ultima azione riuscita, non questa a metà
   var r = ""
   if altri:
     ultima = modifiche
     ultimaVersione = nvInCorso                        # dopo «Nuova versione» la save normale rifiuterebbe di rimettere righe approvate: `save --undo`
     r = annullaUltima()
     (ultima, descrUltima, ultimaVersione) = precedente
+    ultimaRisposta = precRisposta
     notaEsito = ""                                   # la nota di `annullaUltima` sui file che restano è già in `resta`: l'esito è un errore e porta solo questa frase
   modifiche = @[]
   scritti = @[]
   tolti = @[]
+  ultimaRisposta = precRisposta
   var frase = if not altri: "" elif r.len == 0: tx(kRimessiScritti) else: tx(kNonRimessiScritti, r)
   if resta.len > 0:
     let r1 = resta.strip(leading = true, trailing = true)
@@ -1261,8 +1467,17 @@ proc scriviCompleta(a: JsonNode): string =
       if j["scritto"].hasKey(k) and j["scritto"][k].kind == JString:
         parti.add tx(if k == "csc": kRigheScritte else: kDialogoScritto, j["scritto"][k].getStr)
     notaEsito = if parti.len > 0: parti.join("; ") else: tx(kNienteDaScrivere)
-    completaEsito = %*{"stato": "chiuso"}
+    completaEsito = %*{"stato": "chiuso", "scritto": parti.len > 0}           # «scritto» dice alla pagina di portare la Scheda in alto (dove sono le righe da approvare)
+    rispostaGiro = j.hasKey("tolte")                                         # giro di risposta a domande tenute per dopo
     return ""
+  if c == 1 and j != nil and j.kind == JObject and j.hasKey("errore") and j["errore"].kind == JString and j["errore"].getStr == "domande_non_aggiornate":
+    # : il .csc e il dialogo sono scritti e il giro è chiuso: niente «copia», niente «riprova»; il messaggio è questo, senza il prefisso di bcdd
+    completaEsito = %*{"stato": "chiuso"}
+    rispostaGiro = true
+    # il testo è quello di bcdd (kDomNonAggiornate del suo catalogo, nella lingua del lancio), tolto il prefisso «bcdd refine: » (§8 «Dove sta ogni voce»)
+    let msgD = e.strip(chars = {'\n', ' '})
+    let kD = msgD.find(": ")
+    return if kD > 0: msgD[kD + 2 .. ^1] else: msgD
   if c == 1 and j != nil and j.kind == JObject and j.hasKey("errore") and j["errore"].kind == JString and
       j["errore"].getStr in ["file_cambiato", "dialogo_non_scritto"]:
     completaEsito = %*{"stato": "copia", "uscita": j}
@@ -1270,6 +1485,60 @@ proc scriviCompleta(a: JsonNode): string =
     completaEsito = %*{"stato": "corretta_rifiutata", "uscita": j}                  # niente scritto, giro aperto: la pagina riapre il modulo di quella riga
   else:
     completaEsito = %*{"stato": "riprova"}
+  e.strip(leading = false, chars = {'\n'})
+
+proc mostraSemplifica(tipo, nome: string) =
+  ## `simplify --show` per rimostrare le proposte rimaste in `FILE.semplifica`; niente chiamata all'LLM. Non si tiene in memoria: il file può sparire con `file_cambiato`.
+  var p = newJObject()
+  p["quale"] = %"mostra"
+  p["tipo"] = %tipo
+  p["nome"] = %nome
+  let file = if tipo == "entita": fileDiEntita(nome) else: fileDiCsc(nome)
+  if file.len == 0:
+    p["codice"] = %255
+    p["errore"] = %tx(kNonTrovoCartella, nome)
+    p["uscita"] = newJNull()
+  else:
+    let (o, e, c) = eseguiBcdd(argomentiSemplifica(file) & @["--show"])
+    p["codice"] = %(if comandoInterrotto: 255 else: c)
+    p["errore"] = %e.strip(leading = false, chars = {'\n'})
+    let u = uscitaCoerenza(o)
+    p["uscita"] = if u == nil: newJNull() else: u
+  aggiornaGenCoerenza()
+  p["gen"] = %coGen
+  aggiornaSemplifica(p)
+
+proc accettaSemplifica(a: JsonNode): string =
+  ## : `simplify --accept` scrive un solo file con `bcddsafe` e `FILE.prima`: è un'azione per «Torna indietro» (`save --undo`, `ultimaVersione`).
+  let file = if a["tipo"].getStr == "entita": fileDiEntita(a["nome"].getStr) else: fileDiCsc(a["nome"].getStr)
+  if file.len == 0: return tx(kNonTrovoCartella, a["nome"].getStr)
+  var prima = ""
+  try: prima = readFile(percorso(file))
+  except IOError: return tx(kNonRiescoLeggere, file)
+  var acc = newJArray()
+  for x in a["accettate"]: acc.add x
+  let ingresso = %*{"accettate": acc, "versione": a["versione"].getStr, "frase": a["frase"].getStr}
+  let (o, e, c) = eseguiBcdd(argomentiSemplifica(file) & @["--accept"], $ingresso)
+  try:
+    let dopo = readFile(percorso(file))
+    if dopo != prima:
+      scritti.add file
+      modifiche.add Modifica(file: file, prima: prima, dopo: improntaDi(dopo))
+  except IOError: discard
+  var j: JsonNode = nil
+  try: j = parseJson(o)
+  except CatchableError: discard
+  let chiave = a["tipo"].getStr & ":" & a["nome"].getStr
+  if c == 0 and j != nil and j.kind == JObject and j.hasKey("scritto") and j["scritto"].kind == JBool:
+    semplificaEsito = %*{"chiave": chiave, "stato": "scritto", "uscita": j}
+    if j["scritto"].getBool:
+      let nr = if j.hasKey("righe_da_approvare") and j["righe_da_approvare"].kind == JArray: j["righe_da_approvare"].len else: 0
+      notaEsito = tx(kSemScritta, j{"versione_nuova"}.getStr(""), $nr)
+    return ""
+  if c == 1 and j != nil and j.kind == JObject and j{"errore"}.getStr("") == "file_cambiato":
+    semplificaEsito = %*{"chiave": chiave, "stato": "cambiato"}
+    return tx(kSemCambiato)
+  semplificaEsito = %*{"chiave": chiave, "stato": "errore"}
   e.strip(leading = false, chars = {'\n'})
 
 proc restaPerProfilo(file, tipo, nome: string): string =
@@ -1971,6 +2240,43 @@ proc eseguiAzione(a: JsonNode): string =
     notaEsito = tx(kGiroChiuso)
   of "completa_scrivi":
     result = scriviCompleta(a)
+  of "semplifica_accetta":
+    result = accettaSemplifica(a)
+  of "semplifica_chiudi":
+    let file = if a["tipo"].getStr == "entita": fileDiEntita(a["nome"].getStr) else: fileDiCsc(a["nome"].getStr)
+    if file.len == 0: return tx(kNonTrovoCartella, a["nome"].getStr)
+    let (_, e, c) = eseguiBcdd(@["simplify", "--json", file, "--cancel"])          # `--cancel` non prende `--dir`
+    semplificaEsito = %*{"chiave": a["tipo"].getStr & ":" & a["nome"].getStr, "stato": "chiusa"}
+    if c != 0: return e.strip(leading = false, chars = {'\n'})
+    coerenzaScritta()
+  of "coerenza_decidi":
+    # : `consistency --decide ID vale1|vale2|no|aperto` sul file della verifica che porta il contrasto (lo stesso id può stare in due file di
+    # verifica diversi). Non è un'azione per «Torna indietro» (non cambia i `.csc`). L'uscita è l'esito di quel blocco; se non è il blocco mostrato si rilegge con `--show`.
+    let f = a["file"].getStr
+    var noto = false
+    for (cf, _) in caricati:
+      if cf == f: noto = true
+    if not noto: return tx(kNonRiescoLeggere, f)
+    let (o, e, c) = eseguiBcdd(argomentiCoerenza(f) & @["--csc", a["blocco"].getStr, "--decide", a["id"].getStr, a["esito"].getStr])
+    if c != 0: return e.strip(leading = false, chars = {'\n'})
+    var u = uscitaCoerenza(o)
+    coerenzaScritta()
+    if a["blocco"].getStr != a["nome"].getStr:
+      let fm = if a["tipo"].getStr == "entita": fileDiEntita(a["nome"].getStr) else: fileDiCsc(a["nome"].getStr)
+      u = nil
+      if fm.len > 0:
+        let (o2, _, c2) = eseguiBcdd(argomentiCoerenza(fm) & @["--csc", a["nome"].getStr, "--show"])
+        if c2 == 0: u = uscitaCoerenza(o2)
+    coerenzaEsito = %*{"chiave": a["tipo"].getStr & ":" & a["nome"].getStr, "uscita": (if u == nil: newJNull() else: u), "gen": coGen}
+  of "domanda_scarta":
+    # : `refine --json FILE --drop-kept ID`; non è un'azione per «Torna indietro» (non cambia il .csc); niente LLM
+    let f = a["file"].getStr
+    var noto = false
+    for (cf, _) in caricati:
+      if cf == f: noto = true
+    if not noto: return tx(kNonRiescoLeggere, f)
+    let (_, e, c) = eseguiBcdd(@["refine", "--json", f, "--drop-kept", a["id"].getStr])
+    if c != 0: return e.strip(leading = false, chars = {'\n'})
   of "approva_righe":
     result = approva(a, false, vista)
   of "approva_intero":
@@ -2234,6 +2540,12 @@ proc costruisciCopia(doveCopia, nome, frase, chi: string, scrivi: bool): RisCopi
       try:
         fc.note = readFile(fn)
         fc.haNote = true
+      except IOError: discard
+    let fd = cartelle[i] / nomeFileDomande(n)                   # : anche il file delle domande tenute, byte per byte
+    if fileExists(fd):
+      try:
+        fc.domande = readFile(fd)
+        fc.haDomande = true
       except IOError: discard
     result.piano.file.add fc
   if reg.stato == "ok": result.piano.rinvii.add ("", veroPercorso(reg.dove))
@@ -2694,8 +3006,9 @@ proc schedaBase(j: JsonNode): bool =
 
 proc campiDichOk(j: JsonNode): bool =
   ## I campi del modulo hanno una misura ragionevole (il merito lo controlla `validaDich`, nel compositore).
-  for k in ["frase", "chi", "valore"]:
-    if j[k].getStr.len > maxFrase: return false
+  for k in ["frase", "chi"]:
+    if j[k].getStr.len > 16000: return false       # byte; il limite in caratteri (1000, 500, o la lunghezza di partenza) lo applica `validaDich`
+  if j["valore"].getStr.len > maxFrase: return false
   for k in ["nomeD", "come", "verso", "tipoD", "unita"]:
     if j[k].getStr.len > 64: return false
   true
@@ -2752,6 +3065,10 @@ proc nuovaOk(j: JsonNode, decisione: string): bool =
     n["atteso"].getStr.len <= 1024
 
 const ripetiChiavi = ["togli_entita", "togli_csc", "sposta", "porta_fuori", "ordine", "rinomina"]    # le azioni che «Nuova versione» sblocca
+
+proc idDomandaOk(s: string): bool =
+  ## : `q` seguito da un intero, qui al più sei cifre.
+  s.len in 2 .. 7 and s[0] == 'q' and s[1 .. ^1].allCharsInSet({'0' .. '9'}) and s[1] != '0'
 
 proc messaggioValido(j: JsonNode): bool =
   ## Il ponte accetta solo le cinque azioni del banco, con i campi esatti, tutti stringhe e di forma ammessa.
@@ -2920,6 +3237,27 @@ proc messaggioValido(j: JsonNode): bool =
     result = campiEsatti(j, ["azione", "tipo", "nome"]) and schedaBase(j)
   of "completa_ferma":
     result = campiEsatti(j, ["azione"])
+  of "coerenza_avvia":
+    result = campiEsatti(j, ["azione", "tipo", "nome", "modello"]) and schedaBase(j) and j["modello"].getStr in ["veloce", "accurato"]
+  of "coerenza_mostra", "semplifica_mostra", "semplifica_chiudi":
+    result = campiEsatti(j, ["azione", "tipo", "nome"]) and schedaBase(j)
+  of "semplifica_avvia":
+    result = campiEsatti(j, ["azione", "tipo", "nome", "modello"]) and schedaBase(j) and j["modello"].getStr in ["veloce", "accurato"]
+  of "semplifica_accetta":
+    # i numeri delle proposte («p1»…) scelti dalla persona, il numero della versione e la frase (le regole di «Nuova versione» le rifà `bcdd`)
+    var senzaAcc = newJObject()
+    for k, v in j:
+      if k != "accettate": senzaAcc[k] = v
+    result = j.hasKey("accettate") and j["accettate"].kind == JArray and j["accettate"].len in 1 .. 6 and
+      campiEsatti(senzaAcc, ["azione", "tipo", "nome", "versione", "frase"]) and schedaBase(j) and j["versione"].getStr.len in 1 .. 20 and j["frase"].getStr.len <= 800
+    if result:
+      for x in j["accettate"]:
+        if x.kind != JString or x.getStr.len notin 2 .. 3 or x.getStr[0] != 'p' or not x.getStr[1 .. ^1].allCharsInSet({'0' .. '9'}): return false
+  of "coerenza_decidi":
+    # : `tipo` e `nome` sono il blocco mostrato; `file` e `blocco` quello della verifica che porta il contrasto (può essere un altro: «altri»)
+    result = campiEsatti(j, ["azione", "tipo", "nome", "file", "blocco", "id", "esito"]) and schedaBase(j) and nomeValido(j["blocco"].getStr) and
+      j["file"].getStr.len in 5 .. 120 and j["id"].getStr.len in 2 .. 12 and j["id"].getStr.allCharsInSet({'a' .. 'z', '0' .. '9'}) and
+      j["esito"].getStr in ["vale1", "vale2", "no", "aperto"]
   of "approva_intero":
     result = campiEsatti(senzaNuova(j), ["azione", "tipo", "nome", "decisione"]) and j["tipo"].getStr == "csc" and schedaBase(j) and
       decisioneOk(j["decisione"].getStr) and nuovaOk(j, j["decisione"].getStr)
@@ -2940,11 +3278,32 @@ proc messaggioValido(j: JsonNode): bool =
     if result:
       for r in j["risposte"]:
         if r.kind != JObject or r.len != 2 or not r.hasKey("n") or r["n"].kind != JInt or r["n"].getInt notin 1 .. 20: return false
+        if r.hasKey("dopo"):                                               # `{"n": N, "dopo": true}`, la domanda si tiene per dopo
+          if r["dopo"].kind != JBool or not r["dopo"].getBool: return false
+        elif r.hasKey("scelta"):
+          if r["scelta"].kind != JInt or r["scelta"].getInt notin 1 .. 20: return false
+        elif r.hasKey("testo"):
+          if r["testo"].kind != JString or r["testo"].getStr.len notin 1 .. 1200: return false
+        else: return false
+  of "completa_domande":
+    # il giro di risposta (`--kept-answers`): `risposte` = voci {id, scelta} o {id, testo}; `modello` veloce o accurato
+    result = j.len == 5 and j.hasKey("risposte") and j["risposte"].kind == JArray and j["risposte"].len in 1 .. 100
+    if result:
+      var senzaR = copy(j)
+      senzaR.delete("risposte")
+      result = campiEsatti(senzaR, ["azione", "tipo", "nome", "modello"]) and schedaBase(j) and j["modello"].getStr in ["veloce", "accurato"]
+    if result:
+      var visti: seq[string]
+      for r in j["risposte"]:
+        if r.kind != JObject or r.len != 2 or not r.hasKey("id") or r["id"].kind != JString or not idDomandaOk(r["id"].getStr) or r["id"].getStr in visti: return false
+        visti.add r["id"].getStr
         if r.hasKey("scelta"):
           if r["scelta"].kind != JInt or r["scelta"].getInt notin 1 .. 20: return false
         elif r.hasKey("testo"):
           if r["testo"].kind != JString or r["testo"].getStr.len notin 1 .. 1200: return false
         else: return false
+  of "domanda_scarta":
+    result = campiEsatti(j, ["azione", "file", "id"]) and j["file"].getStr.len in 5 .. 120 and idDomandaOk(j["id"].getStr)
   of "completa_scrivi":
     let conCorrette = j.len == 5 and j.hasKey("corrette")                  # `corrette` è facoltativo
     var senzaC = j
@@ -3046,7 +3405,33 @@ proc descrivi(j: JsonNode): string =
       of "scheda_aggiungi": tx(kDSchedaStatoAggiungi, id, s("nome"))
       of "scheda_cambia": tx(kDSchedaStatoCambia, id, s("nome"))
       else: tx(kDSchedaStatoTogli, id, s("nome"))
+  of "semplifica_accetta": tx(kDSemplifica, s("versione"), s("nome"))
   else: s("azione")
+
+proc mostraCoerenza(tipo, nome: string) =
+  ## `consistency --show` per il blocco mostrato; il risultato si tiene finché la firma delle cartelle non cambia.
+  let chiave = tipo & ":" & nome
+  aggiornaGenCoerenza()
+  var p = coCacheNim.getOrDefault(chiave)
+  if p == nil:
+    p = newJObject()
+    p["quale"] = %"mostra"
+    p["tipo"] = %tipo
+    p["nome"] = %nome
+    let file = if tipo == "entita": fileDiEntita(nome) else: fileDiCsc(nome)
+    if file.len == 0:
+      p["codice"] = %255
+      p["errore"] = %tx(kNonTrovoCartella, nome)
+      p["uscita"] = newJNull()
+    else:
+      let (o, e, c) = eseguiBcdd(argomentiCoerenza(file) & @["--csc", nome, "--show"])
+      p["codice"] = %(if comandoInterrotto: 255 else: c)
+      p["errore"] = %e.strip(leading = false, chars = {'\n'})
+      let u = uscitaCoerenza(o)
+      p["uscita"] = if u == nil: newJNull() else: u
+      if not comandoInterrotto: coCacheNim[chiave] = p
+  p["gen"] = %coGen
+  aggiornaCoerenza(p)
 
 proc alMessaggio(testo: string) {.nimcall.} =
   var j: JsonNode
@@ -3082,12 +3467,50 @@ proc alMessaggio(testo: string) {.nimcall.} =
   if az == "rinomina_ripristina":
     ripristinaRinomina(parseInt(j["indice"].getStr))
     return
-  if az in ["completa_avvia", "completa_risposte"]:
+  if az in ["completa_avvia", "completa_risposte", "completa_domande"]:
     let gb0 = giornaleBlocca()                   # `refine` con un giornale presente non scrive e non chiama il modello; l'editor non lo lancia
     if gb0.len > 0:
       consegnaRefine(1, 255, "", gb0)
       return
-  if az in ["completa_avvia", "completa_riprendi", "completa_risposte"]:
+  if az == "coerenza_mostra":
+    mostraCoerenza(j["tipo"].getStr, j["nome"].getStr)
+    return
+  if az == "semplifica_mostra":
+    mostraSemplifica(j["tipo"].getStr, j["nome"].getStr)
+    return
+  if az == "semplifica_avvia":
+    let gbs = giornaleBlocca()                   # come Completa: con un giornale presente non si chiama l'LLM
+    let fs = if j["tipo"].getStr == "entita": fileDiEntita(j["nome"].getStr) else: fileDiCsc(j["nome"].getStr)
+    if gbs.len > 0 or fs.len == 0:
+      var p = newJObject()
+      p["quale"] = %"avvia"
+      p["tipo"] = %j["tipo"].getStr
+      p["nome"] = %j["nome"].getStr
+      p["codice"] = %255
+      p["errore"] = %(if gbs.len > 0: gbs else: tx(kNonTrovoCartella, j["nome"].getStr))
+      p["fermato"] = %false
+      p["uscita"] = newJNull()
+      p["gen"] = %coGen
+      aggiornaSemplifica(p)
+    else: avviaSemplifica(j["tipo"].getStr, j["nome"].getStr, fs, j["modello"].getStr)
+    return
+  if az == "coerenza_avvia":
+    let gbc = giornaleBlocca()                   # come Completa: con un giornale presente non si chiama l'LLM
+    let fc = if j["tipo"].getStr == "entita": fileDiEntita(j["nome"].getStr) else: fileDiCsc(j["nome"].getStr)
+    if gbc.len > 0 or fc.len == 0:
+      var p = newJObject()
+      p["quale"] = %"avvia"
+      p["tipo"] = %j["tipo"].getStr
+      p["nome"] = %j["nome"].getStr
+      p["codice"] = %255
+      p["errore"] = %(if gbc.len > 0: gbc else: tx(kNonTrovoCartella, j["nome"].getStr))
+      p["fermato"] = %false
+      p["uscita"] = newJNull()
+      p["gen"] = %coGen
+      aggiornaCoerenza(p)
+    else: avviaCoerenza(j["tipo"].getStr, j["nome"].getStr, fc, j["modello"].getStr)
+    return
+  if az in ["completa_avvia", "completa_riprendi", "completa_risposte", "completa_domande"]:
     let file = if j["tipo"].getStr == "entita": fileDiEntita(j["nome"].getStr) else: fileDiCsc(j["nome"].getStr)
     if file.len == 0:
       refFermato = false
@@ -3096,6 +3519,9 @@ proc alMessaggio(testo: string) {.nimcall.} =
       avviaRefine(1, @["refine", "--json", file, "--csc", j["nome"].getStr] & (if j.hasKey("modello"): @["--modello", j["modello"].getStr] else: @[]), "")
     elif az == "completa_riprendi":
       avviaRefine(0, @["refine", "--json", file, "--csc", j["nome"].getStr, "--show"], "")   # tempo 0: rimostra, nessuna chiamata all'LLM
+    elif az == "completa_domande":
+      # : un tempo 1 con le risposte alle domande tenute; il modello è quello scelto accanto a Completa
+      avviaRefine(1, @["refine", "--json", file, "--csc", j["nome"].getStr, "--modello", j["modello"].getStr, "--kept-answers"], $(%*{"risposte": j["risposte"]}))
     else:
       avviaRefine(2, @["refine", "--json", "--answers", file], $(%*{"risposte": j["risposte"]}))
     return
@@ -3158,6 +3584,8 @@ proc alMessaggio(testo: string) {.nimcall.} =
     rinfresca(esitoJson(false, gb))
     return
   completaEsito = nil
+  coerenzaEsito = nil
+  semplificaEsito = nil
   offertaNb = nil
   fileCambiatoFuori = false
   scritti = @[]
@@ -3170,14 +3598,16 @@ proc alMessaggio(testo: string) {.nimcall.} =
   registrataDove = ""
   registrataNota = ""
   rifCasella = RifCasella()
-  nvInCorso = az == "nuova_versione"
+  nvInCorso = az in ["nuova_versione", "semplifica_accetta"]
+  rispostaGiro = false
   let errore = eseguiAzione(j)
   if j["azione"].getStr != "annulla" and modifiche.len > 0:
     # anche un'azione fermata a metà ha scritto dei file: l'annullamento li riguarda
     ultima = modifiche
     descrUltima = descrivi(j)
-    ultimaVersione = az == "nuova_versione"
+    ultimaVersione = az in ["nuova_versione", "semplifica_accetta"]
     ultimaDecisione = registrata
+    ultimaRisposta = rispostaGiro
   let esito = if errore.len > 0: esitoJson(false, errore)
     else: esitoJson(true, (if scritti.len > 0: tx(kEsitoScrittiIFile, scritti.join(", ")) else: (if tolti.len > 0: "" else: tx(kEsitoFatto))) &
       (if tolti.len > 0: (if scritti.len > 0: "; " else: "") & (if tolti.len == 1: tx(kEsitoToltoIlFile, tolti[0]) else: tx(kEsitoToltiIFile, tolti.join(", "))) else: "") &

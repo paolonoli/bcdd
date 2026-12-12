@@ -1,0 +1,22 @@
+{
+  "formato": "bcdd-refine-4",
+  "domande": [
+    {
+      "testo": "g1 dice che una pressione accende la luce entro 1 s. Quante pressioni servono per accenderla?",
+      "scelte": ["una sola", "due, a meno di un secondo l'una dall'altra"]
+    },
+    {
+      "testo": "g2 dice che senza pressioni la luce non si accende da sola. Che cosa vede la persona se la luce si accende lo stesso?",
+      "scelte": ["Scale non estrae quella misura e nella finestra dell'esito nomina il guasto",
+                 "Scale non accende nessuna luce e lo dice nella finestra dell'esito",
+                 "la misura incompleta non compare fra quelle che la persona può scegliere"]
+    },
+    {
+      "testo": "Che cosa succede alle luci spente da più di un'ora?",
+      "scelte": ["restano com'erano", "si riaccendono al minimo"]
+    }
+  ],
+  "proposte": [],
+  "nuove_csc": [],
+  "sostituzioni": []
+}

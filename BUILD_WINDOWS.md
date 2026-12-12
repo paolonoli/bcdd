@@ -20,7 +20,7 @@ The editor `bcdd-editor` has its own section below.
   pacman -S mingw-w64-x86_64-gcc git unzip
   ```
 
-- Nim 2.2.8 or later for Windows x64 (the same toolchain pair, MSYS2 MinGW64 plus Nim 2.2.x, is used by another Nim project of the same group).
+- Nim 2.2.8 or 2.4.x for Windows x64. Do not use Nim 2.2.10 to 2.2.12: the source refuses to compile with them, because `bcdd rename` crashes (the 2.2.8 pair is the one tested here; the same toolchain pair, MSYS2 MinGW64 plus Nim 2.2.x, is used by another Nim project of the same group).
   Download the "x86_64 zip" from <https://nim-lang.org/install_windows.html>, unpack it, and put its `bin` folder in `PATH`:
 
   ```sh

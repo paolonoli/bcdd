@@ -580,6 +580,15 @@ catalogo:
   voce kDNuovaVersione,
     "versione $1 di $2 preparata",
     "version $1 of $2 prepared"
+  voce kDSemplifica,
+    "Semplifica: versione $1 di $2",
+    "Simplify: version $1 of $2"
+  voce kSemScritta,
+    "versione $1 scritta; righe da approvare: $2",
+    "version $1 written; lines pending approval: $2"
+  voce kSemCambiato,
+    "Il file è cambiato dopo le proposte: non ho scritto niente. Rifai la verifica, poi premi di nuovo «Semplifica»",
+    "The file has changed since the proposals: I wrote nothing. Run the check again, then press “Simplify” again"
   voce kDNuovaVersioneN,
     "Nuova versione di $1 file",
     "New version of $1 files"
@@ -881,6 +890,16 @@ catalogo:
   voce kRegTornaIndietro,
     "la decisione $1 resta nel registro",
     "the decision $1 stays in the register"
+  # : i testi delle domande tenute per dopo composti in Nim (esito, Torna indietro, tempo 3 senza il file delle domande)
+  voce kDomEsito,
+    "1 domanda tenuta per dopo",
+    "1 question kept for later"
+  voce kDomEsitoN,
+    "$1 domande tenute per dopo",
+    "$1 questions kept for later"
+  voce kDomTornaIndietro,
+    "le domande a cui hai risposto non sono rimesse fra quelle tenute per dopo",
+    "the questions you answered are not put back among those kept for later"
   voce kRegNotaRegistrata,
     "decisione $1 registrata in $2",
     "decision $1 recorded in $2"

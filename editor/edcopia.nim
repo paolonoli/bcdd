@@ -20,6 +20,8 @@ type
     righe*: int                        ## quante righe approvate tornano da approvare
     haNote*: bool
     note*: string                      ## il file di note, byte per byte (CP6)
+    haDomande*: bool
+    domande*: string                   ## il file delle domande tenute per dopo, byte per byte
 
   PianoCopia* = object
     destinazione*: string              ## `Dove/Nome` con i collegamenti simbolici di `Dove` seguiti
@@ -209,6 +211,9 @@ proc scriviCopia*(p: PianoCopia, lingEd: string, salva: SalvaCopia, ostacolo = 0
     if e.len > 0: return annulla(e)
     if f.haNote:
       try: writeFile(dir / (f.nome & ".notes.json"), f.note)
+      except IOError as e2: return annulla(e2.msg)
+    if f.haDomande:
+      try: writeFile(dir / (f.nome & ".domande.json"), f.domande)
       except IOError as e2: return annulla(e2.msg)
   for (rel, verso) in p.rinvii:
     let dirFinale = if rel.len > 0: p.destinazione / rel else: p.destinazione

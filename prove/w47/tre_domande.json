@@ -1,0 +1,8 @@
+{
+  "formato": "bcdd-refine-5",
+  "domande": [
+    {"testo": "Dopo quanto tempo senza pressioni la luce si deve spegnere?", "scelte": ["dopo un minuto", "dopo tre minuti", "dopo cinque minuti"]},
+    {"testo": "Una pressione a luce accesa fa ripartire il tempo da capo?", "scelte": ["riparte da capo", "non cambia nulla"]},
+    {"testo": "Dopo un'interruzione della corrente la luce riparte spenta?", "scelte": ["riparte spenta", "riparte com'era"]}
+  ],
+  "proposte": [], "nuove_csc": [], "sostituzioni": [], "interfaccia": []}

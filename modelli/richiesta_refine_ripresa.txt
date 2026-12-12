@@ -1,0 +1,13 @@
+
+RISPOSTE DELLA PERSONA A DOMANDE DI UN GIRO PRECEDENTE
+Le domande qui sotto sono state fatte in un giro precedente, su una versione del testo che nel frattempo può essere cambiata.
+Vale il testo riportato sopra, che è quello di adesso. Tieni conto delle risposte come se le domande fossero state fatte
+ora; se una risposta riguarda qualcosa che il testo di adesso dice già, o una riga che non c'è più, non proporre niente
+per quella risposta. Non riproporre righe che ci sono già.
+Le risposte valgono più di ciò che avresti supposto: fai le proposte tenendone conto, e non proporre nulla che le
+contraddica. Se una risposta rende superata una riga che è ancora un'ipotesi, proponi di sostituirla
+(vedi SOSTITUZIONI) e non aggiungere una riga nuova accanto a lei.
+{{RISPOSTE}}
+
+QUESTA VOLTA NIENTE DOMANDE
+Rispondi con lo stesso formato descritto sopra, ma con "domande" uguale alla lista vuota [].

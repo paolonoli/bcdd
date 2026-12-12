@@ -136,7 +136,7 @@ proc norm1*(s: string): string =
       pending = false
       result.add c
 
-proc normTesto(righe: openArray[string]): string =
+proc normTesto*(righe: openArray[string]): string =
   ## 110:4:2 NR4: ogni riga con NZ1, le vuote tolte, unite con LF.
   var out2: seq[string]
   for r in righe:

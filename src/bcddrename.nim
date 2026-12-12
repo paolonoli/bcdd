@@ -4,7 +4,7 @@
 # 132:1:2 identificativi in tutti i file `.csc` delle cartelle date, con anteprima e impronta, controllo invariato e scrittura tutto o niente.
 # 132:1:3 Le posizioni, le righe bloccate e i testi stanno in bcddrenfind; il giornale e il ripristino in bcddrenwrite.
 import std/[os, strutils, tables, algorithm, sets, sequtils]
-import bcddlex, bcddcheck, bcddratify, bcddsafe, bcddsys, bcddtesti, bcddnew, bcddprog, bcddsave, bcddrenfind, bcddrenwrite
+import bcddlex, bcddcheck, bcddratify, bcddsafe, bcddsys, bcddtesti, bcddnew, bcddprog, bcddsave, bcddrenfind, bcddrenwrite, bcdddomande
 
 const P = "bcdd rename"
 
@@ -22,6 +22,7 @@ type
     path, newPath: string
     text, newText: string
     mode: int
+    sostituisci: bool    # il file delle domande di un .csc che non cambia nome: resta dov'è, cambia solo il testo
 
   Plan = object
     o: Opts
@@ -168,7 +169,7 @@ proc lineAfter(pl: Plan, fi, line: int): string =
 # ---------------------------------------------------------------- le impronte e i controlli di file
 
 proc destNames(o: Opts): seq[string] =
-  if o.kind in {rkCsc, rkEntity}: @[o.newN & ".csc", o.newN & ".csc.dialogo"] else: @[]
+  if o.kind in {rkCsc, rkEntity}: @[o.newN & ".csc", o.newN & ".csc.dialogo", o.newN & ".csc.domande.json"] else: @[]
 
 proc computeFingerprint(o: Opts, folders: seq[Folder], files: seq[SrcFile]): string =
   ## 132:4:1 A2, formato `bcdd-rename 1`: una voce per riga, tabulatori fra i campi. Lo stesso stato dà la stessa impronta; cambia se cambia
@@ -334,13 +335,15 @@ proc buildPlan(o: Opts): Plan =
     let fo = pl.folders[f.dir]
     let t1 = o.newN & ".csc"
     let t2 = o.newN & ".csc.dialogo"
+    let t3 = o.newN & ".csc.domande.json"       # : come il dialogo
     for e in entryNames(fo.disk):
       let low = lowerName(e)
-      if low != lowerName(t1) and low != lowerName(t2): continue
+      if low != lowerName(t1) and low != lowerName(t2) and low != lowerName(t3): continue
       if e == f.name and low == lowerName(t1): continue
       if e == f.name & ".dialogo" and low == lowerName(t2): continue
-      if e == t1 or e == t2: refuse("file_esiste", testo(kRinFileEsiste, fileShown(fo.shown, e)))
-      refuse("file_esiste", testo(kRinFileEsisteWin, e, (if low == lowerName(t1): t1 else: t2)))
+      if e == nomeFileDomande(f.name) and low == lowerName(t3): continue
+      if e == t1 or e == t2 or e == t3: refuse("file_esiste", testo(kRinFileEsiste, fileShown(fo.shown, e)))
+      refuse("file_esiste", testo(kRinFileEsisteWin, e, (if low == lowerName(t1): t1 elif low == lowerName(t2): t2 else: t3)))
     if f.isLink: refuse("collegamento", testo(kRinLinkSimbolico, f.shown))
     if f.nlink > 1: refuse("collegamento", testo(kRinPiuLink, f.shown))
     let dp = f.path & ".dialogo"
@@ -434,6 +437,37 @@ proc buildPlan(o: Opts): Plan =
   # i testi nuovi
   pl.newTexts = newSeq[string](pl.files.len)
   for fi in 0 ..< pl.files.len: pl.newTexts[fi] = newTextOf(pl, fi)
+  # F2-bis: i file delle domande tenute seguono il nome del blocco; quello di un .csc rinominato segue anche il file
+  if o.kind in {rkCsc, rkEntity}:
+    let tipoB = if o.kind == rkCsc: "CSC" else: "ENTITY"
+    for fi, f in pl.files:
+      let dp = nomeFileDomande(f.path)
+      if not pathExistsNoFollow(dp): continue
+      let fo = pl.folders[f.dir]
+      let renamed = fi in pl.renames
+      var txt = ""
+      var haTesto = false
+      let st = pathInfo(dp)
+      if st.ok and st.isFile and not symlinkExists(dp):
+        try:
+          txt = readFile(dp)
+          haTesto = true
+        except IOError, OSError: discard
+      var newTxt = txt
+      if haTesto:
+        var df = leggiDomandeTesto(txt, $lingua)
+        if df.valido:
+          let rep2 = analyze(pl.newTexts[fi])
+          if rinominaBlocco(df, tipoB, o.oldN, o.newN, f.rep.srcLines, blocchiDaReport(f.rep), rep2.srcLines, blocchiDaReport(rep2)):
+            newTxt = componiDomande(df)
+      if not renamed and newTxt == txt: continue
+      if symlinkExists(dp): refuse("collegamento", testo(kRinLinkSimbolico, f.shown & ".domande.json"))
+      if not haTesto: refuse("illeggibile", testo(kRinIllegg, f.shown & ".domande.json", testo(kRinNonLeggibile)))
+      if st.nlink > 1: refuse("collegamento", testo(kRinPiuLink, f.shown & ".domande.json"))
+      let nn = if renamed: pl.renames[fi] else: f.name
+      pl.comps.add Compagno(file: fi, fromName: nomeFileDomande(f.name), toName: nomeFileDomande(nn), path: dp,
+        newPath: (if renamed: (if fo.disk == ".": nomeFileDomande(nn) else: joinShown(fo.disk, nomeFileDomande(nn))) else: dp),
+        text: txt, newText: newTxt, mode: st.mode, sostituisci: not renamed)
   # B5: ogni file riscritto passa le regole di `bcdd save`
   for fi, f in pl.files:
     if pl.newTexts[fi] != f.raw:
@@ -505,6 +539,7 @@ proc renderPreview(pl: Plan, written: bool, nameChanged: int, textsChanged: int,
     let f = pl.files[fi]
     o.add testo(kRinFileRinominato, f.shown, fileShown(pl.folders[f.dir].shown, nn)) & "\n"
   for c in pl.comps:
+    if c.sostituisci: continue       # F2-bis: il file delle domande che non cambia nome è nell'uscita JSON (`compagni`, da = a), non fra i file rinominati
     let f = pl.files[c.file]
     o.add testo(kRinFileRinominato, fileShown(pl.folders[f.dir].shown, c.fromName), fileShown(pl.folders[f.dir].shown, c.toName)) & "\n"
   if not written:
@@ -584,6 +619,10 @@ proc writePlan(pl: var Plan) =
       ops.add Op(kind: "sostituisci", fromP: target, toP: target, oldFp: f.fp, newFp: fingerprint(pl.newTexts[fi]), mode: f.mode,
         oldText: f.raw, newText: pl.newTexts[fi])
   for c in pl.comps:
+    if c.sostituisci:
+      ops.add Op(kind: "sostituisci", fromP: c.path, toP: c.path, oldFp: fingerprint(c.text), newFp: fingerprint(c.newText), mode: c.mode,
+        oldText: c.text, newText: c.newText)
+      continue
     var op = Op(kind: "sposta", fromP: c.path, toP: c.newPath, oldFp: fingerprint(c.text), newFp: fingerprint(c.newText), mode: c.mode,
       oldText: c.text, newText: c.newText)
     op.caseOnly = lowerName(c.toName) == lowerName(c.fromName)

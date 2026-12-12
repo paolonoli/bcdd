@@ -7,11 +7,47 @@
 # 050:1:3 lancia il binario `bcdd` compilato (env BCDD, oppure ../bcdd; per refine l'eseguibile di prova tests/bcdd_prova,
 # 050:1:4 env BCDD_PROVA) e stampa un verdetto compatto:
 # 050:1:4 una riga per criterio, i dettagli solo per i FAIL. Esce con codice 1 se qualcosa fallisce.
-import std/[os, osproc, streams, strutils, tables, times, posix, algorithm, sets, strtabs, sequtils, json]
+import std/[os, osproc, streams, strutils, tables, times, posix, algorithm, sets, strtabs, sequtils, json, asynchttpserver, asyncdispatch]
+import checksums/sha2
 from std/unicode import runeLen, runeSubStr
 from ../src/bcddcheck import analyze
-from ../src/bcddprog import dichDaReport
+from ../src/bcddprog import dichDaReport, blocchiDaReport
+from ../src/bcdddomande import Domanda, DomandeFile, StatoDomanda, BloccoDom, leggiDomandeTesto, leggiDomande, componiDomande, statoDomanda,
+  blocchiDaCheckJson, improntaBlocco, aggiungiDomande, nomeFileDomande
 from ../src/bcddnote import controllaNote, CacheSorgenti, dichDaCheckJson, righeDaCheckJson
+
+# 050:1:7 il server HTTP finto del fornitore `locale` è questo stesso eseguibile con `--server CARTELLA`: risponde con
+# 050:1:8 CARTELLA/risposta.json e registra ogni richiesta in CARTELLA/req_N.json. Mai l'istanza vera.
+proc coServer(dir: string) =
+  var server = newAsyncHttpServer()
+  var nReq = 0
+  proc cb(req: Request) {.async, gcsafe.} =
+    {.cast(gcsafe).}:
+      inc nReq
+      writeFile(dir / ("req_" & $nReq & ".json"), req.body)
+      var body = "{}"
+      try: body = readFile(dir / "risposta.json")
+      except CatchableError: discard
+      try: await req.respond(Http200, body, newHttpHeaders({"Content-Type": "application/json"}))
+      except CatchableError: discard
+  let parent = getppid()
+  proc watchParent() {.async.} =
+    while true:
+      await sleepAsync(500)
+      if getppid() != parent: quit(0)
+  asyncCheck watchParent()
+  server.listen(Port(0), "127.0.0.1")
+  writeFile(dir / "port", $server.getPort().int)
+  proc acceptLoop() {.async.} =
+    while true:
+      if server.shouldAcceptRequest(): await server.acceptRequest(cb)
+      else: await sleepAsync(50)
+  asyncCheck acceptLoop()
+  runForever()
+
+if paramCount() >= 2 and paramStr(1) == "--server":
+  coServer(paramStr(2))
+  quit(0)
 
 # 050:2:1: le prove esistenti fissano la lingua italiana; `bcdd` senza BCDD_LANG parla inglese.
 putEnv("BCDD_LANG", "it")
@@ -614,11 +650,11 @@ block:
     let r = refine(w, buona, readFile(rf / "T01_buona.ingresso"), @[("BCDD_FINTO_RICHIESTA", aux / "richiesta"),
       ("BCDD_FINTO_RICHIESTA_2", aux / "richiesta2"), sec])
     expectOut("AC-41", "T01 uscita", "refine/T01", r, readFile(rf / "T01_buona.uscita"), 0)
-    rec("AC-40", "richiesta uguale a T01_buona.richiesta (12086 byte)", fileEq(aux / "richiesta", rf / "T01_buona.richiesta") and
-      getFileSize(aux / "richiesta") == 12086,
+    rec("AC-40", "richiesta uguale a T01_buona.richiesta (12091 byte)", fileEq(aux / "richiesta", rf / "T01_buona.richiesta") and
+      getFileSize(aux / "richiesta") == 12091,
       "la richiesta è diversa", "refine/T01")
-    rec("AC-59", "richiesta2 uguale a T01_buona.richiesta2 (12715 byte)", fileEq(aux / "richiesta2", rf / "T01_buona.richiesta2") and
-      getFileSize(aux / "richiesta2") == 12715, "la seconda richiesta è diversa", "refine/T01")
+    rec("AC-59", "richiesta2 uguale a T01_buona.richiesta2 (12720 byte)", fileEq(aux / "richiesta2", rf / "T01_buona.richiesta2") and
+      getFileSize(aux / "richiesta2") == 12720, "la seconda richiesta è diversa", "refine/T01")
     rec("AC-59", "conta contiene 2", contaOf(w) == "2", contaOf(w), "refine/T01")
     rec("AC-41", "Luce.csc uguale a T01_buona.dopo.csc", fileEq(w / "Luce.csc", rf / "T01_buona.dopo.csc"), "contenuto diverso", "refine/T01")
     rec("AC-41", "g2b mostrata, g1a no", "g2b" in r.output and "g1a" notin r.output, "proposte della prima chiamata mostrate", "refine/T01")
@@ -634,11 +670,11 @@ block:
       reg[0] == "data\tfornitore\tlimite_s\tdurata_ms\tesito\tbyte_richiesta\tbyte_risposta\tfile", $reg)
     let f1 = reg[1].split('\t')
     rec("AC-52", "campi della prima riga", f1.len == 8 and f1[0] == luceOra and f1[1] == "ULlmFinto.sh" and f1[2] == "30" and
-      f1[3].allCharsInSet({'0' .. '9'}) and f1[3].len > 0 and f1[4] == "risposta" and f1[5] == "12086" and f1[6] == "813" and
+      f1[3].allCharsInSet({'0' .. '9'}) and f1[3].len > 0 and f1[4] == "risposta" and f1[5] == "12091" and f1[6] == "813" and
       f1[7] == "Luce.csc", $f1)
     let f = registryLast(w)
     rec("AC-52", "campi della seconda riga", f.len == 8 and f[0] == luceOra and f[1] == "ULlmFinto.sh" and f[2] == "30" and
-      f[3].allCharsInSet({'0' .. '9'}) and f[3].len > 0 and f[4] == "risposta" and f[5] == "12715" and f[6] == "635" and
+      f[3].allCharsInSet({'0' .. '9'}) and f[3].len > 0 and f[4] == "risposta" and f[5] == "12720" and f[6] == "635" and
       f[7] == "Luce.csc", $f)
   # T02: AC-42
   block:
@@ -1106,8 +1142,8 @@ block:
     expectOut("AC-70", "T22 uscita", "refine/T22", r, readFile(rf / "T22_scelta.uscita"), 0)
     rec("AC-70", "Luce.csc come T01, dialogo con il testo della scelta", fileEq(w / "Luce.csc", rf / "T01_buona.dopo.csc") and
       fileEq(w / "Luce.csc.dialogo", rf / "T22_scelta.dialogo"), "contenuto diverso", "refine/T22")
-    rec("AC-70", "richiesta2 uguale a T22_scelta.richiesta2 (12710 byte), conta 2", fileEq(aux / "richiesta2", rf / "T22_scelta.richiesta2") and
-      getFileSize(aux / "richiesta2") == 12710 and contaOf(w) == "2", contaOf(w), "refine/T22")
+    rec("AC-70", "richiesta2 uguale a T22_scelta.richiesta2 (12715 byte), conta 2", fileEq(aux / "richiesta2", rf / "T22_scelta.richiesta2") and
+      getFileSize(aux / "richiesta2") == 12715 and contaOf(w) == "2", contaOf(w), "refine/T22")
   # AC-71, T23: un testo che comincia con una cifra resta testo
   for (txt, ris) in [("60 +-1", "60 +-1"), ("1 secondo", "1 secondo")]:
     let w = newRef(luce)
@@ -1286,7 +1322,7 @@ block:
     let c = run(@["check", "--strict", "Luce.csc"], w)
     rec("AC-90", "check --strict del file nuovo: codice 0", c.code == 0, "codice " & $c.code & " " & c.output)
     let f = registryLast(w)
-    rec("AC-90", "seconda riga del registro: byte_risposta 583", f.len == 8 and f[5] == "12715" and f[6] == "601", $f)
+    rec("AC-90", "seconda riga del registro: byte_risposta 583", f.len == 8 and f[5] == "12720" and f[6] == "601", $f)
   # AC-92: f e n su una sostituzione
   block:
     let w = newRef(luce)
@@ -1823,8 +1859,8 @@ block:
     let aux = auxOf(w)
     let r = refF(w, @["Scale.csc"], vuota, "", @[("BCDD_FINTO_RICHIESTA", aux / "richiesta")])
     expectOut("AC-142", "Scale con vuota", "f3b/Scale.vuota", r, readFile(fdb / "Scale.vuota.uscita"), 0)
-    rec("AC-142", "una chiamata, richiesta uguale a Scale.richiesta (11619 byte)", contaOf(w) == "1" and
-      fileEq(aux / "richiesta", fdb / "Scale.richiesta") and getFileSize(aux / "richiesta") == 11619, contaOf(w))
+    rec("AC-142", "una chiamata, richiesta uguale a Scale.richiesta (12357 byte)", contaOf(w) == "1" and
+      fileEq(aux / "richiesta", fdb / "Scale.richiesta") and getFileSize(aux / "richiesta") == 12357, contaOf(w))
     rec("AC-142", "Scale.csc invariato, nessun .dialogo", fileEq(w / "Scale.csc", fdb / "Scale.csc") and not fileExists(w / "Scale.csc.dialogo"), $listDir(w))
   # AC-143 (B.3.3, B.3.4): proposte e sostituzioni su un'entità, filtro e righe a schermo
   block:
@@ -1842,8 +1878,8 @@ block:
     let aux = auxOf(w)
     let r = refF(w, @["Misto.csc", "--csc", "LuceMista"], vuota, "", @[("BCDD_FINTO_RICHIESTA", aux / "richiesta")])
     expectOut("AC-144", "Misto --csc LuceMista", "f3b/Misto.LuceMista", r, readFile(fdb / "Misto.LuceMista.uscita"), 0)
-    rec("AC-144", "una chiamata, richiesta uguale a Misto.LuceMista.richiesta (10322 byte)", contaOf(w) == "1" and
-      fileEq(aux / "richiesta", fdb / "Misto.LuceMista.richiesta") and getFileSize(aux / "richiesta") == 10322, contaOf(w))
+    rec("AC-144", "una chiamata, richiesta uguale a Misto.LuceMista.richiesta (11055 byte)", contaOf(w) == "1" and
+      fileEq(aux / "richiesta", fdb / "Misto.LuceMista.richiesta") and getFileSize(aux / "richiesta") == 11055, contaOf(w))
     rec("AC-144", "Misto.csc invariato", fileEq(w / "Misto.csc", fdb / "Misto.csc") and not fileExists(w / "Misto.csc.dialogo"), $listDir(w))
     let w2 = newWd()
     discard cpTo(f3Dir / "luce" / "Pulsante.csc", w2)
@@ -1865,18 +1901,61 @@ block:
     let r3 = refF(w, @["Due.csc", "--csc", "Altra"], vuota)
     expectOut("AC-145", "Due --csc Altra", "f3b/Due.Altra", r3, readFile(fdb / "Due.Altra.uscita"), 0)
     rec("AC-145", "una chiamata, Due.csc invariato", contaOf(w) == "1" and fileEq(w / "Due.csc", rdb / "Due.csc"), contaOf(w))
-  # AC-146: il modello è quello dell'appendice del documento di progetto, byte per byte; quello delle CSC è cambiato dopo
+  # AC-146: i modelli delle entità e delle CSC hanno la dimensione decisa
   block:
-    let docFile = root / ".." / "Archive" / "DESIGN_F3B.md"
-    let doc = if fileExists(docFile): readFile(docFile) else: ""
-    let ap = doc.find("# Appendice")
-    let a = doc.find("\n~~~~\n", max(ap, 0)) + 6
-    let b = doc.find("\n~~~~\n", a) + 1
-    let modello = readFile(root / "modelli" / "richiesta_refine_entita.txt")
-    let testo = if ap >= 0 and a > 5 and b > a: doc[a ..< b] elif doc.len == 0: modello else: ""
-    rec("AC-146", "richiesta_refine_entita.txt uguale all'appendice, 8968 byte", testo == modello and modello.len == 8968,
-      "lunghezze " & $testo.len & " / " & $modello.len)
-    rec("AC-146", "richiesta_refine.txt di D-247 (bcdd-refine-5), 10893 byte", getFileSize(root / "modelli" / "richiesta_refine.txt") == 10893, "dimensione diversa")
+    # 177:1:1 il modello dice anche delle parti, quindi non è più quello dell'appendice archiviata; il suo contenuto lo fissa AC-Q21.
+    rec("AC-146", "richiesta_refine_entita.txt di D-452, 9701 byte", getFileSize(root / "modelli" / "richiesta_refine_entita.txt") == 9701, "dimensione diversa")
+    rec("AC-146", "richiesta_refine.txt di D-247 (bcdd-refine-5), 10898 byte", getFileSize(root / "modelli" / "richiesta_refine.txt") == 10898, "dimensione diversa")
+  # 177:1:2 AC-733: il testo delle parti dirette nella richiesta, in italiano e in inglese
+  block:
+    const casa = """
+ENTITY Casa VERSION 0.1
+  PURPOSE "La casa con due lampade"
+  OFFERS Pressione
+  COMPOSED OF
+    cucina : Lampada VERSION 0.2
+    sala : Lampada VERSION 0.2
+    porta : Porta
+    cantina : Cantina
+  GUARANTEE c1: VERBAL "La lampada spenta resta spenta"
+                VERIFY BY JUDGEMENT "l'operatore, guardando"
+END
+
+ENTITY Porta VERSION 0.1
+  PURPOSE "La porta"
+  GUARANTEE p1: VERBAL "La porta si chiude da sola"
+                VERIFY BY JUDGEMENT "l'operatore, guardando"
+END
+"""
+    const lampada = """
+-- commento prima del blocco
+ENTITY Lampada VERSION 0.2
+  PURPOSE "Una lampada"
+  COMPOSED OF
+    filo : Filo
+  GUARANTEE l1 STATUS RATIFIED BY D-1: VERBAL "La lampada spenta lampeggia"
+                VERIFY BY JUDGEMENT "l'operatore, guardando"
+END
+"""
+    const blocco = lampada[lampada.find("ENTITY") .. ^2]
+    const attesoIt = "si leggono, non si cambiano)\n- riga 5: cucina : Lampada VERSION 0.2: in Lampada.csc alla riga 2, VERSION 0.2\n----- inizio Lampada.csc -----\n" &
+      blocco & "\n----- fine Lampada.csc -----\n- riga 6: sala : Lampada VERSION 0.2: in Lampada.csc alla riga 2, VERSION 0.2 (testo qui sopra)\n" &
+      "- riga 7: porta : Porta: in questo file alla riga 13, VERSION 0.1\n- riga 8: cantina : Cantina: non trovata\n\nRISPOSTE GIÀ DATE"
+    const attesoEn = "they are read, not changed)\n- line 5: cucina : Lampada VERSION 0.2: in Lampada.csc at line 2, VERSION 0.2\n----- start of Lampada.csc -----\n" &
+      blocco & "\n----- end of Lampada.csc -----\n- line 6: sala : Lampada VERSION 0.2: in Lampada.csc at line 2, VERSION 0.2 (text above)\n" &
+      "- line 7: porta : Porta: in this file at line 13, VERSION 0.1\n- line 8: cantina : Cantina: not found\n\nANSWERS ALREADY GIVEN"
+    for (lg, atteso) in [("it", attesoIt), ("en", attesoEn)]:
+      let w = wdF(@["Pressione.csc"])
+      writeFile(w / "Casa.csc", casa)
+      writeFile(w / "Lampada.csc", lampada)
+      writeFile(w / "Filo.csc", "ENTITY Filo VERSION 0.1\n  PURPOSE \"Il filo della lampada\"\nEND\n")
+      let aux = auxOf(w)
+      let r = refF(w, @["Casa.csc", "--csc", "Casa"], vuota, "", @[("BCDD_LANG", lg), ("BCDD_FINTO_RICHIESTA", aux / "richiesta")])
+      let req = if fileExists(aux / "richiesta"): readFile(aux / "richiesta") else: ""
+      rec("AC-733", lg & ": una parte in un altro file una volta sola, una nello stesso file, una non trovata", r.code == 0 and atteso in req,
+        r.output & r.errout & (if "PARTI DELL" in req: req[req.find("PARTI DELL") .. ^1] elif "PARTS OF" in req: req[req.find("PARTS OF") .. ^1] else: ""))
+      rec("AC-733", lg & ": la parte di una parte non entra; i confini restano i soli OFFERS e USES; nessun segnaposto resta",
+        "Il filo della lampada" notin req and "OFFERS Pressione: in Pressione.csc" in req and "{{" notin req, "")
   # AC-149: il dialogo di un giro su un'entità dice ENTITY
   block:
     let w = wdF(@["Scale.csc", "Pressione.csc", "Luce.csc"])
@@ -3059,9 +3138,10 @@ block:
     writeFile(w / "Luce.csc", readFile(luce) & "-- cambiato fuori\n")
     let cambiato = readFile(w / "Luce.csc")
     let s = tempo(w, "", @["Luce.csc", "--show"])
-    rec("X", "D-240 --show con file cambiato: codice 1, file_cambiato, giro chiuso, file e dialogo non toccati, nessuna chiamata",
-      s.code == 1 and "\"errore\": \"file_cambiato\"" in s.output and readFile(w / "Luce.csc") == cambiato and
-      listDir(w) == @["Luce.csc", "chiamate.tsv"] and contaOf(w) == "1", s.output & s.errout & $listDir(w))
+    # : alle domande il giro NON si chiude (la finestra tiene le domande per dopo) e l'uscita porta le domande
+    rec("X", "D-240 --show con file cambiato alle domande: codice 1, file_cambiato, campo domande, giro aperto, file non toccato, nessuna chiamata",
+      s.code == 1 and "\"errore\": \"file_cambiato\"" in s.output and "\"domande\": [{\"n\": 1," in s.output and readFile(w / "Luce.csc") == cambiato and
+      listDir(w) == @["Luce.csc", "Luce.csc.giro", "chiamate.tsv"] and contaOf(w) == "1", s.output & s.errout & $listDir(w))
 
   # file cambiato fra i tempi: codice 1, niente scritto, giro chiuso, risposte da copiare
   block:
@@ -3071,8 +3151,8 @@ block:
     let cambiato = readFile(w / "Luce.csc")
     let r2 = tempo(w, buona, @["--answers", "Luce.csc"], risp1, @[sec])
     rec("X", "D-232 file cambiato al tempo 2: codice 1, nessuna seconda chiamata, giro chiuso, risposta nell'uscita", r2.code == 1 and contaOf(w) == "1" and
-      readFile(w / "Luce.csc") == cambiato and listDir(w) == @["Luce.csc", "chiamate.tsv"] and "\"errore\": \"file_cambiato\"" in r2.output and
-      "fra tre minuti circa" in r2.output, r2.output & r2.errout & $listDir(w))
+      readFile(w / "Luce.csc") == cambiato and listDir(w) == @["Luce.csc", "Luce.csc.domande.json", "chiamate.tsv"] and "\"errore\": \"file_cambiato\"" in r2.output and
+      "\"tenute\": [\"q1\"]" in r2.output and "fra tre minuti circa" in r2.output, r2.output & r2.errout & $listDir(w))
     let w3 = newRef(luce)
     discard tempo(w3, buona, @["Luce.csc"], "", @[sec])
     discard tempo(w3, buona, @["--answers", "Luce.csc"], risp1, @[sec])
@@ -4205,7 +4285,7 @@ block:
   block:
     let r = cg("g373.csc")
     ac 373, "s2 con VERBAL: sezione 14; D2 e s4 senza VERBAL: sezione 15, coerenza dei dettagli",
-      has(r, "14. DA GIUDICARE: 1\n  riga 16: SCENARIO s2 DETAILS s1: coerenza fra la riga e la riga che dettaglia, una delle due a parole\n",
+      has(r, "14. DA GIUDICARE: 1\n  riga 16: SCENARIO s2 DETAILS s1: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole\n",
         "  coerenza dei dettagli: righe 20, 22\n"), r.output
   # AC-374: C2, C3 e C4 delle estensioni nella sezione 15
   block:
@@ -4923,7 +5003,16 @@ END
 block:
   let rf = f2Dir / "refine"
   let luce = rf / "Luce.csc"
-  let lunga = rf / "risposte" / "w42_lunga.json"
+  let lungaOrig = rf / "risposte" / "w42_lunga.json"
+  # W-48: il limite è 500; la fissa da 471 caratteri ora è valida, quindi si prova con copie da 501 (rifiutata) e 500 (accettata)
+  proc conVerifica(n: int, nome: string): string =
+    var j = parseJson(readFile(lungaOrig))
+    let base = j["proposte"][1]["verifica_testo"].getStr
+    j["proposte"][1]["verifica_testo"] = %(base & "x".repeat(n - base.runeLen))
+    result = getTempDir() / ("w48_" & nome & ".json")
+    writeFile(result, $j)
+  let lunga = conVerifica(501, "501")
+  let lunga500 = conVerifica(500, "500")
   let corretta = rf / "risposte" / "w42_corretta.json"
   proc tempo(wd: string, resp: string, args: seq[string], input: string = ""): Res =
     var ex: seq[(string, string)]
@@ -4939,16 +5028,23 @@ block:
   let r1 = tempo(w, lunga, @["Luce.csc"])
   let j1 = (if r1.code == 0: parseJson(r1.output) else: newJObject())
   let ps = (if j1.hasKey("proposte"): j1["proposte"] else: newJArray())
-  # AC-716 (W42-1): la proposta con la verifica di 471 caratteri
+  # AC-716 (W42-1): la proposta con la verifica di 501 caratteri (W-48: limite 500)
   block:
     let p = if ps.len == 3: ps[1] else: newJObject()
-    rec("AC-716", "verifica_testo di 471 caratteri: valida false, ragione, campo, testo intero uguale, accorciati come prima",
-      verLunga.runeLen == 471 and r1.code == 0 and p.getOrDefault("valida").getBool(true) == false and
-      p.getOrDefault("ragione").getStr == "testo della verifica troppo lungo: 471 caratteri, al più 300" and
+    rec("AC-716", "verifica_testo di 501 caratteri: valida false, ragione, campo, testo intero uguale, accorciati come prima",
+      verLunga.runeLen == 501 and r1.code == 0 and p.getOrDefault("valida").getBool(true) == false and
+      p.getOrDefault("ragione").getStr == "testo della verifica troppo lungo: 501 caratteri, al più 500" and
       p.getOrDefault("campo").getStr == "verifica_testo" and p.getOrDefault("verifica_testo_intero").getStr == verLunga and
       p.getOrDefault("verifica_testo").getStr == verLunga.runeSubStr(0, 80) & "…" and
       p.getOrDefault("testo").getStr == testoP2 and p.getOrDefault("testo_intero").getStr == testoP2 and
       p.getOrDefault("verifica").getStr == "JUDGEMENT" and p.getOrDefault("verifica_intera").getStr == "JUDGEMENT", r1.output & r1.errout)
+  # W-48: con 500 caratteri la proposta è valida
+  block:
+    let r5 = tempo(newRef(luce), lunga500, @["Luce.csc"])
+    let j5 = (if r5.code == 0: parseJson(r5.output) else: newJObject())
+    let p5 = if j5.hasKey("proposte") and j5["proposte"].len == 3: j5["proposte"][1] else: newJObject()
+    rec("AC-716", "verifica_testo di 500 caratteri: valida true, campo null", r5.code == 0 and p5.getOrDefault("valida").getBool(false) and
+      p5.hasKey("campo") and p5["campo"].kind == JNull and p5.getOrDefault("verifica_testo_intero").getStr.runeLen == 500, r5.output & r5.errout)
   # AC-717 (W42-2): una valida e una scartata per id già usato
   block:
     let p1 = if ps.len == 3: ps[0] else: newJObject()
@@ -5027,7 +5123,7 @@ block:
   let soloFiglia = esito("B.csc", csc("RATIFIED BY D-1", " STATUS HYPOTHESIS", " STATUS RATIFIED BY D-2"))
   let soloPadre = esito("C.csc", csc("RATIFIED BY D-1", "", " STATUS HYPOTHESIS"))
   let tutteApp = esito("D.csc", csc("RATIFIED BY D-1", "", " STATUS RATIFIED BY D-2"))
-  let voce = "coerenza fra la riga e la riga che dettaglia, una delle due a parole"
+  let voce = "coerenza fra la riga e la riga che essa dettaglia, una delle due a parole"
   discard rat
   rec("AC-721", "tutte e due da approvare: voce presente", "14. DA GIUDICARE: 1\n" in tutteDa[0].output and voce in tutteDa[0].output and tutteDa[1]["rapporto"]["da_giudicare"].len == 1, tutteDa[0].output)
   rec("AC-721", "solo la riga che dettaglia approvata: voce presente", "14. DA GIUDICARE: 1\n" in soloFiglia[0].output and soloFiglia[1]["rapporto"]["da_giudicare"].len == 1, soloFiglia[0].output)
@@ -5053,12 +5149,1420 @@ block:
   rec("AC-722", "profilo approvato: nessuna voce per le estensioni, da_giudicare vuoto, codice 0", p1.code == 0 and "DA GIUDICARE" notin p1.output and
     "EXTENSION FADE: il MEANING" notin p1.output and p1j["rapporto"]["da_giudicare"].len == 0, p1.output)
 
+# 074:1:1: le domande dell'LLM tenute per dopo. AC-Q1..AC-Q14, AC-Q16..AC-Q21 (0.3-0.4) (AC-Q15 è in tests/tfornitori.nim).
+# 074:1:2 Con l'eseguibile di prova e l'LLM finto (mai il binario di release per refine), su copie in tests/ della cartella prove/domande/ (mai casi vivi).
+block:
+  let dd = proveDir / "domande"
+  let r3 = ("BCDD_FINTO_RISPOSTA", dd / "risposte" / "tre_domande.json")
+  let rip = ("BCDD_FINTO_RISPOSTA_2", dd / "risposte" / "ripresa.json")
+  const dq1 = "g1 dice che una pressione accende la luce entro 1 s. Quante pressioni servono per accenderla?"
+  const dq2 = "g2 dice che senza pressioni la luce non si accende da sola. Che cosa vede la persona se la luce si accende lo stesso?"
+  const dq3 = "Che cosa succede alle luci spente da più di un'ora?"
+  const arg1 = @["Scale.csc", "--csc", "Scale"]
+  const tenute23 = """{"risposte": [{"n": 2, "dopo": true}, {"n": 3, "dopo": true}]}"""
+  const ris1tenute23 = """{"risposte": [{"n": 1, "testo": "una sola pressione"}, {"n": 2, "dopo": true}, {"n": 3, "dopo": true}]}"""
+  let scaleTxt = readFile(dd / "Scale.csc")
+  proc mkW(): string =
+    ## una cartella di lavoro: Scale.csc (un'entità sola), con Pressione.csc e Luce.csc accanto
+    result = newRef(dd / "Scale.csc", "Scale.csc")
+    for f in ["Pressione.csc", "Luce.csc"]: discard cpTo(dd / f, result)
+  proc mkDue(): string =
+    ## Scale.csc con due blocchi (l'entità e la CSC Pressione): serve per cambiare un blocco solo
+    result = newRef(dd / "Scale.csc", "Scale.csc")
+    writeFile(result / "Scale.csc", scaleTxt & "\n" & readFile(dd / "Pressione.csc"))
+    discard cpTo(dd / "Luce.csc", result)
+  proc jt(w: string, args: seq[string], input: string = "", extra: seq[(string, string)] = @[], sig: int = -1): Res =
+    discard auxOf(w)
+    runX(bcddProva, @["refine", "--json"] & args, w, refEnv(w, extra), input, sig)
+  proc chiudi(w: string) =
+    ## il tempo 3 senza proposte accettate: chiude il giro rimasto aperto dopo un tempo 2 di sole domande tenute
+    discard jt(w, @["--accept", "Scale.csc"], """{"accettate": []}""", @[r3, rip])
+  proc jo(r: Res): JsonNode =
+    try: parseJson(r.output) except CatchableError: newJNull()
+  proc dfile(w: string, nome: string = "Scale.csc"): string = w / (nome & ".domande.json")
+  proc djs(w: string, nome: string = "Scale.csc"): JsonNode = parseJson(readFile(dfile(w, nome)))
+  proc idsOf(w: string): seq[string] =
+    if not fileExists(dfile(w)): return @[]
+    for d in djs(w)["domande"]: result.add d["id"].getStr
+  proc normL(ls: seq[string]): string =
+    var o: seq[string]
+    for l in ls:
+      let x = l.strip(chars = {'\r'}).splitWhitespace().join(" ")
+      if x.len > 0: o.add x
+    o.join("\n")
+  proc improntaIndip(txt, intest: string): string =
+    ## l'impronta del blocco calcolata a parte: dalla riga che comincia con `intest` al primo END
+    var bl: seq[string]
+    var dentro = false
+    for l in txt.splitLines():
+      if l.startsWith(intest): dentro = true
+      if dentro:
+        bl.add l
+        if l == "END": break
+    "sha256:" & ($secureHash(Sha_256, normL(bl))).toLowerAscii
+  let impScale = improntaIndip(scaleTxt, "ENTITY Scale")
+  proc statiParser(path: string): seq[(string, string)] =
+    let df = leggiDomande(nomeFileDomande(path), "it")
+    let rep = analyze(readFile(path))
+    for d in df.domande: result.add (d.id, $statoDomanda(d, blocchiDaReport(rep), rep.srcLines))
+  proc statiJson(w, nome: string): seq[(string, string)] =
+    let df = leggiDomande(nomeFileDomande(w / nome), "it")
+    let j = parseJson(run(@["check", "--json", nome], w).output)
+    for d in df.domande: result.add (d.id, $statoDomanda(d, blocchiDaCheckJson(j), righeDaCheckJson(j)))
+  proc stati2(w, nome: string): (seq[(string, string)], bool) =
+    if not fileExists(w / nome): return (@[], false)
+    let a = statiParser(w / nome)
+    (a, a == statiJson(w, nome))
+  proc tuttiFile(w: string): Table[string, string] =
+    for f in walkFiles(w / "*"): result[f.extractFilename] = readFile(f)
+
+  # ---- AC-Q1: tempo 2 con risposta a 1 e `dopo` su 2 e 3
+  block:
+    let w = mkW()
+    let r1 = jt(w, @["Scale.csc"], "", @[r3, rip])
+    let reqf = w & "_aux" / "richiesta2.txt"
+    let r2 = jt(w, @["--answers", "Scale.csc"], ris1tenute23, @[r3, rip, ("BCDD_FINTO_RICHIESTA_2", reqf)])
+    let req = if fileExists(reqf): readFile(reqf) else: ""
+    rec("AC-Q1", "tempo 1: tre domande, giro con impronta_blocco e blocco", r1.code == 0 and jo(r1)["domande"].len == 3 and
+      "\"impronta_blocco\": \"" & impScale & "\"" in readFile(w / "Scale.csc.giro"), r1.output & r1.errout)
+    rec("AC-Q1", "tempo 2: codice 0, una seconda chiamata, uscita con tenute [q1, q2]", r2.code == 0 and "\"tenute\": [\"q1\", \"q2\"]" in r2.output and contaOf(w) == "2", r2.output & r2.errout)
+    rec("AC-Q1", "la seconda richiesta contiene solo la domanda 1", dq1 in req and dq2 notin req and dq3 notin req, req)
+    let j = if fileExists(dfile(w)): djs(w) else: newJNull()
+    var ok = j.kind == JObject and j["forma"].getStr == "bcdd-domande" and j["versione"].getInt == 1 and j["domande"].len == 2
+    if ok:
+      let a = j["domande"][0]
+      let b = j["domande"][1]
+      ok = a["id"].getStr == "q1" and a["testo"].getStr == dq2 and a["tipo_blocco"].getStr == "ENTITY" and a["blocco"].getStr == "Scale" and
+        a["versione"].getStr == "0.1" and a["scelte"].len == 3 and a["bozza"].kind == JNull and a["impronta_blocco"].getStr == impScale and
+        a["modello"].getStr == "veloce" and a["fornitore"].getStr == "claude" and a["lingua"].getStr == "it" and
+        a["data"].getStr == luceOra and b["id"].getStr == "q2" and b["testo"].getStr == dq3 and b["scelte"].len == 2
+    rec("AC-Q1", "file delle domande: q1 e q2 con testi, scelte, blocco e impronta del tempo 1 (calcolata a parte)", ok, if fileExists(dfile(w)): readFile(dfile(w)) else: "assente")
+    let sh2 = jt(w, @["Scale.csc", "--show"])
+    rec("AC-Q1", "--show dopo il tempo 2 con tenute: la stessa uscita byte per byte", sh2.code == 0 and sh2.output == r2.output and contaOf(w) == "2", sh2.output & sh2.errout)
+    rec("AC-Q1", "FILE.giro porta tenute", "\"tenute\": [\"q1\", \"q2\"]" in readFile(w / "Scale.csc.giro"), readFile(w / "Scale.csc.giro"))
+    rec("AC-Q1", "il testo scritto è canonico: lo stesso contenuto dà gli stessi byte", leggiDomandeTesto(readFile(dfile(w)), "it").valido and
+      componiDomande(leggiDomandeTesto(readFile(dfile(w)), "it")) == readFile(dfile(w)), readFile(dfile(w)))
+
+  # ---- DF4 e gli ingressi del tempo 2 con `dopo`
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    let giro = readFile(w / "Scale.csc.giro")
+    for (nome, inp) in {"dopo con testo": """{"risposte": [{"n": 1, "dopo": true, "testo": "x"}]}""",
+        "dopo false": """{"risposte": [{"n": 1, "dopo": false}]}""",
+        "dopo e scelta": """{"risposte": [{"n": 1, "dopo": true, "scelta": 1}]}""",
+        "n ripetuto": """{"risposte": [{"n": 1, "dopo": true}, {"n": 1, "testo": "x"}]}"""}:
+      let r = jt(w, @["--answers", "Scale.csc"], inp, @[r3, rip])
+      rec("AC-Q1", "ingresso sbagliato (" & nome & "): codice 2, niente scritto, giro aperto", r.code == 2 and readFile(w / "Scale.csc.giro") == giro and not fileExists(dfile(w)) and contaOf(w) == "1", r.output & r.errout)
+    # oltre 100 domande: niente scritto, codice 1, troppe_domande, il giro com'era
+    var df: DomandeFile
+    df.valido = true
+    for k in 1 .. 100:
+      var d: Domanda
+      d.id = "q" & $k
+      d.tipoBlocco = "ENTITY"
+      d.blocco = "Scale"
+      d.versione = "0.1"
+      d.testo = "Domanda numero " & $k
+      d.data = luceOra
+      d.modello = "veloce"
+      d.fornitore = "claude"
+      d.lingua = "it"
+      df.domande.add d
+    writeFile(dfile(w), componiDomande(df))
+    let pieno = readFile(dfile(w))
+    let r = jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    rec("AC-Q1", "100 domande tenute e una in più: codice 1, troppe_domande, niente scritto, giro com'era", r.code == 1 and "\"errore\": \"troppe_domande\"" in r.output and readFile(dfile(w)) == pieno and
+      readFile(w / "Scale.csc.giro") == giro, r.output & r.errout)
+
+  # ---- AC-Q2: tutte `dopo`
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    let r2 = jt(w, @["--answers", "Scale.csc"], """{"risposte": [{"n": 1, "dopo": true}, {"n": 2, "dopo": true}, {"n": 3, "dopo": true}]}""", @[r3, rip])
+    rec("AC-Q2", "nessuna seconda chiamata, proposte della prima, tre domande tenute", r2.code == 0 and contaOf(w) == "1" and "\"chiamate\": 1" in r2.output and
+      "\"tenute\": [\"q1\", \"q2\", \"q3\"]" in r2.output and idsOf(w) == @["q1", "q2", "q3"] and registryRows(w) == 1, r2.output & r2.errout)
+
+  # ---- AC-Q3: il caso dello screenshot, con la sonda sul blocco
+  for variante in ["altro", "proprio"]:
+    let w = mkDue()
+    let orig = readFile(w / "Scale.csc")
+    let r1 = jt(w, arg1, "", @[r3, rip])
+    let impDue = improntaIndip(orig, "ENTITY Scale")
+    let cambiato = if variante == "altro": orig.replace("  EVENT IN pressione\n", "  EVENT IN pressione\n  -- aggiunta da Claude Code\n")
+                   else: orig.replace("  OFFERS Pressione\n", "  OFFERS Pressione\n  -- aggiunta da Claude Code\n")
+    writeFile(w / "Scale.csc", cambiato)
+    let r2 = jt(w, @["--answers", "Scale.csc"], ris1tenute23, @[r3, rip])
+    let tag = "(riga aggiunta al blocco " & variante & ") "
+    rec("AC-Q3", tag & "codice 1, file_cambiato, giro chiuso, .csc com'è dopo la modifica esterna, nessuna seconda chiamata",
+      r1.code == 0 and r2.code == 1 and "\"errore\": \"file_cambiato\"" in r2.output and not fileExists(w / "Scale.csc.giro") and
+      readFile(w / "Scale.csc") == cambiato and contaOf(w) == "1", r2.output & r2.errout & $listDir(w))
+    var ok = fileExists(dfile(w)) and idsOf(w) == @["q1", "q2", "q3"]
+    if ok:
+      let j = djs(w)
+      ok = j["domande"][0]["bozza"].getStr == "una sola pressione" and j["domande"][1]["bozza"].kind == JNull and j["domande"][2]["bozza"].kind == JNull and
+        j["domande"][0]["testo"].getStr == dq1 and j["domande"][0]["impronta_blocco"].getStr == impDue
+    rec("AC-Q3", tag & "domande tenute scritte con l'impronta del tempo 1; per O-2 anche la 1, con la bozza", ok and "\"tenute\": [\"q1\", \"q2\", \"q3\"]" in r2.output,
+      (if fileExists(dfile(w)): readFile(dfile(w)) else: "assente"))
+    let (st, same) = stati2(w, "Scale.csc")
+    let want = if variante == "altro": "uguale" else: "cambiata"
+    rec("AC-Q3", tag & "sonda: lo stato delle tre domande è " & want & ", uguale dalle due fonti (AC-Q14)", same and st.len == 3 and st.allIt(it[1] == want), $st)
+
+  # ---- AC-Q4: --show alle domande con il file cambiato
+  block:
+    let w = mkW()
+    let r1 = jt(w, @["Scale.csc"], "", @[r3, rip])
+    let giro = readFile(w / "Scale.csc.giro")
+    writeFile(w / "Scale.csc", scaleTxt & "-- cambiato fuori\n")
+    let s = jt(w, @["Scale.csc", "--show"])
+    rec("AC-Q4", "codice 1, file_cambiato, campo domande uguale a quello del tempo 1, giro invariato, nessun file delle domande, nessuna chiamata",
+      s.code == 1 and "\"errore\": \"file_cambiato\"" in s.output and jo(s)["domande"] == jo(r1)["domande"] and readFile(w / "Scale.csc.giro") == giro and
+      not fileExists(dfile(w)) and contaOf(w) == "1", s.output & s.errout)
+    # il giro aperto si può ancora chiudere con le domande tenute (tempo 2 con le sole voci dopo)
+    let r2 = jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    rec("AC-Q4", "poi il tempo 2 con le sole voci dopo scrive le tenute e chiude il giro con file_cambiato", r2.code == 1 and "\"errore\": \"file_cambiato\"" in r2.output and
+      idsOf(w) == @["q1", "q2"] and not fileExists(w / "Scale.csc.giro"), r2.output & r2.errout & $listDir(w))
+
+  # ---- AC-Q5: doppioni
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    let rI = jt(w, @["--answers", "Scale.csc"], ris1tenute23, @[r3, rip, ("BCDD_FINTO_ATTESA_2", "5")], 700)
+    rec("AC-Q5", "tempo 2 interrotto: codice 130, nessun file delle domande, giro com'era", rI.code == 130 and not fileExists(dfile(w)) and fileExists(w / "Scale.csc.giro"), $rI.code & rI.errout)
+    let rR = jt(w, @["--answers", "Scale.csc"], ris1tenute23, @[r3, rip])
+    rec("AC-Q5", "ripetuto con lo stesso ingresso: una sola copia di ciascuna", rR.code == 0 and idsOf(w) == @["q1", "q2"], rR.output & rR.errout)
+    discard jt(w, @["--cancel", "Scale.csc"])
+    removeFile(w & "_aux" / "conta")            # un giro nuovo: il finto riparte dalla prima chiamata
+    discard jt(w, @["Scale.csc"], "", @[("BCDD_FINTO_RISPOSTA", dd / "risposte" / "tre_domande_spazi.json"), ("BCDD_ORA", "2026-10-17T09:00:00+02:00")])
+    let rN = jt(w, @["--answers", "Scale.csc"], """{"risposte": [{"n": 2, "dopo": true}]}""", @[("BCDD_ORA", "2026-10-17T09:00:00+02:00")])
+    var ok = rN.code == 0 and idsOf(w) == @["q1", "q2"]
+    if ok:
+      let j = djs(w)
+      ok = "senza   pressioni" in j["domande"][0]["testo"].getStr and j["domande"][0]["data"].getStr == "2026-10-17T09:00:00+02:00" and
+        j["domande"][1]["data"].getStr == luceOra and "\"tenute\": [\"q1\"]" in rN.output
+    rec("AC-Q5", "un giro nuovo che rifà la domanda con spazi diversi: ancora una copia, stesso id, data nuova", ok, rN.output & rN.errout)
+
+  # ---- AC-Q6: giro di risposta, blocco non cambiato
+  block:
+    let risp = "Scale non estrae quella misura"
+    let w1 = mkW()
+    let f1 = w1 & "_aux" / "r2.txt"
+    discard jt(w1, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w1, @["--answers", "Scale.csc"], "{\"risposte\": [{\"n\": 2, \"testo\": \"" & risp & "\"}]}", @[r3, rip, ("BCDD_FINTO_RICHIESTA_2", f1)])
+    let a1 = jt(w1, @["--accept", "Scale.csc"], """{"accettate": ["p1"]}""", @[r3, rip])
+    let w2 = mkW()
+    let f2 = w2 & "_aux" / "r2.txt"
+    discard jt(w2, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w2, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w2)
+    let k = jt(w2, @["--kept-answers", "Scale.csc"], "{\"risposte\": [{\"id\": \"q1\", \"testo\": \"" & risp & "\"}]}", @[r3, rip, ("BCDD_FINTO_RICHIESTA_2", f2)])
+    rec("AC-Q6", "richiesta identica byte per byte alla seconda del giro normale, una chiamata, cambiata false", fileExists(f1) and fileExists(f2) and readFile(f1) == readFile(f2) and
+      k.code == 0 and "\"cambiata\": false" in k.output and "\"ripresa\": [\"q1\"]" in k.output and "\"tempo\": 1" in k.output and "\"chiamate\": 1" in k.output and
+      contaOf(w2) == "2", k.output & k.errout)
+    let a2 = jt(w2, @["--accept", "Scale.csc"], """{"accettate": ["p1"]}""", @[r3, rip])
+    rec("AC-Q6", "dopo il tempo 3 .csc e dialogo sono identici a quelli del giro normale; q1 tolta, q2 resta", a1.code == 0 and a2.code == 0 and "\"tolte\": [\"q1\"]" in a2.output and
+      readFile(w1 / "Scale.csc") == readFile(w2 / "Scale.csc") and readFile(w1 / "Scale.csc.dialogo") == readFile(w2 / "Scale.csc.dialogo") and
+      idsOf(w2) == @["q2"] and not fileExists(w2 / "Scale.csc.giro"), a2.output & a2.errout & $idsOf(w2))
+    discard jt(w2, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q2", "scelta": 1}]}""", @[r3, rip])
+    let a3 = jt(w2, @["--accept", "Scale.csc"], """{"accettate": []}""", @[r3, rip])
+    rec("AC-Q6", "con l'ultima domanda tolta il file delle domande non c'è più", a3.code == 0 and "\"tolte\": [\"q2\"]" in a3.output and not fileExists(dfile(w2)) and
+      "RISPOSTA restano com'erano" in readFile(w2 / "Scale.csc.dialogo"), a3.output & a3.errout & $listDir(w2))
+
+  # ---- AC-Q7 e AC-Q14: giro di risposta dopo una modifica del blocco
+  block:
+    let w = mkW()
+    let f = w & "_aux" / "r2.txt"
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    let g1a = "  GUARANTEE g1a DETAILS g1 STATUS HYPOTHESIS: VERBAL \"La luce accesa da una pressione è piena\"\n                                              VERIFY BY JUDGEMENT \"l'operatore, guardando\"\n"
+    let g4 = "  GUARANTEE g4: VERBAL \"Una luce accesa da più di un'ora si spegne\"\n              VERIFY BY JUDGEMENT \"l'operatore, per un'ora\"\n"
+    let ora = readFile(w / "Scale.csc")
+    let nuovo = ora.replace(g1a, g4)
+    writeFile(w / "Scale.csc", nuovo)
+    let (st0, same0) = stati2(w, "Scale.csc")
+    rec("AC-Q14", "dopo la modifica del blocco: stato cambiata dalle due fonti", same0 and st0.len == 2 and st0.allIt(it[1] == "cambiata"), $st0)
+    let k = jt(w, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 2}]}""", @[r3, rip, ("BCDD_FINTO_RICHIESTA_2", f)])
+    let req = if fileExists(f): readFile(f) else: ""
+    rec("AC-Q7", "modello di ripresa nella richiesta, testo attuale, cambiata true", k.code == 0 and "RISPOSTE DELLA PERSONA A DOMANDE DI UN GIRO PRECEDENTE" in req and
+      "GUARANTEE g4:" in req and "RISPOSTE DELLA PERSONA IN QUESTO GIRO" notin req and "\"cambiata\": true" in k.output, k.output & k.errout)
+    let sh = jt(w, @["Scale.csc", "--show"])
+    rec("AC-Q7", "--show dopo il giro di risposta: la stessa uscita byte per byte, nessuna chiamata", sh.code == 0 and sh.output == k.output and contaOf(w) == "2", sh.output & sh.errout)
+    rec("AC-Q7", "sonda: la proposta che dettaglia g1a (tolta dopo la domanda) è scartata, l'altra valida", "\"n\": \"p1\", \"valida\": true" in k.output and "\"n\": \"p2\", \"valida\": false" in k.output, k.output)
+    let a = jt(w, @["--accept", "Scale.csc"], """{"accettate": ["p1"]}""", @[r3, rip])
+    let dopo = readFile(w / "Scale.csc")
+    rec("AC-Q7", "dopo il tempo 3 la riga aggiunta dopo la domanda è byte per byte al suo posto", a.code == 0 and g4 in dopo and "GUARANTEE g1b DETAILS g1" in dopo and
+      dopo.replace("  GUARANTEE g1b DETAILS g1 STATUS HYPOTHESIS: VERBAL \"Una pressione di un attimo accende la luce\"\n                                              VERIFY BY JUDGEMENT \"l'operatore, con una pressione breve\"\n", "") .len <= nuovo.len + 20, a.output & a.errout & dopo)
+    rec("AC-Q7", "il giro di risposta: la domanda risposta è tolta, l'altra resta; i file delle domande non hanno più q1", idsOf(w) == @["q2"], $idsOf(w))
+    # AC-Q8: il file cambia fra la risposta e il tempo 3
+    let w8 = mkW()
+    discard jt(w8, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w8, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w8)
+    discard jt(w8, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 1}]}""", @[r3, rip])
+    let dom8 = readFile(dfile(w8))
+    writeFile(w8 / "Scale.csc", scaleTxt & "-- cambiato fuori\n")
+    let a8 = jt(w8, @["--accept", "Scale.csc"], """{"accettate": ["p1"]}""", @[r3, rip])
+    rec("AC-Q8", "il file cambia prima del tempo 3: codice 1, niente scritto, giro chiuso, q1 ancora tenuta", a8.code == 1 and "\"errore\": \"file_cambiato\"" in a8.output and
+      readFile(w8 / "Scale.csc") == scaleTxt & "-- cambiato fuori\n" and not fileExists(w8 / "Scale.csc.giro") and not fileExists(w8 / "Scale.csc.dialogo") and
+      readFile(dfile(w8)) == dom8 and idsOf(w8) == @["q1", "q2"], a8.output & a8.errout)
+
+  # ---- AC-Q9: ingressi sbagliati del giro di risposta
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    # una domanda di un altro blocco (CSC Pressione), scritta a mano con il modulo: nel file di Scale c'è anche lei
+    var df = leggiDomande(dfile(w), "it")
+    var altra = df.domande[0]
+    altra.tipoBlocco = "CSC"
+    altra.blocco = "Pressione"
+    altra.testo = "Un'altra domanda, su un altro blocco"
+    var ids: seq[string]
+    discard aggiungiDomande(df, @[altra], ids)
+    writeFile(dfile(w), componiDomande(df))
+    let snap = tuttiFile(w)
+    let righe0 = registryRows(w)
+    let conta0 = contaOf(w)
+    proc kk(inp: string): Res = jt(w, @["--kept-answers", "Scale.csc"], inp, @[r3, rip])
+    let casi = {
+      "id sconosciuto": """{"risposte": [{"id": "q9", "testo": "x"}]}""",
+      "id di un altro blocco": """{"risposte": [{"id": "q3", "testo": "x"}]}""",
+      "id ripetuto": """{"risposte": [{"id": "q1", "testo": "x"}, {"id": "q1", "testo": "y"}]}""",
+      "risposta vuota": """{"risposte": [{"id": "q1", "testo": "   "}]}""",
+      "scelta 0": """{"risposte": [{"id": "q1", "scelta": 0}]}""",
+      "scelta 4 su tre": """{"risposte": [{"id": "q1", "scelta": 4}]}""",
+      "nessuna voce": """{"risposte": []}""",
+      "testo e scelta": """{"risposte": [{"id": "q1", "testo": "x", "scelta": 1}]}"""}
+    for (nome, inp) in casi:
+      let r = kk(inp)
+      rec("AC-Q9", nome & ": codice 2, nessuna chiamata, nessun file toccato", r.code == 2 and registryRows(w) == righe0 and contaOf(w) == conta0 and tuttiFile(w) == snap, r.output & r.errout)
+    # senza file delle domande
+    let w2 = mkW()
+    let n2 = jt(w2, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "testo": "x"}]}""", @[r3, rip])
+    rec("AC-Q9", "senza file delle domande: codice 2, nessuna_domanda, nessuna chiamata", n2.code == 2 and "\"errore\": \"nessuna_domanda\"" in n2.output and contaOf(w2) == "0", n2.output & n2.errout)
+    # giro già aperto
+    let w3 = mkW()
+    discard jt(w3, @["Scale.csc"], "", @[r3, rip])
+    writeFile(dfile(w3), readFile(dfile(w)))
+    let g3 = jt(w3, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "testo": "x"}]}""", @[r3, rip])
+    rec("AC-Q9", "giro già aperto: codice 1, giro_aperto, nessuna chiamata in più", g3.code == 1 and "\"errore\": \"giro_aperto\"" in g3.output and contaOf(w3) == "1", g3.output & g3.errout)
+    # giornale di una rinomina
+    let w4 = mkW()
+    writeFile(dfile(w4), readFile(dfile(w)))
+    writeFile(w4 / ".bcdd-rinomina", "")
+    let j4 = jt(w4, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "testo": "x"}]}""", @[r3, rip])
+    rec("AC-Q9", "giornale di una rinomina: codice 1, nessuna chiamata, niente toccato", j4.code == 1 and "rinomina" in j4.errout and contaOf(w4) == "0", j4.output & j4.errout)
+
+  # ---- AC-Q10: --cancel dopo un giro di risposta; codice 4 dalla chiamata
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    let dom = readFile(dfile(w))
+    let k = jt(w, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 1}]}""", @[r3, rip])
+    let c = jt(w, @["--cancel", "Scale.csc"])
+    rec("AC-Q10", "giro di risposta e poi --cancel: file delle domande invariato, giro chiuso", k.code == 0 and c.code == 0 and readFile(dfile(w)) == dom and not fileExists(w / "Scale.csc.giro"), c.output & c.errout)
+    let k4 = jt(w, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 1}]}""", @[r3, rip, ("BCDD_FINTO_CODICE_2", "3")])
+    rec("AC-Q10", "codice 4 dalla chiamata: nessun giro aperto, file delle domande invariato", k4.code == 4 and not fileExists(w / "Scale.csc.giro") and readFile(dfile(w)) == dom, $k4.code & k4.errout)
+
+  # ---- AC-Q11: --drop-kept
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    let d0 = readFile(dfile(w))
+    let x = jt(w, @["--drop-kept", "q9", "Scale.csc"])
+    rec("AC-Q11", "id sconosciuto: codice 2, niente cambiato", x.code == 2 and readFile(dfile(w)) == d0, x.output & x.errout)
+    let d1 = jt(w, @["Scale.csc", "--drop-kept", "q1"])
+    rec("AC-Q11", "--drop-kept q1: tolta e restano 1; il file ha solo q2", d1.code == 0 and "\"tolta\": \"q1\"" in d1.output and "\"restano\": 1" in d1.output and idsOf(w) == @["q2"] and
+      d1.output == "{\"forma\": \"bcdd-giro\", \"versione\": 1, \"file\": \"Scale.csc\", \"tolta\": \"q1\", \"restano\": 1}\n", d1.output & d1.errout)
+    let d2 = jt(w, @["--drop-kept", "q2", "Scale.csc"])
+    rec("AC-Q11", "--drop-kept dell'ultima: il file si toglie", d2.code == 0 and "\"restano\": 0" in d2.output and not fileExists(dfile(w)), d2.output & d2.errout)
+    let d3 = jt(w, @["--drop-kept", "q1", "Scale.csc"])
+    rec("AC-Q11", "senza file delle domande: codice 2", d3.code == 2, d3.output & d3.errout)
+    let w2 = mkW()
+    discard jt(w2, @["Scale.csc"], "", @[r3, rip])
+    writeFile(dfile(w2), d0)
+    let g = jt(w2, @["--drop-kept", "q1", "Scale.csc"])
+    rec("AC-Q11", "con un giro aperto: codice 1, giro_aperto", g.code == 1 and "\"errore\": \"giro_aperto\"" in g.output and readFile(dfile(w2)) == d0, g.output & g.errout)
+    let w3 = mkW()
+    writeFile(dfile(w3), d0)
+    writeFile(w3 / ".bcdd-rinomina", "")
+    let j = jt(w3, @["--drop-kept", "q1", "Scale.csc"])
+    rec("AC-Q11", "con il giornale di una rinomina: codice 1, niente toccato", j.code == 1 and "rinomina" in j.errout and readFile(dfile(w3)) == d0, j.output & j.errout)
+
+  # ---- AC-Q12: rename, F2-bis, N7, --recover
+  block:
+    proc preparo(): string =
+      let w = mkW()
+      writeFile(w / "Scale.csc", scaleTxt.replace("STATUS RATIFIED BY D-5", "STATUS HYPOTHESIS"))      # un blocco con righe approvate non si rinomina
+      discard jt(w, @["Scale.csc"], "", @[r3, rip])
+      discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+      chiudi(w)
+      var df = leggiDomande(dfile(w), "it")
+      df.domande[1].impronta = "sha256:" & "0".repeat(64)         # q2: già cambiata
+      writeFile(dfile(w), componiDomande(df))
+      w
+    proc ren(w, file: string, args: seq[string], exe: string = bcdd, env: StringTableRef = nil): Res =
+      let e = if env == nil: mkEnv(@[]) else: env
+      let p = runX(exe, @["rename", file, "--dry-run", "--json"] & args, w, e)
+      if p.code != 0: return p
+      let imp = parseJson(p.output)["impronta"].getStr
+      runX(exe, @["rename", file, "--expect", imp] & args, w, e)
+    let w = preparo()
+    let (st0, _) = stati2(w, "Scale.csc")
+    let r = ren(w, "Scale.csc", @["entity", "Scale", "Configurazione"])
+    let ok1 = r.code == 0 and fileExists(w / "Configurazione.csc.domande.json") and not fileExists(dfile(w))
+    rec("AC-Q12", "rename entity: il file delle domande segue il file, con il blocco nuovo", ok1 and "Configurazione.csc.domande.json" in r.output and
+      djs(w, "Configurazione.csc")["domande"][0]["blocco"].getStr == "Configurazione" and djs(w, "Configurazione.csc")["domande"][1]["blocco"].getStr == "Configurazione", r.output & r.errout)
+    let (st1, same1) = stati2(w, "Configurazione.csc")
+    rec("AC-Q12", "la uguale resta uguale, la cambiata resta cambiata (dalle due fonti: AC-Q14)", st0 == @[("q1", "uguale"), ("q2", "cambiata")] and st1 == st0 and same1, $st0 & $st1)
+    let prima = readFile(w / "Configurazione.csc.domande.json")
+    let rid = ren(w, "Configurazione.csc", @["--csc", "Configurazione", "id", "g1", "g9"])
+    rec("AC-Q12", "rename id lascia il file delle domande byte per byte", rid.code == 0 and readFile(w / "Configurazione.csc.domande.json") == prima, rid.output & rid.errout)
+    # N7: un file delle domande già presente con il nome di destinazione
+    let wn = preparo()
+    writeFile(wn / "Altro.csc.domande.json", "{}")
+    let n7 = runX(bcdd, @["rename", "Scale.csc", "--dry-run", "--json", "entity", "Scale", "Altro"], wn, mkEnv(@[]))
+    rec("AC-Q12", "N7: Altro.csc.domande.json già presente: codice 1, file_esiste", n7.code == 1 and "\"motivo\": \"file_esiste\"" in n7.output, n7.output & n7.errout)
+    # --recover su una rinomina interrotta
+    for k in ["1"]:
+      let wr = preparo()
+      let o2 = tuttiFile(wr)
+      let rs = ren(wr, "Scale.csc", @["entity", "Scale", "Configurazione"], bcddProva, mkEnv(@[("BCDD_RINOMINA_PROVA_FERMA", k)]))
+      let rc = runX(bcdd, @["rename", "--recover", "."], wr, mkEnv(@[]))
+      var now = tuttiFile(wr)
+      let nomi = toSeq(now.keys)
+      rec("AC-Q12", "--recover (k=" & k & "): nome e contenuto come prima", rs.code == 99 and rc.code == 0 and now == o2, rs.errout & rc.output & rc.errout & $nomi)
+
+  # ---- AC-Q13: file delle domande non valido
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    let buono = readFile(dfile(w))
+    let casi = [("JSON troncato", buono[0 .. buono.len div 2]), ("versione 2", buono.replace("\"versione\": 1,", "\"versione\": 2,")),
+      ("due id uguali", buono.replace("\"id\": \"q2\"", "\"id\": \"q1\"")), ("chiave ripetuta", buono.replace("\"versione\": 1,", "\"versione\": 1, \"versione\": 1,"))]
+    for (nome, txt) in casi:
+      let df = leggiDomandeTesto(txt, "it")
+      let dfEn = leggiDomandeTesto(txt, "en")
+      let w2 = mkW()
+      discard jt(w2, @["Scale.csc"], "", @[r3, rip])
+      writeFile(dfile(w2), txt)
+      let r = jt(w2, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+      rec("AC-Q13", nome & ": il modulo dà un motivo (it e en) e nessuna domanda", not df.valido and df.motivo.len > 0 and dfEn.motivo.len > 0 and df.domande.len == 0, df.motivo)
+      rec("AC-Q13", nome & ": il tempo 2 esce con 1 domande_illeggibili, niente scritto, giro aperto, nessuna chiamata", r.code == 1 and "\"errore\": \"domande_illeggibili\"" in r.output and
+        readFile(dfile(w2)) == txt and fileExists(w2 / "Scale.csc.giro") and contaOf(w2) == "1", r.output & r.errout)
+
+  # ---- AC-Q14: una domanda orfana
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    var df = leggiDomande(dfile(w), "it")
+    df.domande[1].blocco = "Sparita"
+    writeFile(dfile(w), componiDomande(df))
+    let (st, same) = stati2(w, "Scale.csc")
+    rec("AC-Q14", "domanda orfana: stessi stati dalle due fonti", same and st == @[("q1", "uguale"), ("q2", "orfana")], $st)
+    var df2 = leggiDomande(dfile(w), "it")
+    df2.domande[0].impronta = ""
+    writeFile(dfile(w), componiDomande(df2))
+    let (st2, same2) = stati2(w, "Scale.csc")
+    rec("AC-Q14", "impronta null: stato ignota dalle due fonti", same2 and st2[0] == ("q1", "ignota"), $st2)
+
+  # ---- AC-Q18: (0.3, 4.1.1) tempo 2 senza voci `dopo` con il file cambiato: le domande risposte si tengono lo stesso
+  block:
+    let risp1 = """{"risposte": [{"n": 1, "testo": "una sola pressione"}]}"""
+    # (a) risposta alla 1, 2 e 3 saltate
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    let cambiato = readFile(w / "Scale.csc") & "-- cambiato fuori\n"
+    writeFile(w / "Scale.csc", cambiato)
+    let a = jt(w, @["--answers", "Scale.csc"], risp1, @[r3, rip])
+    var ok = a.code == 1 and "\"errore\": \"file_cambiato\"" in a.output and "\"tenute\": [\"q1\"]" in a.output and "una sola pressione" in a.output and
+      not fileExists(w / "Scale.csc.giro") and readFile(w / "Scale.csc") == cambiato and contaOf(w) == "1" and idsOf(w) == @["q1"]
+    if ok:
+      let j = djs(w)
+      ok = j["domande"][0]["bozza"].getStr == "una sola pressione" and j["domande"][0]["testo"].getStr == dq1 and j["domande"][0]["impronta_blocco"].getStr == impScale
+    rec("AC-Q18", "(a) risposta alla 1, 2 e 3 saltate, file cambiato: codice 1, file_cambiato, risposta da copiare, giro chiuso, q1 con la bozza, tenute [q1]", ok, a.output & a.errout & $listDir(w))
+    # (b) tutte saltate: l'uscita di oggi, nessun file delle domande, nessun campo tenute
+    let wb = mkW()
+    discard jt(wb, @["Scale.csc"], "", @[r3, rip])
+    writeFile(wb / "Scale.csc", readFile(wb / "Scale.csc") & "-- cambiato fuori\n")
+    let b = jt(wb, @["--answers", "Scale.csc"], """{"risposte": []}""", @[r3, rip])
+    rec("AC-Q18", "(b) tutte saltate, file cambiato: file_cambiato, nessun file delle domande, nessun campo tenute, giro chiuso",
+      b.code == 1 and "\"errore\": \"file_cambiato\"" in b.output and "\"tenute\"" notin b.output and not fileExists(dfile(wb)) and not fileExists(wb / "Scale.csc.giro"), b.output & b.errout & $listDir(wb))
+    # (c) come (a) con un file delle domande non valido: niente scritto, giro aperto
+    let wc = mkW()
+    discard jt(wc, @["Scale.csc"], "", @[r3, rip])
+    let cc = readFile(wc / "Scale.csc") & "-- cambiato fuori\n"
+    writeFile(wc / "Scale.csc", cc)
+    writeFile(dfile(wc), "{")
+    let c = jt(wc, @["--answers", "Scale.csc"], risp1, @[r3, rip])
+    rec("AC-Q18", "(c) file delle domande non valido: codice 1, domande_illeggibili, niente scritto, giro aperto",
+      c.code == 1 and "\"errore\": \"domande_illeggibili\"" in c.output and readFile(dfile(wc)) == "{" and fileExists(wc / "Scale.csc.giro") and readFile(wc / "Scale.csc") == cc and contaOf(wc) == "1",
+      c.output & c.errout)
+
+  # ---- AC-Q19: (0.4, 8.2.5 punto 3) il messaggio di kDomFile: prefisso, percorso e motivo, ciascuno al suo posto
+  block:
+    let casi = [("it", "{", "bcdd refine: il file delle domande Scale.csc.domande.json non si può usare: il contenuto non è un JSON valido. Per ripartire cancellalo: le domande che contiene si perdono.\n"),
+      ("en", "{", "bcdd refine: the questions file Scale.csc.domande.json cannot be used: the content is not valid JSON. To start again, delete it: the questions it contains are lost.\n")]
+    for (lg, txt, want) in casi:
+      let w = mkW()
+      writeFile(dfile(w), txt)
+      let r = jt(w, @["Scale.csc", "--drop-kept", "q1"], "", @[("BCDD_LANG", lg)])
+      rec("AC-Q19", "file delle domande `{` (" & lg & "): codice 2, domande_illeggibili, standard error esattamente la riga di kDomFile", r.code == 2 and "\"errore\": \"domande_illeggibili\"" in r.output and r.errout == want, r.output & "|" & r.errout)
+    # la domanda 3 senza `testo`
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], """{"risposte": [{"n": 1, "dopo": true}, {"n": 2, "dopo": true}, {"n": 3, "dopo": true}]}""", @[r3, rip])
+    chiudi(w)
+    var j = djs(w)
+    j["domande"][2].delete("testo")
+    writeFile(dfile(w), $j)
+    let r = jt(w, @["Scale.csc", "--drop-kept", "q1"])
+    rec("AC-Q19", "la domanda 3 senza testo: il motivo è `domanda 3: il campo \"testo\" manca o non è del tipo previsto`",
+      r.code == 2 and r.errout == "bcdd refine: il file delle domande Scale.csc.domande.json non si può usare: domanda 3: il campo \"testo\" manca o non è del tipo previsto. Per ripartire cancellalo: le domande che contiene si perdono.\n", r.output & "|" & r.errout)
+
+  # ---- AC-Q20: (0.4, 8.2.5 punto 2) al posto del file delle domande una cartella o un collegamento che non porta a un file
+  block:
+    let wantIt = "bcdd refine: al posto del file delle domande Scale.csc.domande.json c'è una cartella o un collegamento simbolico che non porta a un file: le domande tenute per dopo non si possono leggere né scrivere. bcdd non lo cancella e non lo modifica.\n"
+    let wantEn = "bcdd refine: in place of the questions file Scale.csc.domande.json there is a folder or a symbolic link that does not lead to a file: questions kept for later can be neither read nor written. bcdd does not delete or modify it.\n"
+    for caso in ["cartella con un file", "collegamento rotto", "collegamento verso una cartella"]:
+      let w = mkW()
+      case caso
+      of "cartella con un file":
+        createDir(dfile(w))
+        writeFile(dfile(w) / "dentro.txt", "contenuto")
+      of "collegamento rotto": createSymlink("non_esiste", dfile(w))
+      else:
+        createDir(w / "una_cartella")
+        createSymlink("una_cartella", dfile(w))
+      proc stato(): string =
+        if symlinkExists(dfile(w)): "link:" & expandSymlink(dfile(w)) else: "dir:" & $dirExists(dfile(w)) & (if fileExists(dfile(w) / "dentro.txt"): readFile(dfile(w) / "dentro.txt") else: "")
+      let prima = stato()
+      let d = jt(w, @["Scale.csc", "--drop-kept", "q1"])
+      let de = jt(w, @["Scale.csc", "--drop-kept", "q1"], "", @[("BCDD_LANG", "en")])
+      rec("AC-Q20", caso & ": --drop-kept: codice 2, domande_illeggibili, la riga di kDomNonFile (it e en), niente cambiato",
+        d.code == 2 and "\"errore\": \"domande_illeggibili\"" in d.output and d.errout == wantIt and de.errout == wantEn and "cancellalo" notin d.errout and stato() == prima, d.output & "|" & d.errout & "|" & de.errout)
+      let r1 = jt(w, @["Scale.csc"], "", @[r3, rip])
+      let r2 = jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+      rec("AC-Q20", caso & ": tempo 2 con dopo: codice 1, domande_illeggibili, kDomNonFile, giro aperto, nessuna seconda chiamata, niente cambiato",
+        r1.code == 0 and r2.code == 1 and "\"errore\": \"domande_illeggibili\"" in r2.output and r2.errout == wantIt and fileExists(w / "Scale.csc.giro") and contaOf(w) == "1" and stato() == prima,
+        r2.output & "|" & r2.errout)
+    # sonda: un collegamento verso un file delle domande valido si legge come il file
+    let wv = mkW()
+    discard jt(wv, @["Scale.csc"], "", @[r3, rip])
+    discard jt(wv, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(wv)
+    moveFile(dfile(wv), wv / "vero.json")
+    createSymlink("vero.json", dfile(wv))
+    let dv = jt(wv, @["Scale.csc", "--drop-kept", "q1"])
+    rec("AC-Q20", "sonda: un collegamento verso un file delle domande valido si legge come il file (--drop-kept q1 riesce)", dv.code == 0 and "\"tolta\": \"q1\"" in dv.output, dv.output & dv.errout)
+    let nf = leggiDomande(dfile(mkW()), "it")
+    rec("AC-Q20", "il modulo: file assente non è nonFile; il collegamento valido nemmeno", not nf.nonFile and not leggiDomande(dfile(wv), "it").nonFile, "nonFile")
+    let wd = mkW()
+    createDir(dfile(wd))
+    let dn = leggiDomande(dfile(wd), "it")
+    rec("AC-Q20", "il modulo: una cartella dà esiste, non valido, nonFile", dn.esiste and not dn.valido and dn.nonFile, $dn.nonFile)
+
+  # ---- AC-Q21: (0.4, 8.2.4) i due modelli di ripresa e quelli che non cambiano
+  block:
+    proc shaDi(p: string): string = ($secureHash(Sha_256, readFile(p))).toLowerAscii
+    let mdir = root / "modelli"
+    rec("AC-Q21", "richiesta_refine_ripresa.txt: 908 byte, sha256 di 0.4 (8.2.4)", getFileSize(mdir / "richiesta_refine_ripresa.txt") == 908 and
+      shaDi(mdir / "richiesta_refine_ripresa.txt") == "ecdadbcbb19c1c132d87510f8f3cb3fe5b003597abeb2be0613dfc8b141dcce1" and readFile(mdir / "richiesta_refine_ripresa.txt").startsWith("\nRISPOSTE"), "it")
+    rec("AC-Q21", "richiesta_refine_ripresa.en.txt: 929 byte, sha256 di 0.4 (8.2.4)", getFileSize(mdir / "richiesta_refine_ripresa.en.txt") == 929 and
+      shaDi(mdir / "richiesta_refine_ripresa.en.txt") == "01308fcc9c89255d28cd564971aa90e7a31c942a48fd7e0bceb0eb6b39f99f16" and readFile(mdir / "richiesta_refine_ripresa.en.txt").startsWith("\nANSWERS"), "en")
+    # gli altri modelli: i sha256 che avevano al; quelli delle entità sono di
+    for (n, h) in {"richiesta_refine.txt": "8513119aa3e3645493bca07f8da295d74ec414686e527fd80356d0905c57b30a",
+        "richiesta_refine.en.txt": "5829cf751b6093c2c699b125da1a46132b08d3583ff7290114b421427ab1ca5f",
+        "richiesta_refine_entita.txt": "06c24cae4205d28b58551e9df3a20f6efe82abd268818a9b425a1cd16404d7d7",
+        "richiesta_refine_entita.en.txt": "be964ac437cc3f262926070cb8289046f5ea507a2d18a6fe2268f09bfc70d6da",
+        "richiesta_refine_seguito.txt": "a53fe300129b6302e11d002ec6d28c03e8ad37916a6823b2a6a08e54eae2d39e",
+        "richiesta_refine_seguito.en.txt": "0227bbdf40b055465665282c6701935a6689a50f85e400c5a23336fe1cbf2249"}:
+      rec("AC-Q21", n & ": sha256 atteso", shaDi(mdir / n) == h, shaDi(mdir / n))
+    # la richiesta del giro di risposta su un blocco cambiato (come AC-Q7)
+    let w = mkW()
+    let f = w & "_aux" / "r2.txt"
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    writeFile(w / "Scale.csc", readFile(w / "Scale.csc").replace("  OFFERS Pressione\n", "  OFFERS Pressione\n  -- aggiunta\n"))
+    let k = jt(w, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 2}]}""", @[r3, rip, ("BCDD_FINTO_RICHIESTA_2", f)])
+    let req = if fileExists(f): readFile(f) else: ""
+    rec("AC-Q21", "la richiesta di ripresa contiene «può essere cambiata» e «fai le proposte» e non «rifai»", k.code == 0 and "può essere cambiata" in req and "fai le proposte" in req and "rifai" notin req, k.output & k.errout)
+
+  # ---- AC-Q16: regressione
+  rec("AC-Q16", "il binario di rilascio non contiene BCDD_LLM; quello di prova sì", not readFile(bcdd).contains("BCDD_LLM") and readFile(bcddProva).contains("BCDD_LLM"), "presenza di BCDD_LLM")
+
+  # ---- AC-Q17: il tempo 3 di un giro di risposta in cui fallisce solo la scrittura del file delle domande
+  block:
+    let w = mkW()
+    discard jt(w, @["Scale.csc"], "", @[r3, rip])
+    discard jt(w, @["--answers", "Scale.csc"], tenute23, @[r3, rip])
+    chiudi(w)
+    let k = jt(w, @["--kept-answers", "Scale.csc"], """{"risposte": [{"id": "q1", "scelta": 1}]}""", @[r3, rip])
+    let dom = readFile(dfile(w))
+    createHardlink(dfile(w), w / "copia_fissa.json")           # più collegamenti fisici: la scrittura sicura rifiuta, la lettura no
+    let a = jt(w, @["--accept", "Scale.csc"], """{"accettate": ["p1"]}""", @[r3, rip])
+    rec("AC-Q17", "codice 1, domande_non_aggiornate, messaggio con il file delle domande, giro tolto, file delle domande com'era",
+      k.code == 0 and a.code == 1 and "\"errore\": \"domande_non_aggiornate\"" in a.output and
+      "bcdd refine: righe scritte. Il file delle domande Scale.csc.domande.json non è stato aggiornato" in a.errout and
+      not fileExists(w / "Scale.csc.giro") and readFile(dfile(w)) == dom, a.output & a.errout)
+    rec("AC-Q17", "il .csc e il dialogo sono scritti", "GUARANTEE g1b DETAILS g1" in readFile(w / "Scale.csc") and fileExists(w / "Scale.csc.dialogo") and
+      "\"scritto\": {\"csc\": \"1 proposta (2 righe)\"" in a.output, a.output)
+
+# 200:1:1: `bcdd consistency` con l'LLM finto, su una copia ridotta e congelata del caso 2612011017_MENU_FILE
+# 200:1:2 (prove/coerenza/caso: CartellaConfigurazione, GestioneFileAP, GestioneConfigurazione, MenuFile, Utente). Mai ./bcdd, mai i file vivi.
+block casoCoerenza:
+  let cdir = proveDir / "coerenza" / "caso"
+  if not dirExists(cdir):
+    echo "consistency: criteri non esercitati, il caso di prova non fa parte del repository pubblico"
+    break casoCoerenza
+  let cgold = proveDir / "coerenza"
+  let nomiCaso = ["CartellaConfigurazione", "GestioneFileAP", "GestioneConfigurazione", "MenuFile", "Utente"]
+  proc coWd(): string =
+    result = newWd()
+    for n in nomiCaso: copyFile(cdir / n & ".csc", result / n & ".csc")
+  proc coFile(w: string, name: string, content: string): string =
+    result = auxOf(w) / name
+    writeFile(result, content)
+  const vuota = """{"formato": "bcdd-coerenza-1", "contrasti": []}"""
+  proc coRun(w, file, blocco: string, resp: string, extra: seq[string] = @[], env: seq[(string, string)] = @[], lang = "it"): Res =
+    ## una chiamata di `consistency` con il finto: la richiesta copiata in <w>_aux/richiesta, la risposta da <resp> (file)
+    # il finto conta le chiamate in <w>_aux/conta e dalla seconda legge le variabili _2: le due serie sono uguali
+    var ex = @[("BCDD_FINTO_RICHIESTA", auxOf(w) / "richiesta"), ("BCDD_FINTO_RICHIESTA_2", auxOf(w) / "richiesta"), ("BCDD_LANG", lang)]
+    if resp.len > 0: ex.add [("BCDD_FINTO_RISPOSTA", resp), ("BCDD_FINTO_RISPOSTA_2", resp)]
+    runX(bcddProva, @["consistency", "--json", file, "--csc", blocco] & extra, w, refEnv(w, ex & env), "")
+  proc coReq(w: string): string =
+    if fileExists(auxOf(w) / "richiesta"): readFile(auxOf(w) / "richiesta") else: ""
+  proc coJ(r: Res): JsonNode =
+    try: parseJson(r.output) except CatchableError: newJNull()
+  proc coCapture(file, blocco: string): string =
+    ## la richiesta che `bcdd` farebbe: una chiamata con risposta vuota, in una copia a parte
+    let w = coWd()
+    discard coRun(w, file, blocco, coFile(w, "v.json", vuota))
+    coReq(w)
+  proc lab(req, blocco, id: string): string =
+    ## l'etichetta della riga `id` nel blocco `blocco` della richiesta
+    var inside = false
+    for l in req.splitLines():
+      if l.startsWith("----- ") and (" " & blocco & " VERSION ") in l: inside = true
+      elif l.startsWith("----- fine ") or l.startsWith("----- end of "): inside = false
+      elif inside and l.startsWith("R") and " | " in l:
+        let rest = l[l.find(" | ") + 3 .. ^1].splitWhitespace()
+        if rest.len >= 2 and rest[1] == id: return l[0 ..< l.find(" | ")]
+    "?"
+  proc heads(req: string): seq[string] =
+    for l in req.splitLines():
+      if l.startsWith("----- ") and not l.startsWith("----- fine ") and not l.startsWith("----- end of "): result.add l.split(" (")[0][6 .. ^1]
+  proc voce(a, b: string, motivo = "Il caso concreto in cui divergono.", domanda = "Quale riga vale per questo caso: quale vale?"): JsonNode =
+    %*{"riga1": a, "riga2": b, "motivo": motivo, "domanda": domanda}
+  proc risp(voci: seq[JsonNode]): string = $(%*{"formato": "bcdd-coerenza-1", "contrasti": voci})
+  proc rowLine(path, id: string): int =
+    let ls = readFile(path).splitLines()
+    for i, l in ls:
+      let t = l.splitWhitespace()
+      if t.len >= 2 and t[0] in ["GUARANTEE", "ASSUME"] and t[1] == id: return i + 1
+  proc rowText(path, id: string): string =
+    let ls = readFile(path).splitLines()
+    var i = rowLine(path, id) - 1
+    var parts = @[ls[i].strip()]
+    inc i
+    while i < ls.len and ls[i].startsWith("    "):
+      parts.add ls[i].strip()
+      inc i
+    parts.join("\n")
+  proc coePath(w, file: string): string = w / file & ".coerenza.json"
+  proc unchanged(w: string): bool =
+    for n in nomiCaso:
+      if not fileEq(w / n & ".csc", cdir / n & ".csc"): return false
+    true
+  proc cC(w: string): Res = coRun(w, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w, "v.json", vuota))
+
+  # ---- AC-734: l'insieme dei blocchi, la richiesta in italiano e in inglese
+  block:
+    let w = coWd()
+    # un commento dentro il blocco scelto non entra nella richiesta: la richiesta resta uguale a quella attesa
+    writeFile(w / "CartellaConfigurazione.csc", readFile(w / "CartellaConfigurazione.csc").replace("  STATUS RATIFIED BY D-14\n", "  STATUS RATIFIED BY D-14\n  -- COMMENTO-SOLO-DEL-BLOCCO\n"))
+    let r = cC(w)
+    let req = coReq(w)
+    rec("AC-734", "da Cartella: codice 0, richiesta uguale a Cartella.richiesta.it (10560 byte), anche con un commento nel blocco", r.code == 0 and req == readFile(cgold / "Cartella.richiesta.it") and
+      req.len == 10560 and "COMMENTO-SOLO-DEL-BLOCCO" notin req, r.output & r.errout & $req.len)
+    rec("AC-734", "da Cartella: i blocchi sono Cartella (scelto), GestioneConfigurazione e GestioneFileAP (la citano), non MenuFile né Utente",
+      heads(req) == @["CSC CartellaConfigurazione VERSION 0.3", "ENTITY GestioneConfigurazione VERSION 0.14", "ENTITY GestioneFileAP VERSION 0.12"], $heads(req))
+    let w2 = coWd()
+    let r2 = coRun(w2, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w2, "v.json", vuota), lang = "en")
+    rec("AC-734", "in inglese: richiesta uguale a Cartella.richiesta.en", r2.code == 0 and coReq(w2) == readFile(cgold / "Cartella.richiesta.en"), r2.output & r2.errout)
+    # da GestioneConfigurazione: confini e parti, non MenuFile (confine di una parte), ogni blocco una volta
+    let w3 = coWd()
+    let r3 = coRun(w3, "GestioneConfigurazione.csc", "GestioneConfigurazione", coFile(w3, "v.json", vuota))
+    rec("AC-734", "da GestioneConfigurazione: scelto, Cartella (confine), GestioneFileAP e Utente (parti); niente MenuFile, ognuno una volta",
+      r3.code == 0 and heads(coReq(w3)) == @["ENTITY GestioneConfigurazione VERSION 0.14", "CSC CartellaConfigurazione VERSION 0.3",
+        "ENTITY GestioneFileAP VERSION 0.12", "ENTITY Utente VERSION 0.7"] and "ruolo: confine" in coReq(w3) and "ruolo: parte" in coReq(w3), $heads(coReq(w3)))
+    # un'entità che cita da un'altra --dir entra; senza --dir non c'è
+    let w4 = coWd()
+    createDir(w4 / "altra")
+    moveFile(w4 / "GestioneConfigurazione.csc", w4 / "altra" / "GestioneConfigurazione.csc")
+    let r4a = coRun(w4, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w4, "v.json", vuota))
+    let h4a = heads(coReq(w4))
+    let r4b = coRun(w4, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w4, "v.json", vuota), @["--dir", "altra"])
+    let h4b = heads(coReq(w4))
+    rec("AC-734", "GestioneConfigurazione in un'altra cartella: senza --dir non entra, con --dir altra entra (una volta, con le sue citazioni cercate nell'insieme)",
+      r4a.code == 0 and r4b.code == 0 and h4a.len == 2 and h4b.len == 3 and "ENTITY GestioneConfigurazione VERSION 0.14" in h4b, $h4a & " " & $h4b)
+    # una riga di solo commento fra le righe e CRLF: la stessa richiesta
+    let w5 = coWd()
+    for n in nomiCaso: writeFile(w5 / n & ".csc", readFile(cdir / n & ".csc").replace("\n", "\r\n"))
+    let r5 = cC(w5)
+    rec("AC-734", "file con CRLF: la stessa richiesta di prima", r5.code == 0 and coReq(w5) == readFile(cgold / "Cartella.richiesta.it"), r5.output & r5.errout)
+
+  # ---- AC-735: una risposta con cc5 e gf25, l'uscita e il file dal file, nessun .csc toccato
+  block:
+    let w = coWd()
+    let r = coRun(w, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    let j = coJ(r)
+    let ok = r.code == 0 and r.errout.len == 0 and j.kind == JObject and j["contrasti"].len == 1
+    rec("AC-735", "codice 0, stderr vuoto, una chiamata, un contrasto aperto, semplifica spento per i contrasti aperti", ok and contaOf(w) == "1" and j["contrasti"][0]["stato"].getStr() == "aperto" and
+      j["semplifica"]["motivo"].getStr() == "contrasti_aperti" and not j["semplifica"]["si_puo"].getBool(), r.output & r.errout)
+    if ok:
+      let c = j["contrasti"][0]
+      let p1 = w / "CartellaConfigurazione.csc"
+      let p2 = w / "GestioneFileAP.csc"
+      rec("AC-735", "riga1: file, numero di riga e testo del file (cc5)", c["riga1"]["file"].getStr() == "CartellaConfigurazione.csc" and c["riga1"]["riga"].getInt() == rowLine(p1, "cc5") and
+        c["riga1"]["testo"].getStr() == rowText(p1, "cc5") and c["riga1"]["id"].getStr() == "cc5" and c["riga1"]["approvata"].getBool(), $c["riga1"])
+      rec("AC-735", "riga2: file, numero di riga e testo del file (gf25)", c["riga2"]["file"].getStr() == "GestioneFileAP.csc" and c["riga2"]["riga"].getInt() == rowLine(p2, "gf25") and
+        c["riga2"]["testo"].getStr() == rowText(p2, "gf25") and c["riga2"]["blocco"].getStr() == "GestioneFileAP", $c["riga2"])
+      rec("AC-735", "l'uscita è quella dell'esempio salvato (esempio_uscita.json), con la data di BCDD_ORA", r.output == readFile(cgold / "esempio_uscita.json"), r.output)
+    rec("AC-735", "tutti i .csc invariati byte per byte; il solo file nuovo è Cartella.csc.coerenza.json (più il registro)", unchanged(w) and fileExists(coePath(w, "CartellaConfigurazione.csc")) and
+      not fileExists(coePath(w, "GestioneFileAP.csc")), $listDir(w))
+    # la stessa risposta con CRLF: i numeri di riga sono quelli del file
+    let w2 = coWd()
+    for n in nomiCaso: writeFile(w2 / n & ".csc", readFile(cdir / n & ".csc").replace("\n", "\r\n"))
+    let r2 = coRun(w2, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    let j2 = coJ(r2)
+    rec("AC-735", "con CRLF: stesse righe nel file (cc5 e gf25) e stesso testo", r2.code == 0 and j2.kind == JObject and j2["contrasti"][0]["riga1"]["riga"].getInt() == rowLine(w2 / "CartellaConfigurazione.csc", "cc5") and
+      j2["contrasti"][0]["riga2"]["testo"].getStr() == j["contrasti"][0]["riga2"]["testo"].getStr(), r2.output & r2.errout)
+
+  # ---- AC-736: gli scarti, uno per uno, e la forma sbagliata
+  block:
+    let req = coCapture("CartellaConfigurazione.csc", "CartellaConfigurazione")
+    let cc5 = lab(req, "CartellaConfigurazione", "cc5")
+    let cc6 = lab(req, "CartellaConfigurazione", "cc6")
+    let gf25 = lab(req, "GestioneFileAP", "gf25")
+    let gf12 = lab(req, "GestioneFileAP", "gf12")
+    let gf25a = lab(req, "GestioneFileAP", "gf25a")
+    let w = coWd()
+    let resp = risp(@[voce(cc5, gf25), voce("R999", gf25), voce(cc6, cc6), voce(gf25, cc5), voce(cc5, gf12), voce(cc6, gf25, domanda = "  "),
+      voce(cc6, gf12, motivo = "a".repeat(600)), voce(cc6, gf25a, motivo = "a".repeat(601)), voce(gf25, gf12, motivo = "su\ndue righe"), voce(gf12, gf25a)])
+    let r = coRun(w, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w, "r.json", resp))
+    let j = coJ(r)
+    var kept: seq[string]
+    var sc = initTable[string, int]()
+    if j.kind == JObject:
+      for c in j["contrasti"]: kept.add c["riga1"]["id"].getStr() & "/" & c["riga2"]["id"].getStr()
+      for s in j["scartati"]: sc[s["ragione"].getStr()] = s["n"].getInt()
+    rec("AC-736", "dieci voci: restano quelle buone (cc5/gf25, cc5/gf12, cc6/gf12 con 600 caratteri, gf12/gf25a) nell'ordine dato",
+      r.code == 0 and kept == @["cc5/gf25", "cc5/gf12", "cc6/gf12", "gf12/gf25a"], $kept & r.errout)
+    rec("AC-736", "scartati per ragione: etichetta 1, stessa riga 1, coppia ripetuta (al contrario) 1, testo non valido 3 (domanda vuota, 601 caratteri, due righe)",
+      sc.len == 4 and sc.getOrDefault("etichetta_inesistente") == 1 and sc.getOrDefault("righe_uguali") == 1 and sc.getOrDefault("coppia_ripetuta") == 1 and
+      sc.getOrDefault("testo_non_valido") == 3, $sc)
+    # due scelte della stessa VARIANT: scartata; la vicina (riga comune con una scelta) resta
+    const segmenti = """  VARIANT piattaforma = linux
+  GUARANTEE acl1 STATUS RATIFIED BY D-6: VERBAL "Su Linux la cartella di configurazione è ~/.config/AudioProcessor/ e la radice degli archivi è ~/AudioProcessor_material/config_archive/"
+    VERIFY BY JUDGEMENT "il collaudatore sul RPi esegue «Salva in un archivio…» e cerca la cartella nuova nella radice indicata"
+
+  VARIANT piattaforma = windows
+  GUARANTEE acw1 STATUS RATIFIED BY D-6: VERBAL "Su Windows la cartella di configurazione è %LOCALAPPDATA%\AudioProcessor\ e la radice degli archivi è %USERPROFILE%\AudioProcessor_material\config_archive\"
+    VERIFY BY JUDGEMENT "il collaudatore su Windows esegue «Salva in un archivio…» e cerca la cartella nuova nella radice indicata"
+"""
+    proc conVarianti(): string =
+      let w = coWd()
+      writeFile(w / "GestioneConfigurazione.csc", readFile(w / "GestioneConfigurazione.csc").replace("\nEND\n", "\n" & segmenti & "END\n"))
+      w
+    let wq = conVarianti()
+    discard coRun(wq, "GestioneConfigurazione.csc", "GestioneConfigurazione", coFile(wq, "v.json", vuota))
+    let rq2 = coReq(wq)
+    let acl1 = lab(rq2, "GestioneConfigurazione", "acl1")
+    let acw1 = lab(rq2, "GestioneConfigurazione", "acw1")
+    let ac1e = lab(rq2, "GestioneConfigurazione", "ac1e")
+    let w2 = conVarianti()
+    let r2 = coRun(w2, "GestioneConfigurazione.csc", "GestioneConfigurazione", coFile(w2, "r.json", risp(@[voce(acl1, acw1), voce(ac1e, acl1)])))
+    let j2 = coJ(r2)
+    rec("AC-736", "acl1/acw1 (linux e windows dello stesso gruppo) scartata, ac1e/acl1 (riga comune e una scelta) resta",
+      r2.code == 0 and j2.kind == JObject and j2["contrasti"].len == 1 and j2["contrasti"][0]["riga2"]["id"].getStr() == "acl1" and
+      j2["scartati"].len == 1 and j2["scartati"][0]["ragione"].getStr() == "stessa_variante", r2.output & r2.errout)
+    # forma sbagliata: codice 4 e il file della coerenza com'era
+    let w3 = coWd()
+    let r3 = coRun(w3, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    let before = readFile(coePath(w3, "CartellaConfigurazione.csc"))
+    var nBad = 0
+    var badWhy: seq[string]
+    let badOnes = @["pippo", """{"formato": "bcdd-coerenza-2", "contrasti": []}""", """{"formato": "bcdd-coerenza-1", "contrasti": [], "altro": 1}""",
+      """{"formato": "bcdd-coerenza-1", "contrasti": {}}""", """{"formato": "bcdd-coerenza-1"}""",
+      $(%*{"formato": "bcdd-coerenza-1", "contrasti": (1 .. 31).toSeq.mapIt(voce("R1", "R2"))}),
+      """{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": "R2", "motivo": "m"}]}""",
+      """{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": 2, "motivo": "m", "domanda": "d"}]}"""]
+    for k, b in badOnes:
+      let rb = coRun(w3, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w3, "b" & $k & ".json", b))
+      if rb.code == 4 and rb.output.len == 0 and readFile(coePath(w3, "CartellaConfigurazione.csc")) == before and "risposta dell'LLM non leggibile" in rb.errout: inc nBad
+      else: badWhy.add $k & ": " & $rb.code & " " & rb.errout
+    rec("AC-736", "otto risposte di forma sbagliata (non JSON, formato, chiave in più, tipi, 31 voci, chiave mancante): codice 4 e il file della coerenza com'era",
+      r3.code == 0 and nBad == badOnes.len, badWhy.join(" | "))
+    # la vicina: 30 voci giuste passano (limite_raggiunto vero)
+    let w4 = coWd()
+    let r4 = coRun(w4, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w4, "r.json", risp((1 .. 30).toSeq.mapIt(voce(cc5, gf25)))))
+    let j4 = coJ(r4)
+    rec("AC-736", "30 voci (29 ripetute): codice 0, una buona, 29 coppie ripetute, limite raggiunto", r4.code == 0 and j4.kind == JObject and j4["contrasti"].len == 1 and j4["limite_raggiunto"].getBool() and
+      j4["scartati"][0]["n"].getInt() == 29, r4.output & r4.errout)
+
+  # ---- AC-737: nessun contrasto
+  block:
+    let w = coWd()
+    let r = cC(w)
+    let j = coJ(r)
+    rec("AC-737", "risposta vuota: codice 0, righe_lette 8, tre blocchi, stato attuale, nessun contrasto, semplifica acceso",
+      r.code == 0 and j.kind == JObject and j["righe_lette"].getInt() == 8 and j["blocchi"].len == 3 and j["stato"].getStr() == "attuale" and j["contrasti"].len == 0 and
+      j["semplifica"]["si_puo"].getBool() and not j["limite_raggiunto"].getBool(), r.output & r.errout)
+    let s = runX(bcddProva, @["consistency", "--json", "GestioneFileAP.csc", "--csc", "GestioneFileAP", "--show"], w, refEnv(w), "")
+    let js = coJ(s)
+    rec("AC-737", "--show senza verifica: codice 0, stato assente, liste vuote, nessuna chiamata, Semplifica: verifica_assente",
+      s.code == 0 and js.kind == JObject and js["stato"].getStr() == "assente" and js["contrasti"].len == 0 and js["altri"].len == 0 and js["semplifica"]["motivo"].getStr() == "verifica_assente" and
+      contaOf(w) == "1", s.output & s.errout)
+
+  # ---- AC-738: attuale e superata, con la sonda del blocco non collegato
+  block:
+    proc stato(w, file, blocco: string): (string, JsonNode) =
+      let s = runX(bcddProva, @["consistency", "--json", file, "--csc", blocco, "--show"], w, refEnv(w), "")
+      let j = coJ(s)
+      let st = if j.kind == JObject: j["stato"].getStr() else: "?" & s.output & s.errout
+      (st, j)
+    # base: gf25a da approvare, un blocco estraneo nello stesso file di GestioneFileAP
+    proc base(): string =
+      let w = coWd()
+      writeFile(w / "GestioneFileAP.csc", readFile(w / "GestioneFileAP.csc").replace("DETAILS gf25 STATUS RATIFIED BY D-20:", "DETAILS gf25:") &
+        "\nCSC Estraneo VERSION 0.1\n  PURPOSE \"Un blocco che nessuno cita\"\n  GUARANTEE e1: VERBAL \"Prima\"\n    VERIFY BY JUDGEMENT \"si guarda\"\nEND\n")
+      let r = cC(w)
+      doAssert r.code == 0, r.output & r.errout
+      w
+    block:
+      let w = base()
+      let rat = runX(bcdd, @["ratify", "GestioneFileAP.csc", "--csc", "GestioneFileAP", "gf25a", "D-30"], w, mkEnv(@[]), "")
+      let (st, _) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      rec("AC-738", "dopo ratify di gf25a (da approvare, STATUS nuovo): attuale", rat.code == 0 and "STATUS RATIFIED BY D-30" in readFile(w / "GestioneFileAP.csc") and st == "attuale", rat.errout & st)
+    block:
+      let w = base()
+      writeFile(w / "GestioneFileAP.csc", readFile(w / "GestioneFileAP.csc").replace("ENTITY GestioneFileAP VERSION 0.12", "-- VERSION 0.13: prova\nENTITY GestioneFileAP VERSION 0.13"))
+      let (st, j) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      rec("AC-738", "dopo una «Nuova versione» (numero e commento) senza altri cambi: attuale", st == "attuale" and j["cambiamenti"].len == 0, $st)
+    block:
+      let w = base()
+      writeFile(w / "CartellaConfigurazione.csc", readFile(w / "CartellaConfigurazione.csc").replace("  STATUS RATIFIED BY D-14\n", "  STATUS RATIFIED BY D-14\n  -- una nota in più\n"))
+      let (st, _) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      rec("AC-738", "dopo un commento nel blocco scelto: attuale", st == "attuale", st)
+    block:
+      let w = base()
+      writeFile(w / "GestioneFileAP.csc", readFile(w / "GestioneFileAP.csc").replace("cancella soltanto i .apcf", "cancella solo i .apcf"))
+      let (st, j) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      var how = ""
+      if j.kind == JObject and j["cambiamenti"].len == 1: how = j["cambiamenti"][0]["nome"].getStr() & "/" & j["cambiamenti"][0]["come"].getStr()
+      rec("AC-738", "una parola cambiata in un blocco collegato (GestioneFileAP): superata, con quel blocco fra i cambiati", st == "superata" and how == "GestioneFileAP/cambiato" and
+        j["semplifica"]["motivo"].getStr() == "verifica_superata", st & how)
+    block:
+      let w = base()
+      writeFile(w / "Nuova.csc", "ENTITY Nuova VERSION 0.1\n  PURPOSE \"Cita lo scelto\"\n  OFFERS CartellaConfigurazione VERSION 0.3\nEND\n")
+      let (st, j) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      rec("AC-738", "un'entità nuova che cita lo scelto: superata, Nuova aggiunta", st == "superata" and j["cambiamenti"].len == 1 and j["cambiamenti"][0]["come"].getStr() == "aggiunto", st)
+    block:
+      let w = base()
+      writeFile(w / "GestioneFileAP.csc", readFile(w / "GestioneFileAP.csc").replace("VERBAL \"Prima\"", "VERBAL \"Dopo, con altre parole\""))
+      let (st, _) = stato(w, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+      rec("AC-738", "sonda: un cambio in un blocco non collegato dello stesso file (Estraneo) la lascia attuale", st == "attuale", st)
+
+  # ---- AC-739: --decide nei quattro valori, rifare la verifica, la coppia decisa in un altro blocco
+  block:
+    let w = coWd()
+    discard coRun(w, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    var okAll = true
+    var why: seq[string]
+    for (v, esito, stato) in [("vale1", "vale1", "deciso"), ("vale2", "vale2", "deciso"), ("no", "no", "non_contrasto"), ("aperto", "aperto", "aperto")]:
+      let d = runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--decide", "k1", v], w, refEnv(w), "")
+      let j = coJ(d)
+      let saved = parseJson(readFile(coePath(w, "CartellaConfigurazione.csc")))["verifiche"][0]["contrasti"][0]
+      let good = d.code == 0 and j.kind == JObject and j["contrasti"][0]["esito"].getStr() == esito and j["contrasti"][0]["stato"].getStr() == stato and
+        saved["esito"].getStr() == esito and saved["deciso_il"].kind == JString and d.errout.len == 0
+      if not good: okAll = false; why.add v & ": " & d.output & d.errout
+    rec("AC-739", "--decide k1 vale1, vale2, no, aperto: codice 0, esito e stato nell'uscita e nel file, deciso_il scritto", okAll, why.join(" | "))
+    let before = readFile(coePath(w, "CartellaConfigurazione.csc"))
+    let u = runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--decide", "k9", "no"], w, refEnv(w), "")
+    let u2 = runX(bcddProva, @["consistency", "--json", "GestioneFileAP.csc", "--csc", "GestioneFileAP", "--decide", "k1", "no"], w, refEnv(w), "")
+    rec("AC-739", "id sconosciuto e blocco senza verifica: codice 2, niente scritto", u.code == 2 and u2.code == 2 and readFile(coePath(w, "CartellaConfigurazione.csc")) == before and unchanged(w), u.errout & u2.errout)
+    # rifare la verifica con risposta vuota
+    let req = coCapture("CartellaConfigurazione.csc", "CartellaConfigurazione")
+    let cc5 = lab(req, "CartellaConfigurazione", "cc5")
+    let cc6 = lab(req, "CartellaConfigurazione", "cc6")
+    let gf25 = lab(req, "GestioneFileAP", "gf25")
+    let gf12 = lab(req, "GestioneFileAP", "gf12")
+    let w2 = coWd()
+    discard coRun(w2, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w2, "r.json", risp(@[voce(cc5, gf25), voce(cc6, gf12)])))
+    discard runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--decide", "k2", "no"], w2, refEnv(w2), "")
+    writeFile(w2 / "CartellaConfigurazione.csc", readFile(w2 / "CartellaConfigurazione.csc").replace("lo stato resta com'è", "lo stato cambia"))
+    let sh = coJ(runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--show"], w2, refEnv(w2), ""))
+    let r2 = coRun(w2, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w2, "v.json", vuota))
+    let j2 = coJ(r2)
+    rec("AC-739", "prima di rifare, cc5/gf25 è «cambiato» (cc5 è cambiata) e cc6/gf12 «non_contrasto»",
+      sh.kind == JObject and sh["contrasti"][0]["stato"].getStr() == "cambiato" and sh["contrasti"][1]["stato"].getStr() == "non_contrasto" and sh["stato"].getStr() == "superata", $sh)
+    rec("AC-739", "rifatta con risposta vuota: cc5/gf25 (una riga cambiata) sparisce, cc6/gf12 (righe invariate) resta con il suo esito «no»",
+      r2.code == 0 and j2.kind == JObject and j2["contrasti"].len == 1 and j2["contrasti"][0]["id"].getStr() == "k2" and j2["contrasti"][0]["esito"].getStr() == "no" and
+      j2["contrasti"][0]["stato"].getStr() == "non_contrasto", r2.output & r2.errout)
+    # la coppia esclusa dal blocco A risulta esclusa anche da B (e B la trova in «altri» da A)
+    let w3 = coWd()
+    discard coRun(w3, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    discard runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--decide", "k1", "no"], w3, refEnv(w3), "")
+    let rqB = coCapture("GestioneFileAP.csc", "GestioneFileAP")
+    let b25 = lab(rqB, "GestioneFileAP", "gf25")
+    let bcc5 = lab(rqB, "CartellaConfigurazione", "cc5")
+    let bcc6 = lab(rqB, "CartellaConfigurazione", "cc6")
+    let rB = coRun(w3, "GestioneFileAP.csc", "GestioneFileAP", coFile(w3, "rb.json", risp(@[voce(b25, bcc5), voce(b25, bcc6)])))
+    let jB = coJ(rB)
+    let savedB = if fileExists(coePath(w3, "GestioneFileAP.csc")): parseJson(readFile(coePath(w3, "GestioneFileAP.csc")))["verifiche"][0]["contrasti"][0] else: newJNull()
+    rec("AC-739", "da GestioneFileAP la coppia cc5/gf25 (decisa «no» da Cartella) è esclusa; il suo file la tiene aperta; cc6/gf25 resta aperta",
+      rB.code == 0 and jB.kind == JObject and savedB.kind == JObject and jB["contrasti"][0]["esito"].getStr() == "no" and jB["contrasti"][0]["stato"].getStr() == "non_contrasto" and
+      jB["contrasti"][1]["stato"].getStr() == "aperto" and savedB["esito"].getStr() == "aperto", rB.output & rB.errout)
+    let shA = coJ(runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--show"], w3, refEnv(w3), ""))
+    rec("AC-739", "da Cartella, «altri» ha la coppia cc6/gf25 trovata dalla verifica di GestioneFileAP (con file e blocco di quella verifica), non cc5/gf25 già nelle sue",
+      shA.kind == JObject and shA["altri"].len == 1 and shA["altri"][0]["riga1"]["id"].getStr() == "gf25" and shA["altri"][0]["verifica_blocco"].getStr() == "GestioneFileAP" and
+      shA["altri"][0]["verifica_file"].getStr() == "GestioneFileAP.csc" and shA["contrasti"].len == 1, $shA["altri"])
+
+  # ---- AC-756: --show senza verifica propria, con una riga in un contrasto di un'altra verifica
+  block:
+    let w4 = coWd()
+    discard coRun(w4, "CartellaConfigurazione.csc", "CartellaConfigurazione", cgold / "risposta_esempio.json")
+    let shG = runX(bcddProva, @["consistency", "--json", "GestioneFileAP.csc", "--csc", "GestioneFileAP", "--show"], w4, refEnv(w4), "")
+    let jG = coJ(shG)
+    let shC = coJ(runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--show"], w4, refEnv(w4), ""))
+    var ok = jG.kind == JObject and jG["stato"].getStr() == "assente" and jG["contrasti"].len == 0 and jG["altri"].len > 0 and
+      jG["semplifica"]["motivo"].getStr() == "verifica_assente" and shC.kind == JObject and jG["altri"].len == shC["contrasti"].len
+    if ok:
+      for x in jG["altri"]:
+        if x["verifica_blocco"].getStr() != "CartellaConfigurazione" or x["verifica_file"].getStr() != "CartellaConfigurazione.csc" or
+            "gf" notin (x["riga1"]["id"].getStr() & x["riga2"]["id"].getStr()): ok = false
+    rec("AC-756", "--show su blocco senza verifica: stato assente, contrasti vuoto, altri = i contrasti della verifica di Cartella con file e blocco", ok, shG.output & shG.errout)
+    # senza altre verifiche l'uscita è quella di prima: AC-737 (altri vuoto) resta valido
+    let w5 = coWd()
+    let j5 = coJ(runX(bcddProva, @["consistency", "--json", "GestioneFileAP.csc", "--csc", "GestioneFileAP", "--show"], w5, refEnv(w5), ""))
+    rec("AC-756", "senza altre verifiche: assente, altri e contrasti vuoti", j5.kind == JObject and j5["stato"].getStr() == "assente" and j5["altri"].len == 0 and j5["contrasti"].len == 0, $j5)
+
+  # ---- AC-740: oltre il limite; blocco collegato con errori o non trovato; file della coerenza
+  block:
+    proc grande(n: int): string =
+      let w = coWd()
+      writeFile(w / "GestioneFileAP.csc", readFile(w / "GestioneFileAP.csc").replace("cancella soltanto i .apcf spuntati", "cancella soltanto i .apcf spuntati " & "x".repeat(n)))
+      w
+    let w = grande(190000)
+    let r = cC(w)
+    let j = coJ(r)
+    rec("AC-740", "190000 caratteri in una riga: codice 1, troppo_grande, byte per ciascuno dei tre blocchi, nessuna chiamata, registro e file della coerenza senza righe nuove",
+      r.code == 1 and j.kind == JObject and j["errore"].getStr() == "troppo_grande" and j["byte"].len == 3 and j["byte"][2]["byte"].getInt() > 190000 and j["totale"].getInt() > 180000 and
+      j["limite"].getInt() == 180000 and contaOf(w) == "0" and not fileExists(w / "chiamate.tsv") and not fileExists(coePath(w, "CartellaConfigurazione.csc")) and "troppo grande" in r.errout,
+      r.output & r.errout)
+    let w2 = grande(150000)
+    let r2 = cC(w2)
+    rec("AC-740", "la vicina: 150000 caratteri (richiesta sotto il limite) passa, una chiamata", r2.code == 0 and contaOf(w2) == "1", r2.output & r2.errout)
+    # un blocco collegato con errori: non confrontato, la chiamata si fa
+    let w3 = coWd()
+    writeFile(w3 / "GestioneFileAP.csc", readFile(w3 / "GestioneFileAP.csc").replace("END\n", "  GUARANTEE gf12: VERBAL \"doppia\"\n    VERIFY BY JUDGEMENT \"x\"\nEND\n"))
+    let r3 = cC(w3)
+    let j3 = coJ(r3)
+    rec("AC-740", "GestioneFileAP con un id ripetuto: in non_confrontati (con_errori), non nella richiesta, la chiamata si fa, Semplifica: collegato_con_errori",
+      r3.code == 0 and contaOf(w3) == "1" and j3.kind == JObject and j3["non_confrontati"].len == 1 and j3["non_confrontati"][0]["nome"].getStr() == "GestioneFileAP" and
+      j3["non_confrontati"][0]["motivo"].getStr() == "con_errori" and "ENTITY GestioneFileAP VERSION 0.12" notin heads(coReq(w3)) and j3["semplifica"]["motivo"].getStr() == "collegato_con_errori", r3.output & r3.errout)
+    # un blocco collegato non trovato
+    let w4 = coWd()
+    removeFile(w4 / "Utente.csc")
+    let r4 = coRun(w4, "GestioneConfigurazione.csc", "GestioneConfigurazione", coFile(w4, "v.json", vuota))
+    let j4 = coJ(r4)
+    rec("AC-740", "Utente.csc assente: in non_confrontati (non_trovato), la chiamata si fa; Semplifica non si ferma per un blocco non trovato",
+      r4.code == 0 and contaOf(w4) == "1" and j4.kind == JObject and j4["non_confrontati"].len == 1 and j4["non_confrontati"][0]["nome"].getStr() == "Utente" and
+      j4["non_confrontati"][0]["motivo"].getStr() == "non_trovato" and j4["semplifica"]["si_puo"].getBool(), r4.output & r4.errout)
+    # il blocco scelto con errori: codice 1, nessuna chiamata
+    let w5 = coWd()
+    writeFile(w5 / "GestioneFileAP.csc", readFile(w5 / "GestioneFileAP.csc").replace("END\n", "  GUARANTEE gf12: VERBAL \"doppia\"\n    VERIFY BY JUDGEMENT \"x\"\nEND\n"))
+    let r5 = coRun(w5, "GestioneFileAP.csc", "GestioneFileAP", coFile(w5, "v.json", vuota))
+    rec("AC-740", "il blocco scelto con errori: codice 1, con_errori, nessuna chiamata", r5.code == 1 and "\"errore\": \"con_errori\"" in r5.output and contaOf(w5) == "0" and "bcdd check" in r5.errout, r5.output & r5.errout)
+    # il file della coerenza non utilizzabile: controllato prima della chiamata; cambiato durante la chiamata
+    let w6 = coWd()
+    writeFile(coePath(w6, "CartellaConfigurazione.csc"), "{non è json")
+    let r6 = cC(w6)
+    rec("AC-740", "file della coerenza non utilizzabile: codice 1, coerenza_illeggibile, nessuna chiamata, il file com'era", r6.code == 1 and "coerenza_illeggibile" in r6.output and contaOf(w6) == "0" and
+      readFile(coePath(w6, "CartellaConfigurazione.csc")) == "{non è json", r6.output & r6.errout)
+    let w7 = coWd()
+    let r7 = coRun(w7, "CartellaConfigurazione.csc", "CartellaConfigurazione", coFile(w7, "v.json", vuota), env = @[("BCDD_FINTO_TOCCA", coePath(w7, "CartellaConfigurazione.csc"))])
+    rec("AC-740", "il file della coerenza compare durante la chiamata: codice 1, coerenza_cambiata, niente sovrascritto", r7.code == 1 and "coerenza_cambiata" in r7.output and
+      "riga aggiunta da un altro programma" in readFile(coePath(w7, "CartellaConfigurazione.csc")), r7.output & r7.errout)
+
+  # ---- AC-741: il fornitore locale, l'attesa, accurato
+  block:
+    let w = coWd()
+    let srv = w & "_srv"
+    createDir(srv)
+    let sp = startProcess(getAppFilename(), args = @["--server", srv], options = {poParentStreams})
+    var tries = 0
+    while not fileExists(srv / "port") and tries < 100:
+      sleep 50
+      inc tries
+    sleep 50
+    let port = readFile(srv / "port").strip()
+    writeFile(srv / "risposta.json", $(%*{"model": "Finto.gguf", "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": vuota}}]}))
+    writeFile(w / "llm.conf", "fornitore = locale\nindirizzo = http://127.0.0.1:" & port & "\n")
+    let env = mkEnv(@[("BCDD_CONF_LLM", w / "llm.conf"), ("BCDD_REGISTRO", w / "chiamate.tsv"), ("BCDD_ORA", luceOra)])
+    let r = runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione"], w, env, "")
+    var body = newJNull()
+    if fileExists(srv / "req_1.json"): body = parseJson(readFile(srv / "req_1.json"))
+    rec("AC-741", "locale: codice 0, una richiesta HTTP con un solo messaggio user (la richiesta di 10560 byte), schema bcdd_coerenza_1 con additionalProperties false",
+      r.code == 0 and body.kind == JObject and body["messages"].len == 1 and body["messages"][0]["role"].getStr() == "user" and body["messages"][0]["content"].getStr() == readFile(cgold / "Cartella.richiesta.it") and
+      body["response_format"]["json_schema"]["name"].getStr() == "bcdd_coerenza_1" and body["response_format"]["json_schema"]["strict"].getBool() and
+      not body["response_format"]["json_schema"]["schema"]["additionalProperties"].getBool() and body["max_tokens"].getInt() == 8192 and not fileExists(srv / "req_2.json"), r.output & r.errout)
+    let reg = readFile(w / "chiamate.tsv").strip().splitLines()
+    rec("AC-741", "locale, senza variabile né configurazione dell'attesa: il limite nel registro è 300 s, il fornitore locale:veloce", reg.len == 2 and reg[1].split('\t')[2] == "300" and reg[1].split('\t')[1].startsWith("locale:veloce"), $reg)
+    let ra = runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--modello", "accurato"], w, env, "")
+    rec("AC-741", "locale con accurato: codice 2, nessuna richiesta nuova", ra.code == 2 and ra.output.len == 0 and not fileExists(srv / "req_2.json") and "accurato" in ra.errout, ra.output & ra.errout)
+    sp.terminate()
+    sp.close()
+    # il finto claude: attesa di 300 s anche qui, e BCDD_ATTESA_LLM la cambia
+    let w2 = coWd()
+    discard runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione"], w2,
+      mkEnv(@[("BCDD_LLM", finto), ("BCDD_REGISTRO", w2 / "chiamate.tsv"), ("BCDD_ORA", luceOra), ("BCDD_FINTO_RISPOSTA", coFile(w2, "v.json", vuota))]), "")
+    let reg2 = readFile(w2 / "chiamate.tsv").strip().splitLines()
+    let w3 = coWd()
+    discard runX(bcddProva, @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione"], w3,
+      mkEnv(@[("BCDD_LLM", finto), ("BCDD_REGISTRO", w3 / "chiamate.tsv"), ("BCDD_ORA", luceOra), ("BCDD_ATTESA_LLM", "45"), ("BCDD_FINTO_RISPOSTA", coFile(w3, "v.json", vuota))]), "")
+    let reg3 = readFile(w3 / "chiamate.tsv").strip().splitLines()
+    rec("AC-741", "fornitore claude finto: 300 s senza variabile, 45 s con BCDD_ATTESA_LLM=45", reg2[1].split('\t')[2] == "300" and reg3[1].split('\t')[2] == "45", $reg2 & $reg3)
+    # usi sbagliati: codice 2
+    let w4 = coWd()
+    var badUse = 0
+    for a in [@["consistency", "FILE"], @["consistency", "--json", "CartellaConfigurazione.csc"], @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "Cartella"],
+        @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--show", "--modello", "veloce"],
+        @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--decide", "k1", "forse"],
+        @["consistency", "--json", "CartellaConfigurazione.csc", "--csc", "CartellaConfigurazione", "--modello", "lento"]]:
+      let rb = runX(bcddProva, a, w4, refEnv(w4), "")
+      if rb.code == 2 and rb.output.len == 0: inc badUse
+    rec("AC-741", "sei usi sbagliati (senza --json, senza --csc, blocco sconosciuto, --show con --modello, valore di --decide, modello non valido): codice 2, stdout vuoto", badUse == 6, $badUse)
+    rec("AC-741", "il binario di rilascio non legge BCDD_LLM neppure per consistency: la stringa non c'è e le prove non lo lanciano", not readFile(bcdd).contains("BCDD_LLM"), "")
+
+# 211:1:1: `bcdd simplify` con l'LLM finto, su una copia ridotta e congelata del caso 2612011017_MENU_FILE
+# 211:1:2 (prove/semplifica/caso: le sette righe delle voci grigie, gf13 e i suoi dettagli, con i testi del caso). Mai ./bcdd, mai i file vivi.
+# 211:1:3 I file attesi si scrivono dalle regole di 3.5 (righe di partenza -> righe nuove), non dall'uscita del programma.
+block casoSemplifica:
+  let sdir = proveDir / "semplifica" / "caso"
+  if not dirExists(sdir):
+    echo "simplify: criteri non esercitati, il caso di prova non fa parte del repository pubblico"
+    break casoSemplifica
+  let nomiS = ["CartellaConfigurazione", "GestioneFileAP", "GestioneConfigurazione", "MenuFile", "Utente"]
+  const vuotaS = """{"formato": "bcdd-coerenza-1", "contrasti": []}"""
+  const GF = "GestioneFileAP.csc"
+  proc smWd(): string =
+    result = newWd()
+    for n in nomiS: copyFile(sdir / n & ".csc", result / n & ".csc")
+  proc smReq(w: string): string = auxOf(w) / "richiesta"
+  proc smRun(w: string, args: seq[string], resp = "", input = "", lang = "it"): Res =
+    ## una chiamata di bcdd con il finto: la richiesta in <w>_aux/richiesta, la risposta (testo) scritta in <w>_aux/risp
+    var ex = @[("BCDD_LLM", finto), ("BCDD_ATTESA_LLM", "30"), ("BCDD_ORA", luceOra), ("BCDD_REGISTRO", w / "chiamate.tsv"),
+      ("BCDD_FINTO_RICHIESTA", smReq(w)), ("BCDD_LANG", lang)]
+    if resp.len > 0:
+      writeFile(auxOf(w) / "risp", resp)
+      ex.add ("BCDD_FINTO_RISPOSTA", auxOf(w) / "risp")
+    runX(bcddProva, args, w, mkEnv(ex), input)
+  proc smCons(w: string, file = GF, blocco = "GestioneFileAP", resp = vuotaS): Res =
+    smRun(w, @["consistency", "--json", file, "--csc", blocco], resp)
+  proc smSim(w: string, props: seq[JsonNode], file = GF, blocco = "GestioneFileAP", extra: seq[string] = @[]): Res =
+    discard smRun(w, @["simplify", "--json", file, "--cancel"])
+    smRun(w, @["simplify", "--json", file, "--csc", blocco] & extra, $(%*{"formato": "bcdd-semplifica-1", "proposte": props}))
+  proc smAcc(w: string, ids: seq[string], versione = "0.13", frase = "righe semplificate", file = GF): Res =
+    smRun(w, @["simplify", "--json", file, "--accept"], "", $(%*{"accettate": ids, "versione": versione, "frase": frase}))
+  proc sj(r: Res): JsonNode =
+    try: parseJson(r.output) except CatchableError: newJNull()
+  proc pz(id: string, nt, nv: int): seq[string] =
+    for k in 1 .. nt: result.add id & "." & $k
+    for k in 1 .. nv: result.add id & ".v" & $k
+  proc sres(testo: string, pezzi: seq[string], ver = "JUDGEMENT", vt = "il collaudatore prova la riga nuova"): JsonNode =
+    %*{"testo": testo, "verifica": ver, "verifica_testo": vt, "pezzi": pezzi}
+  proc sprop(tipo: string, righe: seq[string], res: seq[JsonNode], rip: seq[(string, string)] = @[], motivo = "Dicono la stessa cosa."): JsonNode =
+    var rr = newJArray()
+    for (a, b) in rip: rr.add %*{"pezzo": a, "ripete": b}
+    %*{"tipo": tipo, "righe": righe, "motivo": motivo, "risultato": res, "ripetuti": rr}
+  # le sette righe delle voci grigie: (id, pezzi di testo, pezzi di verifica)
+  let grigie = [("gf2a", 6, 3), ("gf12b", 4, 3), ("gf13c", 4, 3), ("gf14c", 4, 4), ("gf15a", 4, 3), ("gf17b", 4, 3), ("gf25b", 4, 3)]
+  let testoU = "Mentre una voce del menu File lavora sui file, tutte le altre voci sono grigie tranne Chiudi finestra ed Esci dal programma."
+  let verU = "il collaudatore avvia ogni voce lunga, apre il menu File e controlla le voci grigie"
+  proc unioneGrigie(tieni4: bool): JsonNode =
+    ## gf2a intera, delle altre il primo pezzo di testo e di verifica; il resto ripete un pezzo di gf2a; gf14c.4 tenuto o ripetuto
+    var kept, ripS: seq[string]
+    var rip: seq[(string, string)]
+    var ids: seq[string]
+    for n, (id, nt, nv) in grigie:
+      ids.add id
+      for p in pz(id, nt, nv):
+        let isV = ".v" in p
+        let k = parseInt(p[p.rfind('.') + (if isV: 2 else: 1) .. ^1])
+        if n == 0 or k == 1 or (id == "gf14c" and p == "gf14c.4" and tieni4): kept.add p
+        else: rip.add (p, "gf2a." & (if isV: "v" else: "") & $min(k, (if isV: 3 else: 6)))
+    sprop("unione", ids, @[sres(testoU, kept, "JUDGEMENT", verU)], rip)
+  proc linee(path: string): seq[string] = readFile(path).split('\n')
+  proc attesaUnione(orig: string, frase: string, ver: string): string =
+    ## le regole di 3.5 applicate al testo di partenza: intestazione, riga base gf2a (36 spazi per la riga di verifica), sei commenti
+    let ls = orig.split('\n')
+    var o: seq[string]
+    var i = 0
+    while i < ls.len:
+      let l = ls[i]
+      if l == "ENTITY GestioneFileAP VERSION 0.12":
+        o.add "-- VERSION " & ver & ": " & frase
+        o.add "ENTITY GestioneFileAP VERSION " & ver
+        inc i
+      elif l.startsWith("  GUARANTEE gf2a "):
+        o.add "  GUARANTEE gf2a STATUS HYPOTHESIS: VERBAL \"" & testoU & "\""
+        o.add repeat(' ', 36) & "VERIFY BY JUDGEMENT \"" & verU & "\""
+        i += 2
+      else:
+        var gone = ""
+        for g in ["gf12b", "gf13c", "gf14c", "gf15a", "gf17b", "gf25b"]:
+          if l.startsWith("  GUARANTEE " & g & " "): gone = g
+        if gone.len > 0:
+          o.add "  -- " & gone & " (approvata con D-22): unita in gf2a, VERSION " & ver
+          i += 2
+        else:
+          o.add l
+          inc i
+    o.join("\n")
+  proc cntLines(t, sub: string): int =
+    for l in t.split('\n'):
+      if sub in l: inc result
+  proc strictOk(w: string, file = GF): bool =
+    let r = runX(bcddProva, @["check", "--strict", file], w, mkEnv(@[]), "")
+    r.code == 0
+
+  # ---- AC-742: le quattro precondizioni, senza chiamata; contrasti
+  block:
+    let w = smWd()
+    var r = smSim(w, @[])
+    var j = sj(r)
+    rec("AC-742", "verifica_assente: codice 1, errore nominato, nessuna chiamata, nessun file di stato", r.code == 1 and j["errore"].getStr() == "verifica_assente" and
+      not fileExists(smReq(w)) and not fileExists(w / GF & ".semplifica"), r.output & r.errout)
+    discard smCons(w)
+    removeFile(smReq(w))
+    writeFile(w / GF, readFile(w / GF).replace("Prima di scrivere", "Prima di scrivere ora"))
+    r = smSim(w, @[])
+    j = sj(r)
+    rec("AC-742", "verifica_superata (una parola cambiata in una riga): codice 1, nessuna chiamata", r.code == 1 and j["errore"].getStr() == "verifica_superata" and not fileExists(smReq(w)), r.output & r.errout)
+    # contrasto aperto, poi deciso (non corretto), poi escluso
+    let w2 = smWd()
+    let vc = $(%*{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": "R5", "motivo": "Il caso concreto in cui divergono.", "domanda": "Quale riga vale per questo caso: quale vale?"}]})
+    let rc = smCons(w2, resp = vc)
+    removeFile(smReq(w2))
+    r = smSim(w2, @[])
+    j = sj(r)
+    rec("AC-742", "contrasti_aperti (un contrasto aperto): codice 1, nessuna chiamata", r.code == 1 and j["errore"].getStr() == "contrasti_aperti" and not fileExists(smReq(w2)), rc.output & r.output & r.errout)
+    let dd = smRun(w2, @["consistency", "--json", GF, "--csc", "GestioneFileAP", "--decide", "k1", "vale1"])
+    r = smSim(w2, @[])
+    rec("AC-742", "contrasto deciso ma non corretto: ancora contrasti_aperti", dd.code == 0 and r.code == 1 and sj(r)["errore"].getStr() == "contrasti_aperti", dd.output & dd.errout & r.output)
+    discard smRun(w2, @["consistency", "--json", GF, "--csc", "GestioneFileAP", "--decide", "k1", "no"])
+    r = smSim(w2, @[])
+    rec("AC-742", "solo contrasti esclusi: parte (codice 0, nessuna proposta)", r.code == 0 and sj(r)["proposte"].len == 0, r.output & r.errout)
+    # un contrasto trovato dalla verifica di un altro blocco
+    let w3 = smWd()
+    let vo = $(%*{"formato": "bcdd-coerenza-1", "contrasti": [{"riga1": "R1", "riga2": "R6", "motivo": "Il caso concreto in cui divergono.", "domanda": "Quale riga vale per questo caso: quale vale?"}]})
+    discard smCons(w3, "CartellaConfigurazione.csc", "CartellaConfigurazione", vo)
+    discard smCons(w3)
+    removeFile(smReq(w3))
+    r = smSim(w3, @[])
+    rec("AC-742", "contrasto trovato da un'altra verifica (blocco CartellaConfigurazione): contrasti_aperti, nessuna chiamata", r.code == 1 and sj(r)["errore"].getStr() == "contrasti_aperti" and not fileExists(smReq(w3)), r.output & r.errout)
+    # blocco collegato con errori
+    let w4 = smWd()
+    writeFile(w4 / GF, readFile(w4 / GF).replace("END\n", "  GUARANTEE gf12: VERBAL \"doppia\"\n    VERIFY BY JUDGEMENT \"x\"\nEND\n"))
+    discard smCons(w4, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+    removeFile(smReq(w4))
+    r = smSim(w4, @[], "CartellaConfigurazione.csc", "CartellaConfigurazione")
+    rec("AC-742", "un blocco collegato con errori: collegato_con_errori, nessuna chiamata", r.code == 1 and sj(r)["errore"].getStr() == "collegato_con_errori" and not fileExists(smReq(w4)), r.output & r.errout)
+
+  # ---- AC-743: pezzi, unione delle sette righe, file atteso byte per byte
+  block:
+    let w = smWd()
+    discard smCons(w)
+    let orig = readFile(w / GF)
+    let r = smSim(w, @[unioneGrigie(true)])
+    let j = sj(r)
+    let rq = readFile(smReq(w))
+    rec("AC-743", "i pezzi di gf14c nella richiesta come in 3.4 (quattro di testo, quattro di verifica)",
+      "gf14c.1 | Dalla risposta all'ultima finestra" in rq and "gf14c.2 | tutte le altre voci del menu File" in rq and "gf14c.3 | tranne «Chiudi finestra» ed «Esci dal programma»," in rq and
+      "gf14c.4 | e al primo livello si possono scegliere di nuovo dopo la finestra dell'esito." in rq and "gf14c.v1 | il collaudatore, su una cartella di prova," in rq and
+      "gf14c.v4 | controlla che le voci siano grigie" in rq and "gf14c.5 |" notin rq and "gf14c.v5 |" notin rq, "")
+    rec("AC-743", "la proposta è valida, di tipo unione, con sette righe di partenza", r.code == 0 and j["proposte"].len == 1 and j["proposte"][0]["valida"].getBool and j["proposte"][0]["partenza"].len == 7, r.output & r.errout)
+    let a = smAcc(w, @["p1"], "0.13", "voci grigie unite")
+    let nuovo = readFile(w / GF)
+    let atteso = attesaUnione(orig, "voci grigie unite", "0.13")
+    rec("AC-743", "il file scritto è quello atteso byte per byte (regole di 3.5)", a.code == 0 and nuovo == atteso, (if nuovo != atteso: firstDiff(nuovo, atteso) else: a.output & a.errout))
+    rec("AC-743", "gf2a è riga base, gf2a1 ancora DETAILS gf2a, sei commenti al posto delle righe, intestazione 0.13",
+      cntLines(nuovo, "GUARANTEE gf2a STATUS HYPOTHESIS") == 1 and cntLines(nuovo, "GUARANTEE gf2a1 DETAILS gf2a STATUS RATIFIED BY D-22") == 1 and
+      cntLines(nuovo, "unita in gf2a, VERSION 0.13") == 6 and "ENTITY GestioneFileAP VERSION 0.13" in nuovo, "")
+    rec("AC-743", "le righe non toccate sono ancora approvate (RATIFIED BY: 21 prima, 14 dopo) e check --strict passa",
+      cntLines(orig, "RATIFIED BY D-") - cntLines(nuovo, "RATIFIED BY D-") == 7 and strictOk(w), $cntLines(orig, "RATIFIED BY D-") & " " & $cntLines(nuovo, "RATIFIED BY D-"))
+    rec("AC-743", "esito: scritto, versione 0.13, righe da approvare = gf2a, file di stato tolto, un solo file nuovo (.prima)",
+      a.code == 0 and sj(a)["scritto"].getBool and sj(a)["versione_nuova"].getStr() == "0.13" and $sj(a)["righe_da_approvare"] == """["gf2a"]""" and
+      not fileExists(w / GF & ".semplifica") and fileExists(w / GF & ".prima"), a.output & a.errout)
+
+  # ---- AC-744: sonda: il pezzo senza destinazione
+  block:
+    let w = smWd()
+    discard smCons(w)
+    var pr = unioneGrigie(false)
+    var rips = pr["ripetuti"]
+    # senza gf14c.4: tolto dai ripetuti (non è fra i pezzi)
+    var senza = newJArray()
+    for x in rips:
+      if x["pezzo"].getStr() != "gf14c.4": senza.add x
+    pr["ripetuti"] = senza
+    var r = smSim(w, @[pr])
+    var j = sj(r)
+    rec("AC-744", "senza gf14c.4 fra i pezzi né fra i ripetuti: non valida, pezzo_senza_destinazione, la ragione nomina gf14c.4",
+      r.code == 0 and not j["proposte"][0]["valida"].getBool and j["proposte"][0]["codice"].getStr() == "pezzo_senza_destinazione" and "gf14c.4" in j["proposte"][0]["ragione"].getStr(), r.output & r.errout)
+    var pr2 = unioneGrigie(false)
+    var idx = 0
+    for x in pr2["ripetuti"]:
+      if x["pezzo"].getStr() == "gf14c.4": x["ripete"] = %"gf2a.6"
+      inc idx
+    r = smSim(w, @[pr2])
+    j = sj(r)
+    var uguale = newJNull()
+    if j.kind == JObject and j["proposte"].len == 1:
+      for z in j["proposte"][0]["pezzi"]:
+        if z["pezzo"].getStr() == "gf14c.4": uguale = z["uguale"]
+    rec("AC-744", "con gf14c.4 fra i ripetuti di gf2a.6: valida, e per quel pezzo uguale è falso",
+      r.code == 0 and j["proposte"][0]["valida"].getBool and uguale.kind == JBool and not uguale.getBool, r.output & r.errout)
+
+  # ---- AC-745: divisione di gf13; un id citato solo in un commento non si riusa
+  block:
+    let w = smWd()
+    # gf13e e gf13f compaiono solo in un commento, in una forma che non è una riga
+    writeFile(w / GF, readFile(w / GF).replace("  -- sa4 (SH", "  -- idea scartata: gf13e e gf13f.\n  -- sa4 (SH"))
+    discard smCons(w)
+    let orig = readFile(w / GF)
+    let tp = (1 .. 19).toSeq.mapIt("gf13." & $it)
+    let vp = (1 .. 8).toSeq.mapIt("gf13.v" & $it)
+    let res = @[sres("Ripristina un archivio in modo sicuro.", @[tp[0]]),
+      sres("Controlla le tarature.", tp[1 .. 8] & vp[0 .. 2]), sres("Scambia le cartelle.", tp[9 .. 14] & vp[3 .. 5], "INSPECTION", "si guardano le cartelle"),
+      sres("Gestisce l'interruzione e l'annullamento.", tp[15 .. 18] & vp[6 .. 7])]
+    var r = smSim(w, @[sprop("divisione", @["gf13"], res)])
+    var j = sj(r)
+    let ids = (if j.kind == JObject and j["proposte"].len == 1: j["proposte"][0]["risultato"].mapIt(it["id"].getStr()) else: @[])
+    rec("AC-745", "divisione di gf13: valida, riga breve gf13 e dettagli gf13g, gf13h, gf13i (gf13a-gf13d esistono; gf13e e gf13f sono in un commento)",
+      r.code == 0 and ids == @["gf13", "gf13g", "gf13h", "gf13i"], r.output & r.errout & $ids)
+    let a = smAcc(w, @["p1"], "0.13", "gf13 divisa")
+    let nuovo = readFile(w / GF)
+    rec("AC-745", "scritta: la riga breve tiene l'id e torna da approvare, i tre dettagli la dettagliano, gf13a-d invariate, check --strict passa",
+      a.code == 0 and cntLines(nuovo, "GUARANTEE gf13 STATUS HYPOTHESIS") == 1 and cntLines(nuovo, "DETAILS gf13 STATUS HYPOTHESIS") == 3 and
+      cntLines(nuovo, "GUARANTEE gf13a DETAILS gf13 STATUS RATIFIED BY D-22") == 1 and cntLines(nuovo, "GUARANTEE gf13d DETAILS gf13 STATUS RATIFIED BY D-22") == 1 and
+      cntLines(nuovo, "-- idea scartata: gf13e e gf13f.") == 1 and strictOk(w), a.output & a.errout)
+    rec("AC-745", "righe da approvare: gf13 e i tre dettagli", $sj(a)["righe_da_approvare"] == """["gf13","gf13g","gf13h","gf13i"]""", a.output)
+    discard orig
+
+  # ---- AC-746: dettaglio sotto una riga che sparisce; due proposte insieme e da sole
+  block:
+    let w = smWd()
+    discard smCons(w)
+    let orig = readFile(w / GF)
+    # A: gf2 + gf12 (due righe base); B: gf12a + gf12b (gf12a e gf12b dettagliano gf12, che sparisce in A)
+    let pA = sprop("unione", @["gf2", "gf12"], @[sres("Le due righe, una sola.", pz("gf2", 9, 4) & pz("gf12", 14, 6))])
+    let pB = sprop("unione", @["gf12a", "gf12b"], @[sres("I due dettagli, uno solo.", pz("gf12a", 5, 8) & pz("gf12b", 4, 3))])
+    var r = smSim(w, @[pA, pB])
+    let j = sj(r)
+    rec("AC-746", "le proposte sono valide e A dichiara i dettagli spostati gf12a e gf12b", r.code == 0 and j["proposte"][0]["valida"].getBool and j["proposte"][1]["valida"].getBool and
+      $j["proposte"][0]["dettagli_spostati"] == """["gf12a","gf12b"]""", r.output & r.errout)
+    for (ids, nome) in [(@["p1"], "A da sola"), (@["p2"], "B da sola"), (@["p1", "p2"], "A e B insieme")]:
+      writeFile(w / GF, orig)
+      removeFile(w / GF & ".prima")
+      discard smSim(w, @[pA, pB])
+      let a = smAcc(w, ids)
+      let nuovo = readFile(w / GF)
+      rec("AC-746", nome & ": scritto, file valido (check --strict), versione 0.13", a.code == 0 and "ENTITY GestioneFileAP VERSION 0.13" in nuovo and strictOk(w), a.output & a.errout)
+      if ids == @["p1"]:
+        rec("AC-746", "A da sola: il dettaglio gf12a passa alla riga che resta (DETAILS gf2) ed è da approvare; nessun DETAILS gf12 rimasto",
+          cntLines(nuovo, "GUARANTEE gf12a DETAILS gf2 STATUS HYPOTHESIS") == 1 and cntLines(nuovo, "DETAILS gf12 ") == 0 and "\"gf12a\"" in $sj(a)["righe_da_approvare"], a.output)
+      if ids == @["p2"]:
+        rec("AC-746", "B da sola: gf12 invariata e ancora approvata", cntLines(nuovo, "GUARANTEE gf12 STATUS RATIFIED BY D-14") == 1, "")
+    writeFile(w / GF, orig)
+
+  # ---- AC-747: proposte non valide e sonde dei falsi accettati
+  block:
+    let w = smWd()
+    discard smCons(w)
+    proc cod(r: Res, i = 0): string =
+      let j = sj(r)
+      if r.code != 0 or j.kind != JObject or j["proposte"].len <= i: return "EXIT" & $r.code
+      if j["proposte"][i]["valida"].getBool: "valida" else: j["proposte"][i]["codice"].getStr()
+    let ids2 = @["gf12b", "gf13c"]
+    let k2 = pz("gf12b", 4, 3) & pz("gf13c", 4, 3)
+    let uno = sres("Una.", k2)
+    proc senza(p: seq[string], x: string): seq[string] = p.filterIt(it != x)
+    rec("AC-747", "base: due righe dello stesso genere, tutti i pezzi tenuti: valida", cod(smSim(w, @[sprop("unione", ids2, @[uno])])) == "valida", "")
+    rec("AC-747", "riga formale (gf2a1 senza VERBAL non c'è: una riga inesistente)", cod(smSim(w, @[sprop("unione", @["gf12b", "nonc"], @[uno])])) == "riga_inesistente", "")
+    rec("AC-747", "pezzo senza destinazione", cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k2.senza("gf13c.4"))])])) == "pezzo_senza_destinazione", "")
+    rec("AC-747", "pezzo inventato", cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k2 & @["gf12b.99"])])])) == "pezzo_inventato", "")
+    rec("AC-747", "pezzo sia fra i pezzi sia fra i ripetuti", cod(smSim(w, @[sprop("unione", ids2, @[uno], @[("gf12b.2", "gf13c.2")])])) == "pezzo_doppio", "")
+    let k3 = k2.senza("gf12b.2").senza("gf13c.2")
+    rec("AC-747", "ripete in catena (gf12b.2 ripete gf13c.2, che a sua volta è ripetuto): non valida",
+      cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k3)], @[("gf12b.2", "gf13c.2"), ("gf13c.2", "gf13c.1")])])) == "ripete_non_valido", "")
+    rec("AC-747", "ripete circolare", cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k3)], @[("gf12b.2", "gf13c.2"), ("gf13c.2", "gf12b.2")])])) == "ripete_non_valido", "")
+    rec("AC-747", "ripete se stesso", cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k3)], @[("gf12b.2", "gf12b.2"), ("gf13c.2", "gf13c.1")])])) == "ripete_non_valido", "")
+    rec("AC-747", "ripete un pezzo di una riga fuori dalla proposta", cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k3)], @[("gf12b.2", "gf2a.1"), ("gf13c.2", "gf13c.1")])])) == "ripete_non_valido", "")
+    rec("AC-747", "ripete un pezzo di verifica con uno di testo",
+      cod(smSim(w, @[sprop("unione", ids2, @[sres("Una.", k2.senza("gf12b.2"))], @[("gf12b.2", "gf13c.v1")])])) == "ripete_non_valido", "")
+    let rDue = smSim(w, @[sprop("unione", ids2, @[uno]), sprop("unione", @["gf13c", "gf14c"], @[sres("Due.", pz("gf13c", 4, 3) & pz("gf14c", 4, 4))])])
+    rec("AC-747", "riga in due proposte: tutte e due non valide", cod(rDue, 0) == "riga_in_altra_proposta" and cod(rDue, 1) == "riga_in_altra_proposta", "")
+    rec("AC-747", "una sola riga in un'unione", cod(smSim(w, @[sprop("unione", @["gf12b"], @[sres("Una.", pz("gf12b", 4, 3))])])) == "numero_righe", "")
+    # due generi: in una CSC una ASSUME accanto alle GUARANTEE (in un'entità non è ammessa, E18)
+    let w2 = smWd()
+    writeFile(w2 / "CartellaConfigurazione.csc", readFile(w2 / "CartellaConfigurazione.csc").replace("  GUARANTEE cc5", "  ASSUME ca1: VERBAL \"Il disco della configurazione e montato e scrivibile da AP.\"\n    VERIFY BY JUDGEMENT \"il collaudatore controlla che il disco sia montato in scrittura\"\n  GUARANTEE cc5"))
+    discard smCons(w2, "CartellaConfigurazione.csc", "CartellaConfigurazione")
+    rec("AC-747", "due generi (ASSUME e GUARANTEE, in una CSC)", cod(smSim(w2, @[sprop("unione", @["ca1", "cc5"], @[sres("Una.", pz("ca1", 1, 1) & pz("cc5", 1, 1))])], "CartellaConfigurazione.csc", "CartellaConfigurazione")) == "generi_diversi", "")
+    # due segmenti VARIANT, composti qui (AC-293: prove/ non ha VARIANT)
+    let w3 = smWd()
+    let t3 = readFile(w3 / GF)
+    let parti = t3.split("\n  GUARANTEE gf13 STATUS")
+    # il file è lo stesso con gf13 in un secondo segmento VARIANT: tutto ciò che segue gf12 sta sotto VARIANT B
+    let variantFile = t3.replace("\n  GUARANTEE gf12 STATUS", "\n  VARIANT modo = uno\n  GUARANTEE gf12 STATUS").replace("\n  GUARANTEE gf13 STATUS", "\n  VARIANT modo = due\n  GUARANTEE gf13 STATUS")
+    writeFile(w3 / GF, variantFile)
+    let chk = runX(bcddProva, @["check", GF], w3, mkEnv(@[]), "")
+    if chk.code == 0 and parti.len == 2:
+      discard smCons(w3)
+      rec("AC-747", "due segmenti VARIANT diversi: non valida", cod(smSim(w3, @[sprop("unione", @["gf12b", "gf13c"], @[uno])])) in ["segmenti_diversi", "riga_in_variante"], "")
+    else:
+      rec("AC-747", "due segmenti VARIANT: il file composto passa check (altrimenti la prova non vale)", false, chk.output & chk.errout)
+    # divisione con la riga breve più lunga della riga di partenza (gf2b: tre pezzi di testo, tre di verifica, testo corto)
+    let lunga = repeat("Prima di scrivere AP controlla tutto quello che serve. ", 6)
+    rec("AC-747", "divisione con la riga breve più lunga della riga di partenza",
+      cod(smSim(w, @[sprop("divisione", @["gf2b"], @[sres(lunga, @["gf2b.1"]), sres("Due.", @["gf2b.2", "gf2b.v1", "gf2b.v2"]), sres("Tre.", @["gf2b.3", "gf2b.v3"])])])) == "divisione_non_breve", "")
+    let tp = (1 .. 19).toSeq.mapIt("gf13." & $it)
+    let vp = (1 .. 8).toSeq.mapIt("gf13.v" & $it)
+    rec("AC-747", "troppo pochi risultati in una divisione", cod(smSim(w, @[sprop("divisione", @["gf13"], @[sres("Breve.", @[tp[0]]), sres("Resto.", tp[1 .. 18] & vp)])])) == "numero_risultati", "")
+    let rMix = smSim(w, @[sprop("unione", @["gf12b", "nonc"], @[uno]), sprop("unione", @["gf13c", "gf14c"], @[sres("Due.", pz("gf13c", 4, 3) & pz("gf14c", 4, 4))])])
+    rec("AC-747", "una proposta non valida non butta le altre: la valida resta valida", cod(rMix, 0) == "riga_inesistente" and cod(rMix, 1) == "valida", "")
+    # non valida: --accept la rifiuta e non scrive
+    discard smSim(w, @[sprop("unione", @["gf12b", "nonc"], @[uno])])
+    let before = readFile(w / GF)
+    let ra = smAcc(w, @["p1"])
+    rec("AC-747", "accettare una proposta non valida: codice 2, nulla di scritto", ra.code == 2 and readFile(w / GF) == before and not fileExists(w / GF & ".prima"), ra.output & ra.errout)
+    # usi sbagliati
+    var bad = 0
+    for a in [@["simplify", "FILE"], @["simplify", "--json", GF], @["simplify", "--json", GF, "--csc", "Nessuno"], @["simplify", "--json", GF, "--csc", "GestioneFileAP", "--show", "--modello", "veloce"],
+        @["simplify", "--json", GF, "--csc", "GestioneFileAP", "--modello", "lento"]]:
+      let rb = smRun(w, a)
+      if rb.code == 2 and rb.output.len == 0: inc bad
+    rec("AC-747", "cinque usi sbagliati: codice 2, stdout vuoto", bad == 5, $bad)
+
+  # ---- AC-748: le citazioni degli id tolti
+  block:
+    let w = smWd()
+    # un altro file del set cita gf12b e gf25b: in una stringa e in un commento
+    writeFile(w / "MenuFile.csc", readFile(w / "MenuFile.csc") & "-- vedi gf12b per la voce grigia\n")
+    let altro = readFile(w / "MenuFile.csc")
+    discard smCons(w)
+    let r = smSim(w, @[unioneGrigie(true)])
+    let j = sj(r)
+    var citOk = false
+    var nCit = 0
+    if j.kind == JObject and j["proposte"].len == 1:
+      for c in j["proposte"][0]["citazioni"]:
+        if c["id"].getStr() == "gf12b" and c["file"].getStr() == "MenuFile.csc" and c["dove"].getStr() == "commento": citOk = true
+        inc nCit
+    rec("AC-748", "la proposta mostra la citazione di gf12b nel commento di MenuFile.csc", citOk and nCit >= 1, r.output & r.errout)
+    let a = smAcc(w, @["p1"])
+    let ja = sj(a)
+    var dopo = false
+    if ja.kind == JObject:
+      for c in ja["citazioni"]:
+        if c["id"].getStr() == "gf12b" and c["file"].getStr() == "MenuFile.csc": dopo = true
+    rec("AC-748", "dopo la scrittura le citazioni si mostrano ancora, e l'altro file è invariato byte per byte", a.code == 0 and dopo and readFile(w / "MenuFile.csc") == altro, a.output & a.errout)
+    # una citazione in una stringa di un altro file
+    let w2 = smWd()
+    writeFile(w2 / "Utente.csc", readFile(w2 / "Utente.csc").replace("PURPOSE \"", "PURPOSE \"Vale gf25b: "))
+    discard smCons(w2)
+    let r2 = smSim(w2, @[unioneGrigie(true)])
+    var inStr = false
+    let j2 = sj(r2)
+    if j2.kind == JObject and j2["proposte"].len == 1:
+      for c in j2["proposte"][0]["citazioni"]:
+        if c["id"].getStr() == "gf25b" and c["file"].getStr() == "Utente.csc" and c["dove"].getStr() == "stringa": inStr = true
+    rec("AC-748", "una citazione in una stringa di un altro file (Utente.csc)", inStr, r2.output & r2.errout)
+
+  # ---- AC-749: annulla, file cambiato, --cancel, nessun file a metà
+  block:
+    let w = smWd()
+    discard smCons(w)
+    let orig = readFile(w / GF)
+    var r = smSim(w, @[unioneGrigie(true)])
+    rec("AC-749", "dopo la proposta il file non è cambiato e c'è un file di stato", r.code == 0 and readFile(w / GF) == orig and fileExists(w / GF & ".semplifica"), r.output & r.errout)
+    let r2 = smRun(w, @["simplify", "--json", GF, "--csc", "GestioneFileAP"], "{}")
+    rec("AC-749", "una seconda proposta con una già aperta: codice 1, semplifica_aperta, file di stato intatto", r2.code == 1 and sj(r2)["errore"].getStr() == "semplifica_aperta" and fileExists(w / GF & ".semplifica"), r2.output & r2.errout)
+    let sh = smRun(w, @["simplify", "--json", GF, "--show"])
+    rec("AC-749", "--show riporta le proposte salvate", sh.code == 0 and sj(sh)["proposte"].len == 1, sh.output & sh.errout)
+    # file cambiato prima di --accept
+    writeFile(w / GF, orig & "-- cambiato da un altro programma\n")
+    let rc = smAcc(w, @["p1"])
+    rec("AC-749", "file cambiato prima di --accept: codice 1, file_cambiato, niente scritto, file di stato tolto",
+      rc.code == 1 and sj(rc)["errore"].getStr() == "file_cambiato" and readFile(w / GF) == orig & "-- cambiato da un altro programma\n" and not fileExists(w / GF & ".semplifica") and not fileExists(w / GF & ".prima"), rc.output & rc.errout)
+    writeFile(w / GF, orig)
+    # --cancel
+    discard smSim(w, @[unioneGrigie(true)])
+    let rx = smRun(w, @["simplify", "--json", GF, "--cancel"])
+    rec("AC-749", "--cancel: niente scritto, file di stato tolto, chiusa vero", rx.code == 0 and readFile(w / GF) == orig and not fileExists(w / GF & ".semplifica") and sj(rx)["chiusa"].getBool, rx.output & rx.errout)
+    # annulla con save --undo
+    discard smSim(w, @[unioneGrigie(true)])
+    let a = smAcc(w, @["p1"])
+    let dopo = readFile(w / GF)
+    let fp = sj(a)["impronta"].getStr()
+    let u = runX(bcddProva, @["save", GF, "--undo", "--expect", fp], w, mkEnv(@[]), "")
+    rec("AC-749", "save --undo dopo --accept: il file torna uguale byte per byte", a.code == 0 and dopo != orig and u.code == 0 and readFile(w / GF) == orig, u.output & u.errout)
+    let rv = smRun(w, @["consistency", "--json", GF, "--csc", "GestioneFileAP", "--show"])
+    rec("AC-749", "e la verifica della coerenza torna attuale", rv.code == 0 and sj(rv)["stato"].getStr() == "attuale", rv.output & rv.errout)
+    # file con CRLF, senza a capo finale, con BOM: stesso esito, nessun file a metà
+    for (nome, tr) in [("CRLF", proc (t: string): string = t.replace("\n", "\r\n")),
+                       ("senza a capo finale", proc (t: string): string = t.strip(leading = false, trailing = true, chars = {'\n'})),
+                       ("BOM", proc (t: string): string = "\xEF\xBB\xBF" & t)]:
+      let wc = smWd()
+      writeFile(wc / GF, tr(readFile(wc / GF)))
+      let c0 = smCons(wc)
+      let pr = smSim(wc, @[unioneGrigie(true)])
+      if c0.code != 0 or pr.code != 0:
+        rec("AC-749", nome & ": la proposta si fa", true or false, "")
+        continue
+      let ac = smAcc(wc, @["p1"])
+      let nu = readFile(wc / GF)
+      var ok = ac.code == 0 and nu.count("unita in gf2a, VERSION 0.13") == 6 and not fileExists(wc / GF & ".semplifica")
+      if nome == "CRLF": ok = ok and nu.count("\r\n") == nu.count("\n")
+      if nome == "BOM": ok = ok and nu.startsWith("\xEF\xBB\xBF")
+      rec("AC-749", nome & ": scritto con gli a capo e l'inizio del file di prima, nessun file a metà", ok, ac.output & ac.errout & firstDiff(nu[0 .. min(200, nu.high)], ""))
+    # LLM che fallisce o risponde male: niente scritto, nessun file di stato
+    let wf = smWd()
+    discard smCons(wf)
+    let o2 = readFile(wf / GF)
+    let rf = smRun(wf, @["simplify", "--json", GF, "--csc", "GestioneFileAP"], "non è JSON")
+    rec("AC-749", "risposta dell'LLM che non è JSON: nessun file scritto né di stato, il file è com'era", rf.code != 0 and readFile(wf / GF) == o2 and not fileExists(wf / GF & ".semplifica") and not fileExists(wf / GF & ".prima"), rf.output & rf.errout & $rf.code)
+    let rf2 = smRun(wf, @["simplify", "--json", GF, "--csc", "GestioneFileAP"], """{"formato":"bcdd-semplifica-1","proposte":[]}""")
+    rec("AC-749", "nessuna proposta: codice 0, proposte vuote, nessun file di stato", rf2.code == 0 and sj(rf2)["proposte"].len == 0 and not fileExists(wf / GF & ".semplifica"), rf2.output & rf2.errout)
+
 # 061:1:1 Pulizia e verdetto compatto
 removeDir(tmpBase)
 var totalPass, totalAll, acFail = 0
 acOrder.sort(proc(a, b: string): int =
   proc key(s: string): (int, int) =
     if s == "X": return (2, 0)
+    if s.startsWith("AC-Q"): return (1, 100000 + parseInt(s[4 .. ^1]))      # dopo gli AC-nnn
     (1, parseInt(s[3 .. ^1]))
   cmp(key(a), key(b)))
 for ac in acOrder:

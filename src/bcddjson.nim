@@ -191,12 +191,12 @@ proc parseValue(p: var P, path: string, depth: int): JNode =
   of 't':
     if p.s.continuesWith("true", p.i):
       p.i += 4
-      return JNode(kind: jBool)
+      return JNode(kind: jBool, s: "true")      # 091:3:1 il valore, per chi lo legge ({"dopo": true})
     return fail()
   of 'f':
     if p.s.continuesWith("false", p.i):
       p.i += 5
-      return JNode(kind: jBool)
+      return JNode(kind: jBool, s: "false")
     return fail()
   of 'n':
     if p.s.continuesWith("null", p.i):

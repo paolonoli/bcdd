@@ -276,8 +276,8 @@ catalogo:
   voce kIlConnettorePubblico, "il connettore pubblico $1 di $2$3 non è affidato a nessuna parte",
     "the public connector $1 of $2$3 is not assigned to any part"
   voce kNomeNonDichiarato2, "nome non dichiarato: $1.$2", "name not declared: $1.$2"
-  voce kVoceCoerenzaDettaglio, "$1 $2 DETAILS $3: coerenza fra la riga e la riga che dettaglia, una delle due a parole",
-    "$1 $2 DETAILS $3: consistency between the line and the line that details it, one of the two in words"
+  voce kVoceCoerenzaDettaglio, "$1 $2 DETAILS $3: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole",
+    "$1 $2 DETAILS $3: consistency between the line and the line it details, one of the two in words"
   voce kVoceExtMeaning, "EXTENSION $1: il MEANING non descrive la realizzazione né dà autorità o precedenza fra parti",
     "EXTENSION $1: the MEANING neither describes the implementation nor gives authority or precedence between parts"
   voce kVoceExtMeaningRiduce, "EXTENSION $1: MEANING e REDUCES TO dicono la stessa cosa",
@@ -622,8 +622,8 @@ catalogo:
     "$1: BCDD_ATTESA_LLM not valid: $2 (a whole number of seconds from 1 to 3600 is needed)"
   voce kBCDDORANonValidaServe, "$1: BCDD_ORA non valida: $2 (serve AAAA-MM-GGTHH:MM:SS+HH:MM)",
     "$1: BCDD_ORA not valid: $2 (YYYY-MM-DDTHH:MM:SS+HH:MM is needed)"
-  voce kUsoBcddRefineJsonFILE, "uso: bcdd refine --json FILE [--csc NOME] [--modello veloce|accurato] | bcdd refine --json --answers FILE | bcdd refine --json --accept FILE | bcdd refine --json --cancel FILE | bcdd refine --json FILE [--csc NOME] --show",
-    "usage: bcdd refine --json FILE [--csc NAME] [--modello veloce|accurato] | bcdd refine --json --answers FILE | bcdd refine --json --accept FILE | bcdd refine --json --cancel FILE | bcdd refine --json FILE [--csc NAME] --show"
+  voce kUsoBcddRefineJsonFILE, "uso: bcdd refine --json FILE [--csc NOME] [--modello veloce|accurato] | bcdd refine --json --answers FILE | bcdd refine --json --accept FILE | bcdd refine --json --cancel FILE | bcdd refine --json FILE [--csc NOME] --show | bcdd refine --json FILE [--csc NOME] [--modello veloce|accurato] --kept-answers | bcdd refine --json FILE --drop-kept ID",
+    "usage: bcdd refine --json FILE [--csc NAME] [--modello veloce|accurato] | bcdd refine --json --answers FILE | bcdd refine --json --accept FILE | bcdd refine --json --cancel FILE | bcdd refine --json FILE [--csc NAME] --show | bcdd refine --json FILE [--csc NAME] [--modello veloce|accurato] --kept-answers | bcdd refine --json FILE --drop-kept ID"
   voce kNessunGiroApertoSuManca, "$1: nessun giro aperto su $2 (manca $3.giro)",
     "$1: no round open on $2 ($3.giro is missing)"
   voce kGiroNonEUnGiro, "$1: $2.giro non è un giro di bcdd: lo chiudo con --cancel",
@@ -743,8 +743,8 @@ catalogo:
     "verification text with double quotation marks: a BCDD string cannot contain them"
   voce kRgVerificaTestoPiuRighe, "testo della verifica su più righe",
     "verification text on more than one line"
-  voce kRgVerificaTestoLungo, "testo della verifica troppo lungo: $1 caratteri, al più 300",
-    "verification text too long: $1 characters, at most 300"
+  voce kRgVerificaTestoLungo, "testo della verifica troppo lungo: $1 caratteri, al più 500",
+    "verification text too long: $1 characters, at most 500"
   voce kRgIdNonValido, "id non valido: $1", "invalid id: $1"
   voce kRgSostituisceNonGaranziaEntita, "sostituisce una riga che non è una GUARANTEE della ENTITY $1: $2",
     "replaces a line that is not a GUARANTEE of ENTITY $1: $2"
@@ -825,6 +825,67 @@ catalogo:
   voce kInizioFile, "----- inizio $1 -----", "----- start of $1 -----"
   voce kFineFile, "----- fine $1 -----", "----- end of $1 -----"
   voce kRigheRichiesta, "- $1: $2 alla riga $3, $4, $5", "- $1: $2 at line $3, $4, $5"
+
+  # 095:9:1: il fornitore `locale`, llm.conf e `bcdd llm`
+  voce kLlmConfNonValida, "bcdd: configurazione dell'LLM non valida ($1): $2",
+    "bcdd: invalid language model configuration ($1): $2"
+  voce kLlmConfDoveFileRiga, "$1, riga $2", "$1, line $2"
+  voce kLlmConfAssente, "bcdd: BCDD_CONF_LLM nomina un file che non c'è: $1",
+    "bcdd: BCDD_CONF_LLM names a file that does not exist: $1"
+  voce kLlmConfNonLeggibile, "bcdd: non riesco a leggere $1: $2", "bcdd: I cannot read $1: $2"
+  voce kLlmMotNonUtf8, "il file non è UTF-8 valido", "the file is not valid UTF-8"
+  voce kLlmMotChiaveSconosciuta, "chiave sconosciuta: $1", "unknown key: $1"
+  voce kLlmMotChiaveRipetuta, "chiave ripetuta: $1", "repeated key: $1"
+  voce kLlmMotSenzaUguale, "manca il segno =", "the = sign is missing"
+  voce kLlmMotFornitoreMancante, "manca la chiave fornitore", "the key fornitore is missing"
+  voce kLlmMotFornitoreValore, "fornitore deve essere claude oppure locale", "fornitore must be claude or locale"
+  voce kLlmMotIndirizzoMancante, "con il fornitore locale serve l'indirizzo", "the locale provider needs the indirizzo"
+  voce kLlmMotIndirizzoHttps, "indirizzo con https non supportato in questa versione", "an indirizzo with https is not supported in this version"
+  voce kLlmMotIndirizzoForma, "indirizzo non valido: serve http://HOST[:PORTA][/PREFISSO], senza / finale",
+    "invalid indirizzo: http://HOST[:PORT][/PREFIX] is needed, without a trailing /"
+  voce kLlmMotIndirizzoConClaude, "indirizzo non ammesso con il fornitore claude", "indirizzo is not allowed with the claude provider"
+  voce kLlmMotModelloValore, "modello: serve un testo senza spazi, al più 200 caratteri", "modello: text without spaces, at most 200 characters, is needed"
+  voce kLlmMotChiaveValore, "chiave: serve un testo senza spazi che non cominci con <", "chiave: text without spaces that does not start with < is needed"
+  voce kLlmMotInvariata, "chiave = <invariata> non è ammessa in un file di configurazione", "chiave = <invariata> is not allowed in a configuration file"
+  voce kLlmMotAttesaValore, "attesa: serve un numero intero di secondi da 1 a 3600", "attesa: a whole number of seconds from 1 to 3600 is needed"
+  voce kLlmUso, "uso: bcdd llm [--json] [--prova] | bcdd llm --check [--prova] --json | bcdd llm --write --expect IMPRONTA|nuovo [--json]",
+    "usage: bcdd llm [--json] [--prova] | bcdd llm --check [--prova] --json | bcdd llm --write --expect FINGERPRINT|nuovo [--json]"
+  voce kLlmTxtFornitore, "fornitore: $1", "provider: $1"
+  voce kLlmTxtIndirizzo, "indirizzo: $1", "address: $1"
+  voce kLlmTxtModello, "modello: $1", "model: $1"
+  voce kLlmTxtChiave, "chiave: $1", "key: $1"
+  voce kLlmTxtLimite, "limite: $1 s ($2)", "limit: $1 s ($2)"
+  voce kLlmTxtFile, "file: $1 ($2)", "file: $1 ($2)"
+  voce kLlmTxtImpronta, "impronta: $1", "fingerprint: $1"
+  voce kLlmTxtCommenti, "commenti nel file: $1", "comments in the file: $1"
+  voce kLlmTxtAccurato, "accurato disponibile: $1", "accurato available: $1"
+  voce kLlmTxtProvaRaggiunto, "prova: raggiunto; modelli: $1", "test: reached; models: $1"
+  voce kLlmTxtProvaFallita, "prova: non raggiunto: $1", "test: not reached: $1"
+  voce kLlmTxtProvaClaude, "prova: claude trovato in $1", "test: claude found in $1"
+  voce kLlmSi, "sì", "yes"
+  voce kLlmNo, "no", "no"
+  voce kLlmNessuno, "nessuno", "none"
+  voce kLlmFileEsiste, "esiste", "exists"
+  voce kLlmFileAssente, "non c'è", "absent"
+  voce kLlmScritto, "bcdd llm: scritto $1", "bcdd llm: written $1"
+  voce kLlmCambiato, "bcdd llm: $1 è cambiato: niente scritto", "bcdd llm: $1 has changed: nothing written"
+  voce kLlmNonScritto, "bcdd llm: non riesco a scrivere $1: $2", "bcdd llm: I cannot write $1: $2"
+  voce kLlmProvaNonRaggiunto, "non riesco a raggiungere $1: $2", "I cannot reach $1: $2"
+  voce kRefAccuratoNonDisponibile, "$1: con l'LLM locale il modello accurato non è disponibile: usa veloce",
+    "$1: the accurato model is not available with the local language model: use veloce"
+  voce kRefGiroLocaleSenzaConf, "$1: il giro di $2 è stato aperto con l'LLM locale, ma la configurazione di adesso non lo prevede: nessuna chiamata, il giro resta com'era",
+    "$1: the round of $2 was opened with the local language model, but the configuration now does not provide it: no call, the round is unchanged"
+  voce kRefNonRaggiungoLocale, "$1non riesco a raggiungere l'LLM (locale $2): $3$4",
+    "$1I cannot reach the language model (locale $2): $3$4"
+  voce kRefErroreHttp, "$1l'LLM ha risposto con l'errore HTTP $2$3$4", "$1the language model answered with HTTP error $2$3$4"
+  voce kRefBustaNonLeggibile, "$1risposta del server non leggibile ($2)$3", "$1the server answer is unreadable ($2)$3"
+  voce kBustaNonJson, "la risposta non è JSON", "the answer is not JSON"
+  voce kBustaSenzaChoices, "manca choices[0].message", "choices[0].message is missing"
+  voce kBustaTroppoGrande, "risposta oltre 4 MiB", "answer over 4 MiB"
+  voce kRefSoloRagionamento, "solo ragionamento, nessuna risposta", "reasoning only, no answer"
+  voce kRefSoloRagionamentoFinish, "solo ragionamento, nessuna risposta (finish_reason $1)", "reasoning only, no answer (finish_reason $1)"
+  voce kRefInterrottaLunghezza, "risposta interrotta dal limite di lunghezza", "answer cut off by the length limit"
+  voce kDaLlmConf, "da llm.conf", "from llm.conf"
 
   # 095:8:1 check e ratify: ultimi testi
   voce kPurposeMancanteNel, "PURPOSE mancante nel $1 $2", "PURPOSE missing in $1 $2"
@@ -1012,6 +1073,134 @@ catalogo:
   voce kNfVersione, "versione mancante o non valida", "version missing or invalid"
   voce kNfSorgenti, "il campo sorgenti non è un testo", "the field sorgenti is not a text"
   voce kNfNote, "il campo note manca o non è un elenco", "the field note is missing or is not a list"
+  # 095:9:10: le domande dell'LLM tenute per dopo. Qui stanno solo le voci che stampano bcdd e il modulo comune; quelle della sola finestra stanno in editor/edtesti.nim (0.3, punto 10)
+  voce kDomFile, "$1: il file delle domande $2 non si può usare: $3. Per ripartire cancellalo: le domande che contiene si perdono.",
+    "$1: the questions file $2 cannot be used: $3. To start again, delete it: the questions it contains are lost."
+  voce kDomNonFile, "$1: al posto del file delle domande $2 c'è una cartella o un collegamento simbolico che non porta a un file: le domande tenute per dopo non si possono leggere né scrivere. bcdd non lo cancella e non lo modifica.",
+    "$1: in place of the questions file $2 there is a folder or a symbolic link that does not lead to a file: questions kept for later can be neither read nor written. bcdd does not delete or modify it."
+  voce kDomNessuna, "$1: $2 non ha domande tenute per dopo", "$1: $2 has no questions kept for later"
+  voce kDomIdSconosciuto, "$1: $3 non ha una domanda $2 tenuta per dopo", "$1: $3 has no question $2 kept for later"
+  voce kDomTroppe, "$1: $2 ha già 100 domande tenute per dopo: scartane qualcuna", "$1: $2 already has 100 questions kept for later: discard some"
+  voce kDomCambiate, "$1: $2 è cambiato mentre lo leggevo: niente scritto", "$1: $2 changed while I was reading it: nothing written"
+  voce kDomNonAggiornate, "$1: righe scritte. Il file delle domande $2 non è stato aggiornato: le domande a cui hai risposto restano fra quelle tenute per dopo. Toglile con Scarta nella Scheda.",
+    "$1: lines written. The questions file $2 was not updated: the questions you answered are still among those kept for later. Remove them with Discard on the Card."
+  # 095:9:11 i motivi di kDomFile ($3; 0.4 sezione 8.2.3): uno per caso, soggetto implicito il file
+  voce kDomMotNonLegge, "non si riesce a leggerlo",
+    "it cannot be read"
+  voce kDomMotGrande, "è più grande di 4 MB",
+    "it is larger than 4 MB"
+  voce kDomMotNonUtf8, "contiene caratteri non validi (non è UTF-8)",
+    "it contains invalid characters (it is not UTF-8)"
+  voce kDomMotJson, "il contenuto non è un JSON valido",
+    "the content is not valid JSON"
+  voce kDomMotChiaveRipetuta, "il campo \"$1\" compare più di una volta",
+    "the field \"$1\" appears more than once"
+  voce kDomMotNonOggetto, "il contenuto non è un oggetto JSON",
+    "the content is not a JSON object"
+  voce kDomMotForma, "il campo \"forma\" deve valere $1",
+    "the field \"forma\" must be $1"
+  voce kDomMotVersione, "il campo \"versione\" manca o ha un valore sconosciuto",
+    "the field \"versione\" is missing or has an unknown value"
+  voce kDomMotElenco, "il campo \"domande\" manca o non è un elenco",
+    "the field \"domande\" is missing or is not a list"
+  voce kDomMotDomanda, "domanda $1: $2",
+    "question $1: $2"
+  voce kDomMotCampo, "il campo \"$1\" manca o non è del tipo previsto",
+    "the field \"$1\" is missing or is not of the expected type"
+  voce kDomMotValore, "il campo \"$1\" ha un valore non ammesso",
+    "the field \"$1\" has a value that is not allowed"
+  voce kDomMotNonOggettoDomanda, "non è un oggetto JSON",
+    "it is not a JSON object"
+  voce kDomMotIdDoppio, "l'\"id\" $1 compare più di una volta",
+    "the \"id\" $1 appears more than once"
+  voce kDomMotTroppeDomande, "contiene più di 100 domande",
+    "it contains more than 100 questions"
+  # 095:9:12 gli ingressi sbagliati di `refine --json` (codice 2; 0.4 sezione 8.2.2)
+  voce kDomDopoConRisposta, "$1: la risposta $2 vuole \"dopo\" da solo, senza \"testo\" né \"scelta\"",
+    "$1: answer $2 requires \"dopo\" alone, without \"testo\" or \"scelta\""
+  voce kDomDopoNonVero, "$1: \"dopo\" deve essere true",
+    "$1: \"dopo\" must be true"
+  voce kDomRisposteVuote, "$1: serve almeno una risposta",
+    "$1: at least one answer is required"
+  voce kDomRispostaSenzaId, "$1: una risposta senza \"id\", o con un \"id\" che non è una stringa",
+    "$1: an answer without an \"id\", or with an \"id\" that is not a string"
+  voce kDomRispostaVuota, "$1: la risposta alla domanda $2 è vuota",
+    "$1: the answer to question $2 is empty"
+  # 095:9:13: `bcdd consistency`, la verifica della coerenza fra blocchi
+  voce kUsoConsistency, "uso: bcdd consistency --json FILE --csc NOME [--dir CARTELLA]... [--modello veloce|accurato] | bcdd consistency --json FILE --csc NOME [--dir CARTELLA]... --show | bcdd consistency --json FILE --csc NOME [--dir CARTELLA]... --decide ID vale1|vale2|no|aperto",
+    "usage: bcdd consistency --json FILE --csc NAME [--dir FOLDER]... [--modello veloce|accurato] | bcdd consistency --json FILE --csc NAME [--dir FOLDER]... --show | bcdd consistency --json FILE --csc NAME [--dir FOLDER]... --decide ID vale1|vale2|no|aperto"
+  voce kCoeConErrori, "$1: il file non passa bcdd check (errori: $2): correggilo prima di verificare la coerenza",
+    "$1: the file does not pass bcdd check (errors: $2): correct it before checking consistency"
+  voce kCoeFile, "$1: il file della coerenza $2 non si può usare: $3. Per ripartire cancellalo: le verifiche e le decisioni che contiene si perdono.",
+    "$1: the consistency file $2 cannot be used: $3. To start again, delete it: the checks and decisions it contains are lost."
+  voce kCoeNessunaVerifica, "$1: per $2 non c'è nessuna verifica della coerenza", "$1: there is no consistency check for $2"
+  voce kCoeIdSconosciuto, "$1: la verifica di $2 non ha un contrasto $3", "$1: the check of $2 has no conflict $3"
+  voce kCoeTroppoGrande, "$1: troppo grande per una sola richiesta: $2 byte su $3. Nessuna chiamata fatta.",
+    "$1: too large for a single request: $2 bytes of $3. No call was made."
+  voce kCoeMotFormato, "il formato non è bcdd-coerenza-1", "the format is not bcdd-coerenza-1"
+  voce kCoeMotTroppi, "più di 30 contrasti", "more than 30 conflicts"
+  voce kCoeMotTipo, "$1 non ha il tipo previsto", "$1 does not have the expected type"
+  # 095:9:14: `bcdd simplify`, unire e dividere le righe di un blocco
+  voce kUsoSimplify, "uso: bcdd simplify --json FILE --csc NOME [--dir CARTELLA]... [--modello veloce|accurato] | bcdd simplify --json FILE [--dir CARTELLA]... --accept | bcdd simplify --json FILE [--dir CARTELLA]... --show | bcdd simplify --json FILE --cancel",
+    "usage: bcdd simplify --json FILE --csc NAME [--dir FOLDER]... [--modello veloce|accurato] | bcdd simplify --json FILE [--dir FOLDER]... --accept | bcdd simplify --json FILE [--dir FOLDER]... --show | bcdd simplify --json FILE --cancel"
+  voce kSemConErrori, "$1: il file non passa bcdd check (errori: $2): correggilo prima di semplificare",
+    "$1: the file does not pass bcdd check (errors: $2): correct it before simplifying"
+  voce kSemVerificaAssente, "$1: per $2 non c'è una verifica della coerenza: eseguila prima (bcdd consistency)",
+    "$1: there is no consistency check for $2: run it first (bcdd consistency)"
+  voce kSemVerificaSuperata, "$1: la verifica della coerenza di $2 è superata: il testo è cambiato dopo la verifica, rifalla",
+    "$1: the consistency check of $2 is out of date: the text has changed since the check, run it again"
+  voce kSemContrastiAperti, "$1: $2 ha contrasti non corretti: correggili o escludili, poi rifai la verifica",
+    "$1: $2 has conflicts that are not corrected: correct or exclude them, then run the check again"
+  voce kSemCollegatoConErrori, "$1: un blocco collegato a $2 ha errori di bcdd check: correggili, poi rifai la verifica",
+    "$1: a block linked to $2 has bcdd check errors: correct them, then run the check again"
+  voce kSemCoerenzaIllegibile, "$1: il file della coerenza di $2 non si può usare: cancellalo e rifai la verifica",
+    "$1: the consistency file of $2 cannot be used: delete it and run the check again"
+  voce kSemAperta, "$1: c'è già una semplificazione aperta ($2): scrivila con --accept o chiudila con --cancel",
+    "$1: a simplification is already open ($2): write it with --accept or close it with --cancel"
+  voce kSemNessunaAperta, "$1: nessuna semplificazione aperta: manca $2", "$1: no simplification is open: $2 is missing"
+  voce kSemNonEUnaSem, "$1: $2 non è un file di semplificazione di bcdd", "$1: $2 is not a bcdd simplification file"
+  voce kSemFileCambiato, "$1: $2 è cambiato dopo le proposte: non ho scritto niente. Rifai la verifica della coerenza e chiedi di nuovo di semplificare",
+    "$1: $2 has changed since the proposals: nothing was written. Run the consistency check again, then ask to simplify again"
+  voce kSemStdin, "$1: lo standard input non è {\"accettate\": [\"p1\"], \"versione\": \"0.2\", \"frase\": \"…\"}: $2",
+    "$1: the standard input is not {\"accettate\": [\"p1\"], \"versione\": \"0.2\", \"frase\": \"…\"}: $2"
+  voce kSemNumeroSconosciuto, "$1: la proposta $2 non c'è", "$1: there is no proposal $2"
+  voce kSemNonValida, "$1: la proposta $2 non è valida: $3", "$1: proposal $2 is not valid: $3"
+  voce kSemVersioneNonValida, "$1: la versione «$2» non è un numero puntato (per esempio 0.2)", "$1: the version “$2” is not a dotted number (for example 0.2)"
+  voce kSemVersioneUguale, "$1: la versione «$2» è quella di adesso: ne serve una nuova", "$1: the version “$2” is the current one: a new one is needed"
+  voce kSemFraseNonValida, "$1: la frase che dice che cosa cambia manca, ha più righe o supera i 200 caratteri",
+    "$1: the sentence saying what changes is missing, has several lines or is over 200 characters"
+  voce kSemRisultatoNonValido, "$1: il testo composto non passa i controlli ($2): non ho scritto niente",
+    "$1: the composed text does not pass the checks ($2): nothing was written"
+  voce kSemMotFormato, "il formato non è bcdd-semplifica-1", "the format is not bcdd-semplifica-1"
+  voce kSemMotTroppe, "più di 6 proposte", "more than 6 proposals"
+  voce kSemMotValore, "$1 non ha un valore ammesso", "$1 does not have an allowed value"
+  voce kSemApprovataCon, "approvata con $1", "approved with $1"
+  voce kSemDaApprovare, "da approvare", "pending approval"
+  voce kSemSegnoUnita, "$1 ($2): unita in $3, VERSION $4", "$1 ($2): merged into $3, VERSION $4"
+  voce kSemRgRigaInesistente, "la riga $1 non c'è nel blocco", "the line $1 is not in the block"
+  voce kSemRgNonVerbale, "la riga $1 non è scritta a parole: non si unisce né si divide", "the line $1 is not written in words: it is neither merged nor split"
+  voce kSemRgFormaInsolita, "la riga $1 ha un commento dentro o una forma insolita: non la tocco", "the line $1 has a comment inside or an unusual form: I do not touch it"
+  voce kSemRgGeneri, "le righe sono di generi diversi (GUARANTEE e ASSUME)", "the lines are of different kinds (GUARANTEE and ASSUME)"
+  voce kSemRgSegmenti, "le righe stanno in segmenti VARIANT diversi", "the lines are in different VARIANT segments"
+  voce kSemRgRigaRipetuta, "la riga $1 compare due volte nella proposta", "the line $1 appears twice in the proposal"
+  voce kSemRgAltraProposta, "la riga $1 è anche in un'altra proposta", "the line $1 is also in another proposal"
+  voce kSemRgNumeroRighe, "un'unione ha da 2 a 20 righe, una divisione una sola", "a merge has 2 to 20 lines, a split has exactly one"
+  voce kSemRgNumeroRisultati, "un'unione ha un solo risultato, una divisione da 3 a 9", "a merge has one result, a split has 3 to 9"
+  voce kSemRgPezzoSenzaDestinazione, "il pezzo $1 non finisce da nessuna parte", "the piece $1 does not end up anywhere"
+  voce kSemRgPezzoInventato, "il pezzo $1 non è di nessuna riga della proposta", "the piece $1 does not belong to any line of the proposal"
+  voce kSemRgPezzoDoppio, "il pezzo $1 è anche fra i ripetuti, o è ripetuto due volte", "the piece $1 is also among the repeated ones, or is repeated twice"
+  voce kSemRgRipeteNonValido, "il pezzo $1 dice di ripetere $2, che non è un altro pezzo tenuto dello stesso tipo",
+    "the piece $1 is said to repeat $2, which is not another kept piece of the same kind"
+  voce kSemRgRisultatoSenzaPezzi, "il risultato $1 non ha nessun pezzo", "the result $1 has no piece"
+  voce kSemRgDivisioneNonBreve, "la riga breve non è più corta della riga $1", "the short line is not shorter than the line $1"
+  voce kSemRgIdFiniti, "non ci sono id liberi per i dettagli di $1", "there are no free ids for the details of $1"
+  voce kSemRgTestoRisultato, "risultato $1: $2", "result $1: $2"
+  voce kSemRgNonPassaCheck, "il file composto non passa bcdd check: $1", "the composed file does not pass bcdd check: $1"
+  voce kSemRgRigheNonRiconosciute, "il file composto ha righe non riconosciute in più", "the composed file has more unrecognised lines"
+  voce kSemRgRegoleSave, "il file composto non passa le regole di bcdd save: $1", "the composed file does not pass the rules of bcdd save: $1"
+  voce kSemNessunaRiga, "(nessuna riga)", "(no line)"
+  voce kSemNessunaLunga, "(nessuna)", "(none)"
+  voce kSemRgDettaglioNonModificabile, "il dettaglio $1 non si può spostare: forma insolita", "the detail $1 cannot be moved: unusual form"
   # 095:9:9 fine del catalogo
 
 proc modello*(k: Chiave, lg: Lingua): string =

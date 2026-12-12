@@ -8,7 +8,7 @@
 # 100:1:4 il significato sì (p-4). Le chiavi escono sempre nello stesso ordine: la stessa lettura, la stessa uscita (p-3).
 import std/[strutils, tables, algorithm, os]
 import checksums/sha2
-import bcddcheck, bcddtesti, bcddnote
+import bcddcheck, bcddtesti, bcddnote, bcdddomande
 
 const
   FormaCheck* = "bcdd-check"
@@ -307,6 +307,14 @@ proc renderJson*(rep: Report, fileName, raw: string, strict: bool, code: int): s
 const
   FormaNotes* = "bcdd-notes"
   VersioneNotes* = 1
+
+proc blocchiDaReport*(rep: Report): seq[BloccoDom] =
+  ## 100:3:1: i blocchi CSC ed ENTITY con intestazione valida, dal parser; `da` e `a` come in `blocchi[]` di `check --json`
+  ## (la riga dell'intestazione e quella dell'END). Come `blocchiDaCheckJson` di bcdddomande li ricava da `check --json` (AC-Q14).
+  for b in rep.blocks:
+    let tipoB = if b.isView: "REFINEMENT VIEW" else: b.bk
+    if tipoB notin ["CSC", "ENTITY"] or not b.headerOk: continue
+    result.add BloccoDom(tipo: tipoB, nome: b.name, versione: b.version, da: b.line, a: b.endLine)
 
 proc dichDaReport*(rep: Report): seq[DichNota] =
   ## 100:3:2 Le voci che una nota può indicare, dal parser: come `dichDaCheckJson` le ricava da `check --json` (AC-668).

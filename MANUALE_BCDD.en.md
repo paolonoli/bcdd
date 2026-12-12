@@ -1616,8 +1616,8 @@ blocks: 1
 7. CSCs NAMED BUT NOT CHECKED: 0
 
 14. TO BE JUDGED: 2
-  line 18: GUARANTEE g2a DETAILS g2: consistency between the line and the line that details it, one of the two in words
-  line 20: GUARANTEE g2b DETAILS g2: consistency between the line and the line that details it, one of the two in words
+  line 18: GUARANTEE g2a DETAILS g2: consistency between the line and the line it details, one of the two in words
+  line 20: GUARANTEE g2b DETAILS g2: consistency between the line and the line it details, one of the two in words
 
 outcome: no errors
 ```
@@ -4395,8 +4395,8 @@ blocks: 1
 7. CSCs NAMED BUT NOT CHECKED: 0
 
 14. TO BE JUDGED: 2
-  line 19: GUARANTEE g2a DETAILS g2: consistency between the line and the line that details it, one of the two in words
-  line 21: GUARANTEE g2b DETAILS g2: consistency between the line and the line that details it, one of the two in words
+  line 19: GUARANTEE g2a DETAILS g2: consistency between the line and the line it details, one of the two in words
+  line 21: GUARANTEE g2b DETAILS g2: consistency between the line and the line it details, one of the two in words
 
 15. CHECKS NOT EXECUTED: 3
   scenarios: lines 37, 42, 45, 47
@@ -4514,9 +4514,9 @@ judged:
 
 ```
 14. TO BE JUDGED: 3
-  line 17: GUARANTEE g1a DETAILS g1: consistency between the line and the line that details it, one of the two in words
-  line 20: GUARANTEE g2a DETAILS g2: consistency between the line and the line that details it, one of the two in words
-  line 22: GUARANTEE g2b DETAILS g2: consistency between the line and the line that details it, one of the two in words
+  line 17: GUARANTEE g1a DETAILS g1: consistency between the line and the line it details, one of the two in words
+  line 20: GUARANTEE g2a DETAILS g2: consistency between the line and the line it details, one of the two in words
+  line 22: GUARANTEE g2b DETAILS g2: consistency between the line and the line it details, one of the two in words
 ```
 
 **Formula in an entity.** An entity guarantee can be written as a formula. The elements are named with the
@@ -4772,11 +4772,11 @@ blocks: 1
   line 38: ASSUME a1 verbal
 …
 14. TO BE JUDGED: 5
-  line 21: GUARANTEE g2b DETAILS g2: consistency between the line and the line that details it, one of the two in words
-  line 25: GUARANTEE g3a DETAILS g3: consistency between the line and the line that details it, one of the two in words
-  line 28: GUARANTEE g4a DETAILS g4: consistency between the line and the line that details it, one of the two in words
-  line 29: GUARANTEE g4b DETAILS g4: consistency between the line and the line that details it, one of the two in words
-  line 36: GUARANTEE g7a DETAILS g7: consistency between the line and the line that details it, one of the two in words
+  line 21: GUARANTEE g2b DETAILS g2: consistency between the line and the line it details, one of the two in words
+  line 25: GUARANTEE g3a DETAILS g3: consistency between the line and the line it details, one of the two in words
+  line 28: GUARANTEE g4a DETAILS g4: consistency between the line and the line it details, one of the two in words
+  line 29: GUARANTEE g4b DETAILS g4: consistency between the line and the line it details, one of the two in words
+  line 36: GUARANTEE g7a DETAILS g7: consistency between the line and the line it details, one of the two in words
 
 15. CHECKS NOT EXECUTED: 4
   scenarios: lines 41, 46, 49, 51, 54
@@ -5235,11 +5235,11 @@ blocks: 1
 1. ERRORS: 0
 …
 14. TO BE JUDGED: 5
-  line 22: GUARANTEE g2b DETAILS g2: consistency between the line and the line that details it, one of the two in words
-  line 26: GUARANTEE g3a DETAILS g3: consistency between the line and the line that details it, one of the two in words
-  line 29: GUARANTEE g4a DETAILS g4: consistency between the line and the line that details it, one of the two in words
-  line 30: GUARANTEE g4b DETAILS g4: consistency between the line and the line that details it, one of the two in words
-  line 37: GUARANTEE g7a DETAILS g7: consistency between the line and the line that details it, one of the two in words
+  line 22: GUARANTEE g2b DETAILS g2: consistency between the line and the line it details, one of the two in words
+  line 26: GUARANTEE g3a DETAILS g3: consistency between the line and the line it details, one of the two in words
+  line 29: GUARANTEE g4a DETAILS g4: consistency between the line and the line it details, one of the two in words
+  line 30: GUARANTEE g4b DETAILS g4: consistency between the line and the line it details, one of the two in words
+  line 37: GUARANTEE g7a DETAILS g7: consistency between the line and the line it details, one of the two in words
 
 15. CHECKS NOT EXECUTED: 4
   scenarios: lines 49, 54, 57, 59, 62

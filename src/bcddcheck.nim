@@ -197,7 +197,7 @@ type
     own*: StatusKind               # (F4a) lo STATUS proprio della riga: skNone se non ne ha
     decision*: string              # (F4a) la decisione D-n del suo STATUS RATIFIED BY valido, "" altrimenti
     extChecks*: seq[string]        # (P4) i controlli C1..C8 dei VERIFY V1 delle estensioni che la riga usa
-    detParentKnown*: bool          # (P3) un dettaglio di DEFINE o di storia: la riga che dettaglia c'è ed è del tipo giusto
+    detParentKnown*: bool          # (P3) un dettaglio di DEFINE o di storia: la riga che esso dettaglia c'è ed è del tipo giusto
     detVerbalSelf*, detVerbalPar*: bool   # (P3) un dettaglio di storia: la storia, o quella che dettaglia, ha un passo VERBAL
 
   GradeRow* = object

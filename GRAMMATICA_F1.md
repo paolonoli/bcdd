@@ -108,7 +108,7 @@ CSC (`TYPE`, `CAPABILITY`, `EVENT`, `STATE`, `DEFINE`, `SCENARIO`).
 - Una riga non riconosciuta **non è un errore**. Gli errori definiti sono quaranta (E01 … E40), elencati nella
   sezione 8.
 - Alcune valutazioni spettano solo a una persona: per esempio, se un dettaglio a parole è coerente con la promessa
-  che dettaglia. Il rapporto le elenca nella sezione «da giudicare». I controlli che `bcdd` non esegue sulle
+  che esso dettaglia. Il rapporto le elenca nella sezione «da giudicare». I controlli che `bcdd` non esegue sulle
   formule sono dichiarati «non eseguiti» (sezione 9.7). Le voci da giudicare e i controlli non eseguiti non sono
   errori.
 - `check` cerca le CSC e le entità citate dalle entità del file, i profili importati e la CSC a cui è legato un
@@ -2073,7 +2073,7 @@ blocchi: B
     non eseguite: g2
 
 14. DA GIUDICARE: k                 (solo se c'è almeno una voce, 9.7)
-  riga N: GUARANTEE g1a DETAILS g1: coerenza fra la riga e la riga che dettaglia, una delle due a parole
+  riga N: GUARANTEE g1a DETAILS g1: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole
 
 15. CONTROLLI NON ESEGUITI: k       (solo se c'è almeno una voce, 9.7)
   storie: righe N, M
@@ -2487,7 +2487,7 @@ che richiede il giudizio di una persona, in ordine di riga e, a parità di riga,
 
 | Voce | Quando | Testo |
 |---|---|---|
-| un dettaglio con una riga a parole | una riga con `DETAILS` (contrattuale o storia) in cui la riga stessa o quella che dettaglia è a parole | `riga N: TIPO id DETAILS p: coerenza fra la riga e la riga che dettaglia, una delle due a parole` |
+| un dettaglio con una riga a parole | una riga con `DETAILS` (contrattuale o storia) in cui la riga stessa o quella che essa dettaglia è a parole | `riga N: TIPO id DETAILS p: coerenza fra la riga e la riga che essa dettaglia, una delle due a parole` |
 | il significato di un'estensione | ogni estensione senza errori E33 | `riga N: EXTENSION X: il MEANING non descrive la realizzazione né dà autorità o precedenza fra parti` |
 | un'estensione senza riduzione | ogni estensione senza `REDUCES TO` riconosciuta | `riga N: EXTENSION X: non ripete una forma che il linguaggio ha già` |
 | significato e riduzione | ogni estensione con una `REDUCES TO` riconosciuta | `riga N: EXTENSION X: MEANING e REDUCES TO dicono la stessa cosa` |
@@ -2499,7 +2499,7 @@ che richiede il giudizio di una persona, in ordine di riga e, a parità di riga,
 `DEFINE` non è mai a parole: il suo valore è un'espressione o `UNDECIDED`. Una storia è a parole se almeno un suo
 passo ha un elemento `VERBAL`. Un dettaglio di `DEFINE` dettaglia un'altra `DEFINE` (E02 altrimenti): va quindi
 sempre nella voce «coerenza dei dettagli» della sezione 15. Un dettaglio di storia va nella sezione 14 se la storia
-o quella che dettaglia è a parole, altrimenti nella sezione 15.
+o quella che esso dettaglia è a parole, altrimenti nella sezione 15.
 
 Una riga non riconosciuta non è né a parole né formale: un dettaglio in cui una delle due righe non è riconosciuta va
 nella sezione 14 solo se l'altra è a parole, e mai nella 15. Le voci della sezione 14 non sono errori, non compaiono
@@ -2516,7 +2516,7 @@ particolare non controlla:
 - se le storie hanno l'esito che dichiarano;
 - se ogni innesco avviene in una storia;
 - se le promesse e i presupposti possono valere insieme;
-- se un dettaglio formale è coerente con la riga che dettaglia.
+- se un dettaglio formale è coerente con la riga che esso dettaglia.
 
 La sezione elenca, per ciascuno di questi controlli, le righe a cui si applicherebbe, in quest'ordine:
 
@@ -2676,8 +2676,8 @@ uso: bcdd [--lang it|en] COMANDO; comandi: new NOME | check [--strict] [--json] 
 - Con `--json` l'oggetto contiene in più, subito dopo `"versione"`, il campo `"lingua"` (`"it"` o `"en"`). Chiavi e
   valori enumerati non cambiano; cambiano soltanto i campi di testo destinati a chi legge (fra gli altri
   `messaggio`, `testo`, `motivo`, `esito.riga`). La versione della forma resta 5.
-- `bcdd save`, usato da bcdd-editor e non descritto in questo documento, produce la sua riga d'uso nella lingua
-  scelta.
+- `bcdd save`, `bcdd consistency`, `bcdd simplify` e `bcdd llm`, usati da bcdd-editor e non descritti in questo
+  documento, producono la loro riga d'uso nella lingua scelta.
 
 ---
 
@@ -3132,7 +3132,7 @@ controllato:
     estensioni dello stesso profilo con la stessa riduzione, salvo i nomi dei parametri;
 - **le forme ritirate dal linguaggio o riservate**: `FACE`, `LINK`, `MAP`, `REFINED BY`, `REFINES` sono righe non
   riconosciute;
-- **le regole da giudicare**: che un dettaglio a parole sia coerente con la riga che dettaglia, che il significato di
+- **le regole da giudicare**: che un dettaglio a parole sia coerente con la riga che esso dettaglia, che il significato di
   un'estensione non descriva la realizzazione, che un'estensione senza riduzione non ripeta una forma del
   linguaggio, che `MEANING` e `REDUCES TO` esprimano lo stesso contenuto. Sono voci della sezione 14 del rapporto finché
   una delle righe che riguardano è da approvare (sezione 9.7);
@@ -3233,7 +3233,10 @@ uso: bcdd rename FILE [--csc NOME] [--dir CARTELLA]... (--dry-run | --expect IMP
 
 - Con `csc` ed `entity`, il file di nome esattamente `N.csc` che contiene la dichiarazione diventa `M.csc` nella
   stessa cartella; un file con un altro nome mantiene il suo nome. Il file del dialogo `N.csc.dialogo`, se esiste,
-  diventa `M.csc.dialogo`, e nelle righe `GIRO` il nome diventa `M` (sezione 13). Il file `N.csc.prima` non cambia.
+  diventa `M.csc.dialogo`, e nelle righe `GIRO` il nome diventa `M` (sezione 13). Il file
+  delle domande tenute per dopo, `N.csc.domande.json`, se esiste, diventa `M.csc.domande.json`; in ogni file delle
+  domande dell'insieme, anche di un file che non cambia nome, le domande del blocco rinominato prendono il nome nuovo.
+  Un file delle domande non valido non si modifica. Il file `N.csc.prima` non cambia.
 - **I testi liberi.** Nelle stringhe e nei commenti una parola uguale al nome vecchio non cambia da sola:
   l'anteprima la elenca con un numero (`t1`, `t2`, …), e la scelta si indica alla scrittura. `--text default` (il
   valore usato se l'opzione manca) sceglie le parole nelle stringhe e nei commenti con `csc`, `entity` e `id`, e

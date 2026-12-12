@@ -8,7 +8,7 @@
 # 110:1:6 Dalla 1.5: formato bcdd-refine-4 con le sostituzioni di righe ancora ipotesi (6.1, 6.4, 6.5, 6.6, 6.7, 7.2-7.5).
 # 110:1:7 Dalla 1.7: la riga GIRO del dialogo dice ENTITY per un giro su un'entità (AC-149).
 import std/[os, strutils, unicode, times, tables, algorithm]
-import bcddlex, bcddcheck, bcddnew, bcddsafe, bcddratify, bcddjson, bcddllm, bcddprog, bcddtesti, bcddsys
+import bcddlex, bcddcheck, bcddnew, bcddsafe, bcddratify, bcddjson, bcddllm, bcddprog, bcddtesti, bcddsys, bcddconf, bcddlocale, bcdddomande
 
 const
   RequestTemplateIt = staticRead("../modelli/richiesta_refine.txt")
@@ -17,6 +17,8 @@ const
   RequestTemplateEn = staticRead("../modelli/richiesta_refine.en.txt")      # 110:2:2 i modelli inglesi
   FollowTemplateEn = staticRead("../modelli/richiesta_refine_seguito.en.txt")
   EntityTemplateEn = staticRead("../modelli/richiesta_refine_entita.en.txt")
+  RipresaTemplateIt = staticRead("../modelli/richiesta_refine_ripresa.txt")      # 110:2:4: le domande tenute, su un testo cambiato
+  RipresaTemplateEn = staticRead("../modelli/richiesta_refine_ripresa.en.txt")
   LivelliMax = 2          # LIVELLI_MAX, csc/BcddTool.csc 0.4 (g-r7)
   DefaultLimit = 120      # ATTESA_MAX_LLM, csc/BcddTool.csc 0.3
   P = "bcdd refine"
@@ -26,6 +28,7 @@ var gGiroLingua*: Lingua = lgEn   ## 110:2:3 la lingua del giro: dei modelli di 
 proc requestTemplate(): string = (if gGiroLingua == lgIt: RequestTemplateIt else: RequestTemplateEn)
 proc followTemplate(): string = (if gGiroLingua == lgIt: FollowTemplateIt else: FollowTemplateEn)
 proc entityTemplate(): string = (if gGiroLingua == lgIt: EntityTemplateIt else: EntityTemplateEn)
+proc ripresaTemplate(): string = (if gGiroLingua == lgIt: RipresaTemplateIt else: RipresaTemplateEn)
 proc usoRefine(): string = testo(kUsoBcddRefineFILECsc)
 proc msgInterrupted(): string = testo(kRefInterrotto)
 proc msgEof(): string = testo(kRefIngressoFinito)
@@ -163,12 +166,12 @@ proc askChoice(prompt: string, allowed: openArray[string], warn: string): string
 
 # ---------------------------------------------------------------- ambiente (sezione 13)
 
-proc isoNow(): string =
+proc isoNow*(): string =
   let o = getEnv("BCDD_ORA")
   if o.len > 0: return o
   now().format("yyyy-MM-dd'T'HH:mm:sszzz")
 
-proc validOra(s: string): bool =
+proc validOra*(s: string): bool =
   if s.len != 25: return false
   for i, c in s:
     case i
@@ -191,10 +194,10 @@ proc validOra(s: string): bool =
 proc dropLastLf(s: string): string =
   if s.len > 0 and s[^1] == '\n': s[0 ..< s.len - 1] else: s
 
-proc buildRequest(isEntity: bool, fileName, cscName, righe, sostituibili, nomi, confini, dialogo, rapporto,
+proc buildRequest(isEntity: bool, fileName, cscName, righe, sostituibili, nomi, confini, parti, dialogo, rapporto,
     testo: string): string =
   ## 114:1:1 Si percorre il modello una volta: ogni segnaposto è sostituito e il testo inserito non si rilegge.
-  ## 114:1:2 (F3b) Per un'entità il modello è un altro: {{ENTITA}} al posto di {{CSC}}, in più {{CONFINI}}.
+  ## 114:1:2 (F3b) Per un'entità il modello è un altro: {{ENTITA}} al posto di {{CSC}}, in più {{CONFINI}} e {{PARTI}}.
   let t = if isEntity: entityTemplate() else: requestTemplate()
   var i = 0
   while i < t.len:
@@ -209,6 +212,7 @@ proc buildRequest(isEntity: bool, fileName, cscName, righe, sostituibili, nomi, 
         of "CSC": v = cscName
         of "ENTITA": v = cscName
         of "CONFINI": v = confini
+        of "PARTI": v = parti
         of "RIGHE": v = righe
         of "SOSTITUIBILI": v = sostituibili
         of "NOMI": v = nomi
@@ -603,9 +607,14 @@ proc textReason(testo, verifica, verificaTesto: string): Ragione =
   if '"' in verificaTesto:
     return ragione("verifica_testo_con_virgolette")
   if '\n' in verificaTesto: return ragione("verifica_testo_su_piu_righe")
-  if verificaTesto.runes > 300:
+  if verificaTesto.runes > 500:
     return ragione("verifica_testo_troppo_lungo", verificaTesto.runes)
   Ragione()
+
+proc textReasonText*(testo, verifica, verificaTesto: string): string =
+  ## 117:0:4 le regole di `textReason` per un altro comando; "" se il testo e la verifica passano, altrimenti la ragione nella lingua corrente.
+  let r = textReason(testo, verifica, verificaTesto)
+  if r.passa: "" else: ragioneTesto(r)
 
 # ---------------------------------------------------------------- sostituzioni (6.5 S1-S13, 6.6, 6.7: dalla 1.5)
 
@@ -857,38 +866,101 @@ proc unsaved(accepted: seq[Proposal], qa: seq[(string, string)], subs: seq[SubVi
     emitLn testo(kRisposteNonSalvate)
     emit fmtAnswers(qa, "  ")
 
-proc secondRequest(first: string, qa: seq[(string, string)]): string =
-  ## 118:3:1 Sezione 5.3: la prima richiesta identica, poi il modello del seguito con le risposte di questo giro.
-  let t = followTemplate()
+proc followRequest(first, t: string, qa: seq[(string, string)]): string =
   let at = t.find("{{RISPOSTE}}")
   first & t[0 ..< at] & dropLastLf(fmtAnswers(qa, "")) & t[at + "{{RISPOSTE}}".len .. ^1]
 
-var gModello = "veloce"     ## il modello della chiamata in corso ("veloce" | "accurato"); entra nel giro e nell'uscita JSON
+proc secondRequest(first: string, qa: seq[(string, string)]): string =
+  ## 118:3:1 Sezione 5.3: la prima richiesta identica, poi il modello del seguito con le risposte di questo giro.
+  followRequest(first, followTemplate(), qa)
 
-proc checkModello(v: string, uso: string): string =
+proc ripresaRequest(first: string, qa: seq[(string, string)]): string =
+  ## 118:3:6: come `secondRequest`, con il modello della ripresa (il testo è cambiato dopo le domande).
+  followRequest(first, ripresaTemplate(), qa)
+
+var gModello* = "veloce"     ## il modello della chiamata in corso ("veloce" | "accurato"); entra nel giro e nell'uscita JSON
+
+proc checkModello*(v: string, uso: string, pfx: string = P): string =
   ## 118:3:1 L'elenco è chiuso: qualunque altro valore è un uso sbagliato (codice 2) e non si chiama niente.
-  if v notin ["veloce", "accurato"]: die(testo(kModelloNonValidoVeloceOppure, P, shown(v)), 2)
+  if v notin ["veloce", "accurato"]: die(testo(kModelloNonValidoVeloceOppure, pfx, shown(v)), 2)
   v
 
-proc registryProv(prov: string): string =
-  ## 118:3:2 Nel registro il fornitore `claude` porta il modello (`claude:sonnet`, `claude:opus`); un fornitore di prova resta com'è.
-  if prov == "claude": "claude:" & modelId(gModello) else: prov
+var gLocale = false         ## il giro è col fornitore `locale`; entra nel giro e nell'uscita JSON (assente = `claude`)
+var gConf: LlmConf
+var gConfLoaded = false
 
-proc callAndRead(request: string, vec: seq[string], prov: string, limit: int, fileName, file: string,
-    second: bool, parsed: var Parsed): (string, int) =
+type Prov* = object
+  ## 118:3:3 Il fornitore di una chiamata: `claude` (vettore) oppure `locale` (HTTP).
+  locale*: bool
+  vec: seq[string]
+  name: string              ## `claude` o il programma di prova, oppure `locale`
+  conf: LlmConf
+  entity: bool
+  modo: string
+  coer: bool                ## 118:3:6 la chiamata è di `bcdd consistency` (schema bcdd_coerenza_1)
+  sem: bool                 ## 118:3:7 la chiamata è di `bcdd simplify` (schema bcdd_semplifica_1)
+
+proc refineConf*(): LlmConf =
+  ## 118:3:4 La configurazione di adesso (sezione 2.2), letta una volta per comando; non valida: codice 2 prima di ogni chiamata.
+  ## Con -d:bcddProva e BCDD_LLM impostata prevale quella (sezione 2.1): il file non si legge.
+  if not gConfLoaded:
+    gConfLoaded = true
+    gConf = LlmConf(fornitore: fnClaude)
+    var skip = false
+    when defined(bcddProva):
+      if getEnv("BCDD_LLM").len > 0: skip = true
+    if not skip: gConf = loadConf()
+  gConf
+
+proc claudeProv(modello: string): Prov =
+  let vec = providerVector(modello)
+  Prov(vec: vec, name: providerName(vec), modo: modello)
+
+proc localProv(c: LlmConf, modello: string, entity: bool): Prov =
+  Prov(locale: true, name: "locale", conf: c, entity: entity, modo: modello)
+
+proc pickProv*(modello: string, entity: bool, pfx: string = P, coer: bool = false, sem: bool = false): Prov =
+  ## 118:3:5 Tempo 1 e terminale: il fornitore dalla configurazione. Con `locale` il modello `accurato` è spento.
+  let c = refineConf()
+  if c.fornitore == fnLocale:
+    if modello == "accurato" and not AccuratoLocaleAbilitato: die(testo(kRefAccuratoNonDisponibile, pfx), 2)
+    result = localProv(c, modello, entity)
+    result.coer = coer
+    result.sem = sem
+    return
+  claudeProv(modello)
+
+proc registryProv(pv: Prov, modelName: string): string =
+  ## 118:3:2 Nel registro il fornitore `claude` porta il modello (`claude:sonnet`, `claude:opus`); un fornitore di prova resta com'è;
+  ## `locale` porta il modo e il nome del modello dichiarato dal server (sezione 4.1).
+  if pv.locale: "locale:" & pv.modo & ":" & registryModel(modelName)
+  elif pv.name == "claude": "claude:" & modelId(gModello)
+  else: pv.name
+
+proc callGeneric*(request: string, pv: Prov, limit: int, fileName, pre, tail: string,
+    read: proc (output: string): string): (string, int) =
   ## 118:4:1 Una chiamata (sezioni 9.1, 9.4, 9.5): avvio, lettura della risposta, riga nel registro.
   ## Restituisce il messaggio d'errore ("" se la risposta è utilizzabile) e il codice d'uscita da usare.
-  let pre = if second: testo(kSecondaChiamata, P) else: P & ": "
-  let tail = if second: testo(kNessunaPropostaNonCambia, file) else: testo(kNienteScrittoIlFileE)
+  ## 118:4:3 `pre` e `tail` aprono e chiudono i messaggi, `read` controlla la risposta (motivo, "" se buona):
+  ## la stessa chiamata serve a `refine` e a `consistency`.
   let stamp = isoNow()
-  let wd = makeWorkDir()
+  let prov = pv.name
   var res: LlmResult
-  if wd.len == 0:
-    res.outcome = loStartFailed
-    res.cause = testo(kNonRiescoACreareLa)
+  if pv.locale:
+    if pv.sem:
+      res = callLocalS(pv.conf.indirizzo, pv.conf.modello, pv.conf.chiave, pv.modo, "bcdd_semplifica_1", schemaSemplifica(), request, limit)
+    elif pv.coer:
+      res = callLocalS(pv.conf.indirizzo, pv.conf.modello, pv.conf.chiave, pv.modo, "bcdd_coerenza_1", schemaCoerenza(), request, limit)
+    else:
+      res = callLocal(pv.conf.indirizzo, pv.conf.modello, pv.conf.chiave, pv.modo, pv.entity, request, limit)
   else:
-    res = callProvider(vec, request, limit, wd)
-  removeWorkDir(wd)
+    let wd = makeWorkDir()
+    if wd.len == 0:
+      res.outcome = loStartFailed
+      res.cause = testo(kNonRiescoACreareLa)
+    else:
+      res = callProvider(pv.vec, request, limit, wd)
+    removeWorkDir(wd)
   var motive = ""
   var esito = ""
   var failMsg = ""
@@ -913,6 +985,19 @@ proc callAndRead(request: string, vec: seq[string], prov: string, limit: int, fi
   of loExitCode:
     esito = "codice_" & $res.exitCode
     failMsg = testo(kLLLMETerminatoSenza, pre, $res.exitCode, tail, provMessage(res))
+  of loUnreachable:
+    esito = "avvio_fallito"
+    failMsg = testo(kRefNonRaggiungoLocale, pre, pv.conf.indirizzo, res.cause, "")
+  of loHttp:
+    esito = "http_" & $res.httpStatus
+    failMsg = testo(kRefErroreHttp, pre, $res.httpStatus, tail, provMessage(res))
+  of loBadEnvelope:
+    esito = "malformata"
+    let why = case res.cause
+      of "big": testo(kBustaTroppoGrande)
+      of "nojson": testo(kBustaNonJson)
+      else: testo(kBustaSenzaChoices)
+    failMsg = testo(kRefBustaNonLeggibile, pre, why, tail)
   of loOk:
     var allWs = true
     for c in res.output:
@@ -922,14 +1007,20 @@ proc callAndRead(request: string, vec: seq[string], prov: string, limit: int, fi
     if allWs:
       esito = "vuota"
       failMsg = testo(kLLLMNonHaDato, pre, tail)
+      if pv.locale and res.reasoning:
+        # 118:4:2 sezione 4.3: il ragionamento non è una risposta, e si dice
+        failMsg.add testo(kMessaggioDellLLM, (if res.finish == "length": testo(kRefSoloRagionamento)
+                                             else: testo(kRefSoloRagionamentoFinish, (if res.finish.len > 0: shown(res.finish) else: "?"))))
     else:
-      motive = checkResponse(res.output, parsed)
+      motive = read(res.output)
       if motive.len > 0:
         esito = "malformata"
         failMsg = testo(kRispostaDellLLMNonLeggibile2, pre, motive, tail)
+        if pv.locale and res.finish == "length":
+          failMsg.add testo(kMessaggioDellLLM, testo(kRefInterrottaLunghezza))
       else:
         esito = "risposta"
-  writeRegistry(stamp, registryProv(prov), limit, res.durationMs, esito, request.len, min(res.output.len, MaxResponse), fileName)
+  writeRegistry(stamp, registryProv(pv, res.modelName), limit, res.durationMs, esito, request.len, min(res.output.len, MaxResponse), fileName)
   (failMsg, failCode)
 
 proc filterAll(raw: string, rep: Report, bi: int, parsed: Parsed, verdicts, sverdicts, iverdicts: var seq[Ragione]): int =
@@ -998,6 +1089,16 @@ proc dialogPart(nR, nC: int): string =
   elif nC > 0: plural(nC, kCscAParteTesto, kCscAParteTesto)
   else: plural(nR, kRispostaSing, kRispostaPlur)
 
+proc callAndRead(request: string, pv: Prov, limit: int, fileName, file: string,
+    second: bool, parsed: var Parsed): (string, int) =
+  ## 118:4:4 La chiamata di `refine`: messaggi e controllo della risposta di sempre.
+  let pre = if second: testo(kSecondaChiamata, P) else: P & ": "
+  let tail = if second: testo(kNessunaPropostaNonCambia, file) else: testo(kNienteScrittoIlFileE)
+  var p2 = Parsed()
+  let rd = proc (o: string): string = checkResponse(o, p2)
+  result = callGeneric(request, pv, limit, fileName, pre, tail, rd)
+  parsed = p2
+
 type Ctx = object
   ## 118:7:0 Il giro letto dal file: i passi 2-6 di runRefine, comuni al giro del terminale e a quello in tempi.
   raw: string
@@ -1006,6 +1107,27 @@ type Ctx = object
   fileName, dlgPath, dlgShown, dlgText: string
   dlgExists: bool
   request: string
+
+proc citedText(blk: BlockInfo, parts: bool): string =
+  ## 177:1:1 I blocchi citati da un'entità, con il loro testo: i confini (OFFERS, USES) oppure le parti (COMPOSED OF).
+  ## 177:1:2 Un blocco citato due volte si scrive una volta; uno nello stesso file è già in {{TESTO}}. "" se non c'è niente.
+  var seenTxt: seq[(string, int)]
+  for k, c in blk.cites:
+    if c.dup or c.kind notin {ckOffers, ckUses, ckPart} or (c.kind == ckPart) != parts: continue
+    let f = if k < blk.found.len: blk.found[k] else: Found()
+    let head = testo(kRiga4, $c.line, (if parts: c.part & " : " else: "") & citeText(c))
+    if not f.ok:
+      result.add testo(kNonTrovata2, head, (if f.reason.len > 0: " (" & f.reason & ")" else: ""))
+    elif f.where.len == 0:
+      result.add testo(kInQuestoFileAllaRiga, head, $f.line, f.version)
+    else:
+      let line1 = testo(kInAllaRigaVERSION, head, f.where, $f.line, f.version)
+      if (f.where, f.line) in seenTxt:
+        result.add testo(kTestoQuiSopra, line1)
+      else:
+        seenTxt.add (f.where, f.line)
+        result.add line1 & "\n" & testo(kInizioFile, f.where) & "\n" & f.blockText & "\n" & testo(kFineFile, f.where) & "\n"
+  result = dropLastLf(result)
 
 proc prepare(file: string, haveCsc: bool, cscName: string): Ctx =
   # 119:2:1 Passi 2-4: lettura, controllo, scelta della CSC
@@ -1059,28 +1181,16 @@ proc prepare(file: string, haveCsc: bool, cscName: string): Ctx =
   sost = if sost.len == 0: testo(kNessuna) else: dropLastLf(sost)
   var nomi: seq[string]
   for n in rblk.names: nomi.add n.name
-  var confini = ""
+  var confini, parti = ""
   if rblk.isEntity:
-    # 119:4:4 (F3b, B.3.2) {{CONFINI}}: una voce per OFFERS e USES, nell'ordine di riga, senza E01
-    var seenTxt: seq[(string, int)]
-    for k, c in rblk.cites:
-      if c.dup or c.kind == ckPart: continue
-      let f = if k < rblk.found.len: rblk.found[k] else: Found()
-      let head = testo(kRiga4, $c.line, citeText(c))
-      if not f.ok:
-        confini.add testo(kNonTrovata2, head, (if f.reason.len > 0: " (" & f.reason & ")" else: ""))
-      elif f.where.len == 0:
-        confini.add testo(kInQuestoFileAllaRiga, head, $f.line, f.version)
-      else:
-        let line1 = testo(kInAllaRigaVERSION, head, f.where, $f.line, f.version)
-        if (f.where, f.line) in seenTxt:
-          confini.add testo(kTestoQuiSopra, line1)
-        else:
-          seenTxt.add (f.where, f.line)
-          confini.add line1 & "\n" & testo(kInizioFile, f.where) & "\n" & f.blockText & "\n" & testo(kFineFile, f.where) & "\n"
-    confini = if confini.len == 0: testo(kNessuno) else: dropLastLf(confini)
+    # 177:4:4 (F3b, B.3.2) {{CONFINI}}: una voce per OFFERS e USES, nell'ordine di riga, senza E01
+    confini = citedText(rblk, false)
+    if confini.len == 0: confini = testo(kNessuno)
+    # 177:4:5 {{PARTI}}: le stesse voci per le righe COMPOSED OF; solo le parti dirette
+    parti = citedText(rblk, true)
+    if parti.len == 0: parti = testo(kNessuna)
   let request = buildRequest(rblk.isEntity, fileName, rblk.name, righe, sost, (if nomi.len == 0: testo(kNessuno) else: nomi.join(", ")),
-    confini, (if dlgExists: dropLastLf(dlgText) else: testo(kNessuna)), dropLastLf(render(rrep, fileName, false)),
+    confini, parti, (if dlgExists: dropLastLf(dlgText) else: testo(kNessuna)), dropLastLf(render(rrep, fileName, false)),
     dropLastLf(normalizeSource(raw)))
   lingua = savedLg
   result = Ctx(raw: raw, rep: rep, bi: bi, fileName: fileName, dlgPath: dlgPath, dlgShown: dlgShown,
@@ -1098,22 +1208,17 @@ proc scopoDaCompilare(cx: Ctx): bool =
 proc scopoMsg(cx: Ctx): string =
   testo(kScriviPrimaLoScopoDi, P, cx.rep.blocks[cx.bi].name)
 
-proc envLimit(): (int, string) =
+proc envLimit*(pfx: string = P, defaultSec: int = DefaultLimit): (int, string) =
   ## 118:7:1 ATTESA_MAX_LLM e BCDD_ORA (passo 1 di runRefine): il limite in secondi e da dove viene.
-  var limit = DefaultLimit
-  var limitSrc = "ATTESA_MAX_LLM"
-  if existsEnv("BCDD_ATTESA_LLM"):
-    let v = getEnv("BCDD_ATTESA_LLM")
-    var okv = v.len in 1 .. 4 and v.allCharsInSet({'0' .. '9'})
-    if okv:
-      let n = parseInt(v)
-      if n < 1 or n > 3600: okv = false
-      else: limit = n
-    if not okv:
-      die(testo(kBCDDATTESALLMNonValida, P, v), 2)
-    limitSrc = testo(kDaBcddAttesa)
+  ## Sezione 7.2: BCDD_ATTESA_LLM, poi `attesa` di llm.conf, poi ATTESA_MAX_LLM. Qui si legge anche la configurazione
+  ## (non valida: codice 2, prima di ogni chiamata).
+  let (limit, src) = limitOf(refineConf(), pfx, defaultSec)
+  let limitSrc = case src
+    of "env": testo(kDaBcddAttesa)
+    of "conf": testo(kDaLlmConf)
+    else: "ATTESA_MAX_LLM"
   if existsEnv("BCDD_ORA") and not validOra(getEnv("BCDD_ORA")):
-    die(testo(kBCDDORANonValidaServe, P, getEnv("BCDD_ORA")), 2)
+    die(testo(kBCDDORANonValidaServe, pfx, getEnv("BCDD_ORA")), 2)
   (limit, limitSrc)
 
 proc composeFile(raw: string, rep: Report, bi: int, accepted: seq[Proposal], subs: seq[Subst], ifaces: seq[string] = @[]): string =
@@ -1151,10 +1256,16 @@ type Giro = object
   fase, stamp, cscArg, improntaCsc, improntaDlg: string
   modello: string             ## "veloce" | "accurato"; un giro scritto prima di questo campo vale "accurato"
   lingua: Lingua              ## la lingua del giro, del tempo 1; un giro senza il campo vale `it`
+  locale: bool                ## il fornitore del giro è `locale`; un giro senza la chiave vale `claude`
   haveCsc: bool
   chiamate, ignorate: int     ## ignorate: le domande che la seconda chiamata ha rifatto ("domande_ignorate" del tempo 2), per --show
   parsed: Parsed
   qa: seq[(string, string)]
+  improntaBlocco: string      ## : l'impronta del blocco letto al tempo 1; "" vale `null`
+  bloccoTipo, bloccoNome, bloccoVersione: string   ## il blocco del giro al tempo 1 ("" = giro scritto prima di W-47)
+  tenute: seq[string]         ## gli id scritti al tempo 2 nel file delle domande
+  ripresa: seq[string]        ## gli id a cui risponde un giro di risposta (--kept-answers)
+  ripresaCambiata: bool       ## il giro di risposta ha usato il modello di ripresa
 
 proc jarr(items: seq[string]): string = "[" & items.join(", ") & "]"
 
@@ -1171,7 +1282,7 @@ proc emitJson(s: string) =
 
 proc head(fileName: string, tempo: int): string =
   "{\"forma\": " & jstr(FormaGiro) & ", \"versione\": " & $VersioneGiro & ", \"file\": " & jstr(fileName) &
-    ", \"tempo\": " & $tempo & ", \"modello\": " & jstr(gModello)
+    ", \"tempo\": " & $tempo & ", \"modello\": " & jstr(gModello) & (if gLocale: ", \"fornitore\": \"locale\"" else: "")
 
 proc dlgImpronta(dlgPath: string): string =
   ## 120:1:1 L'impronta del dialogo come adesso sta sul disco, "assente" se non c'è.
@@ -1201,10 +1312,13 @@ proc giroText(g: Giro, fileName: string): string =
     sos.add "{\"id\": " & jstr(s.id) & ", \"testo\": " & jstr(s.testo) & ", \"verifica\": " & jstr(s.verifica) &
       ", \"verifica_testo\": " & jstr(s.verificaTesto) & "}"
   "{\"forma\": \"bcdd-giro-stato\", \"versione\": 1, \"file\": " & jstr(fileName) & ", \"fase\": " & jstr(g.fase) &
-    ", \"modello\": " & jstr(g.modello) & ", \"lingua\": " & jstr($g.lingua) & ", \"chiamate\": " & $g.chiamate & ", \"domande_ignorate\": " & $g.ignorate & ", \"data\": " & jstr(g.stamp) & ", \"csc_scelta\": " & (if g.haveCsc: jstr(g.cscArg) else: "null") &
+    ", \"modello\": " & jstr(g.modello) & (if g.locale: ", \"fornitore\": \"locale\"" else: "") & ", \"lingua\": " & jstr($g.lingua) & ", \"chiamate\": " & $g.chiamate & ", \"domande_ignorate\": " & $g.ignorate & ", \"data\": " & jstr(g.stamp) & ", \"csc_scelta\": " & (if g.haveCsc: jstr(g.cscArg) else: "null") &
     ", \"impronta_csc\": " & jstr(g.improntaCsc) & ", \"impronta_dialogo\": " & jstr(g.improntaDlg) &
     ", \"domande\": " & jarr(dom) & ", \"risposte\": " & jarr(ris) & ", \"proposte\": " & jarr(pro) &
-    ", \"sostituzioni\": " & jarr(sos) & ", \"csc_a_parte\": " & cscJson(g.parsed) & ", \"interfaccia\": " & jarr(ifc) & "}\n"
+    ", \"sostituzioni\": " & jarr(sos) & ", \"csc_a_parte\": " & cscJson(g.parsed) & ", \"interfaccia\": " & jarr(ifc) &
+    ", \"impronta_blocco\": " & jstrOrNull(g.improntaBlocco) & ", \"tenute\": " & jstrs(g.tenute) & ", \"ripresa\": " & jstrs(g.ripresa) &
+    ", \"ripresa_cambiata\": " & (if g.ripresaCambiata: "true" else: "false") & ", \"blocco\": " &
+    (if g.bloccoNome.len == 0: "null" else: "{\"tipo\": " & jstr(g.bloccoTipo) & ", \"nome\": " & jstr(g.bloccoNome) & ", \"versione\": " & jstr(g.bloccoVersione) & "}") & "}\n"
 
 proc jget(n: JNode, k: string): JNode =
   if n == nil or n.kind != jObj: return nil
@@ -1238,6 +1352,10 @@ proc readGiro(path, fileName: string): Giro =
   elif mo.kind != jStr or mo.s notin ["veloce", "accurato"]: die(bad, 2)
   else: result.modello = mo.s
   gModello = result.modello
+  let fnj = jget(r, "fornitore")                  # assente (o `claude`): claude; `locale` solo per i giri locali
+  if fnj != nil and (fnj.kind != jStr or fnj.s notin ["claude", "locale"]): die(bad, 2)
+  result.locale = fnj != nil and fnj.s == "locale"
+  gLocale = result.locale
   let lgj = jget(r, "lingua")                     # assente nei giri scritti prima delle lingue: italiano
   if lgj == nil: result.lingua = lgIt
   elif lgj.kind != jStr or lgj.s notin ["it", "en"]: die(bad, 2)
@@ -1255,6 +1373,32 @@ proc readGiro(path, fileName: string): Giro =
   result.chiamate = parseInt(ch.s)
   let ig = jget(r, "domande_ignorate")             # assente nei giri scritti prima di --show: 0
   if ig != nil and ig.kind == jNum and ig.s.allCharsInSet({'0' .. '9'}) and ig.s.len <= 4: result.ignorate = parseInt(ig.s)
+  let ibj = jget(r, "impronta_blocco")             # assente nei giri scritti prima: `null`
+  if ibj != nil:
+    if ibj.kind == jStr: result.improntaBlocco = ibj.s
+    elif ibj.kind != jNull: die(bad, 2)
+  proc ids(k: string): seq[string] =
+    let v = jget(r, k)
+    if v == nil: return
+    if v.kind != jArr: die(bad, 2)
+    for x in v.items:
+      if x.kind != jStr: die(bad, 2)
+      result.add x.s
+  result.tenute = ids("tenute")
+  result.ripresa = ids("ripresa")
+  let rc = jget(r, "ripresa_cambiata")
+  if rc != nil:
+    if rc.kind != jBool: die(bad, 2)
+    result.ripresaCambiata = rc.s == "true"
+  let bl = jget(r, "blocco")
+  if bl != nil and bl.kind != jNull:
+    if bl.kind != jObj: die(bad, 2)
+    for k in ["tipo", "nome", "versione"]:
+      let v = jget(bl, k)
+      if v == nil or v.kind != jStr: die(bad, 2)
+    result.bloccoTipo = jget(bl, "tipo").s
+    result.bloccoNome = jget(bl, "nome").s
+    result.bloccoVersione = jget(bl, "versione").s
   for q in arr(r, "domande"):
     var qq = Question(testo: (if jget(q, "testo") != nil: jget(q, "testo").s else: ""))
     for c in arr(q, "scelte"): qq.scelte.add c.s
@@ -1304,25 +1448,42 @@ proc readStdinJson(what: string): JNode =
   if jr.dupPath.len > 0: die(testo(kChiaveRipetutaNelloStandardInput, P, shown(jr.dupPath)), 2)
   jr.root
 
-proc answersFrom(root: JNode, parsed: Parsed): seq[(string, string)] =
-  ## 120:3:2 {"risposte": [{"n": 1, "testo": "..."} | {"n": 1, "scelta": 2}]}: il programma dice se è scelta o testo.
+type Answers = object
+  ## 120:3:4: le risposte del tempo 2; `testi` dà la risposta di ogni domanda ("" se non c'è), `dopo` quelle tenute per dopo.
+  qa: seq[(string, string)]
+  testi: seq[string]
+  dopo: seq[bool]
+  anyDopo: bool
+
+proc answersFrom(root: JNode, parsed: Parsed): Answers =
+  ## 120:3:2 {"risposte": [{"n": 1, "testo": "..."} | {"n": 1, "scelta": 2} | {"n": 1, "dopo": true}]}: il programma dice se è scelta o testo.
   for k in root.keys:
     if k != "risposte": die(testo(kChiaveSconosciuta2, P, shown(k)), 2)
   let rs = jget(root, "risposte")
   if rs == nil or rs.kind != jArr: die(testo(kMancaRisposteUnaLista, P), 2)
   var byN = newSeq[string](parsed.domande.len)
+  result.dopo = newSeq[bool](parsed.domande.len)
+  var seenN = newSeq[bool](parsed.domande.len)
   for e in rs.items:
     if e.kind != jObj: die(testo(kUnaRispostaNonEUn, P), 2)
     for k in e.keys:
-      if k notin ["n", "testo", "scelta"]: die(testo(kChiaveSconosciutaInUnaRisposta, P, shown(k)), 2)
+      if k notin ["n", "testo", "scelta", "dopo"]: die(testo(kChiaveSconosciutaInUnaRisposta, P, shown(k)), 2)
     let nn = jget(e, "n")
     if nn == nil or nn.kind != jNum or not nn.s.allCharsInSet({'0' .. '9'}) or nn.s.len > 4:
       die(testo(kUnaRispostaSenzaNIntero, P), 2)
     let n = parseInt(nn.s)
     if n < 1 or n > parsed.domande.len: die(testo(kNessunaDomanda, P, nn.s), 2)
-    if byN[n - 1].len > 0 or byN[n - 1] == "\0": die(testo(kDueRisposteAllaDomanda, P, nn.s), 2)
+    if seenN[n - 1]: die(testo(kDueRisposteAllaDomanda, P, nn.s), 2)
+    seenN[n - 1] = true
     let t = jget(e, "testo")
     let sc = jget(e, "scelta")
+    let dp = jget(e, "dopo")
+    if dp != nil:
+      if t != nil or sc != nil: die(testo(kDomDopoConRisposta, P, nn.s), 2)
+      if dp.kind != jBool or dp.s != "true": die(testo(kDomDopoNonVero, P), 2)
+      result.dopo[n - 1] = true
+      result.anyDopo = true
+      continue
     if (t == nil) == (sc == nil): die(testo(kLaRispostaVuoleTestoOppure, P, nn.s), 2)
     if sc != nil:
       if sc.kind != jNum or not sc.s.allCharsInSet({'0' .. '9'}) or sc.s.len > 4: die(testo(kSceltaNonEUnIntero, P), 2)
@@ -1332,10 +1493,10 @@ proc answersFrom(root: JNode, parsed: Parsed): seq[(string, string)] =
       byN[n - 1] = q.scelte[c - 1]
     else:
       if t.kind != jStr: die(testo(kTestoNonEUnaStringa, P), 2)
-      let a = sanitize(trimWs(t.s))
-      byN[n - 1] = (if a.len == 0: "\0" else: a)      # vuota: domanda saltata, ma non si può rispondere due volte
+      byN[n - 1] = sanitize(trimWs(t.s))          # vuota: domanda saltata
+  result.testi = byN
   for i, q in parsed.domande:
-    if byN[i].len > 0 and byN[i] != "\0": result.add (q.testo, byN[i])
+    if byN[i].len > 0: result.qa.add (q.testo, byN[i])
 
 type Corr = object
   ## 121:2:1 W-42: una proposta o sostituzione corretta dalla persona: i tre campi che si possono cambiare.
@@ -1445,7 +1606,7 @@ proc ifaceJson(parsed: Parsed, iverdicts: seq[Ragione]): string =
   jarr(xs)
 
 proc copyJson(fileName: string, tempo: int, errore: string, qa: seq[(string, string)], parsed: Parsed,
-    pIdx, sIdx: seq[int], iIdx: seq[int] = @[]): string =
+    pIdx, sIdx: seq[int], iIdx: seq[int] = @[], extra: string = ""): string =
   ## 120:5:1 p-10: ciò che la persona ha fatto e non è stato scritto, da copiare (come `unsaved` del terminale).
   var ris, pa, sa, ia: seq[string]
   for i in iIdx: ia.add "{\"n\": \"i" & $(i + 1) & "\", \"riga\": " & jstr(trimWs(parsed.interfaccia[i].riga)) & "}"
@@ -1459,13 +1620,102 @@ proc copyJson(fileName: string, tempo: int, errore: string, qa: seq[(string, str
       jstr(s.verifica) & ", \"verifica_testo\": " & jstr(s.verificaTesto) & "}"
   head(fileName, tempo) & ", \"errore\": " & jstr(errore) & ", \"risposte\": " & jarr(ris) &
     ", \"proposte_accettate\": " & jarr(pa) & ", \"sostituzioni_accettate\": " & jarr(sa) &
-    ", \"interfaccia_accettate\": " & jarr(ia) & "}"
+    ", \"interfaccia_accettate\": " & jarr(ia) & extra & "}"
 
 proc closeCopy(giroPath, msg: string, json: string, code: int) =
   ## 120:5:2 Chiude il giro, dà il JSON sullo standard output e il messaggio sullo standard error.
   discard tryRemoveFile(giroPath)
   emitJson json
   die(msg, code)
+
+# ---------------------------------------------------------------- le domande tenute per dopo
+
+proc domPath(file: string): string = nomeFileDomande(file)
+
+proc loadDom(file: string): (DomandeFile, string) =
+  ## 122:1:1 Il file delle domande com'è adesso e i suoi byte (per la scrittura sicura): assente, valido o non utilizzabile.
+  let path = domPath(file)
+  let df = leggiDomande(path, $lingua)
+  var raw = ""
+  if df.esiste and df.valido:
+    try: raw = readFile(path)
+    except IOError, OSError: return (DomandeFile(esiste: true, valido: false, motivo: testo(kDomMotNonLegge)), "")
+  (df, raw)
+
+proc domFail(fileName: string, tempo, code: int, errore, msg: string) =
+  ## 122:1:2 Un errore sul file delle domande: l'oggetto con `errore` sullo standard output, il messaggio sullo standard error.
+  emitJson head(fileName, tempo) & ", \"errore\": " & jstr(errore) & "}"
+  die(msg, code)
+
+proc domIllegibile(fileName: string, df: DomandeFile, tempo, code: int) =
+  # 122:1:2b 0.4 (sezione 8.2.5 punti 2 e 3): cartella o collegamento che non porta a un file: kDomNonFile (non dice di cancellare); altrimenti kDomFile con prefisso, percorso e motivo
+  domFail(fileName, tempo, code, "domande_illeggibili",
+    (if df.nonFile: testo(kDomNonFile, P, domPath(fileName)) else: testo(kDomFile, P, domPath(fileName), df.motivo)))
+
+proc domWrite(file: string, df: DomandeFile, raw: string, existed: bool, why: var string): WriteRes =
+  ## 122:1:3 DF2, DF3: scrittura sicura con la rilettura prima di scrivere; senza domande il file si toglie (solo se è ancora quello letto).
+  let path = domPath(file)
+  if df.domande.len > 0:
+    return safeReplace(path, componiDomande(df), raw, existed, why)
+  if not existed: return wrOk
+  var now = ""
+  try: now = readFile(path)
+  except IOError, OSError: return wrChanged
+  if now != raw: return wrChanged
+  if not tryRemoveFile(path):
+    why = testo(kDomMotNonLegge)
+    return wrFailed
+  wrOk
+
+proc saveTenute(file, fileName: string, nuove: seq[Domanda], tempo: int): seq[string] =
+  ## 122:1:4 Aggiunge le domande tenute al file delle domande (con i doppioni di 2.3) e dà gli id assegnati. Non valido: codice 1 `domande_illeggibili`;
+  ## oltre 100: `troppe_domande`; cambiato fra lettura e scrittura: `domande_cambiate`. In ogni caso niente scritto e il giro resta com'era.
+  var (df, raw) = loadDom(file)
+  if not df.valido: domIllegibile(fileName, df, tempo, 1)
+  let existed = df.esiste
+  var ids: seq[string]
+  if not aggiungiDomande(df, nuove, ids): domFail(fileName, tempo, 1, "troppe_domande", testo(kDomTroppe, P, fileName))
+  var why = ""
+  let wr = domWrite(file, df, raw, existed, why)
+  if wr == wrChanged: domFail(fileName, tempo, 1, "domande_cambiate", testo(kDomCambiate, P, domPath(fileName)))
+  if wr != wrOk: domFail(fileName, tempo, 1, "domande_non_scritte", writeErrorMessage(P, domPath(file), wr, why))
+  ids
+
+proc tenuteOf(g: Giro, ans: Answers, conRisposte: bool): seq[Domanda] =
+  ## 122:1:5 Le domande da tenere, nell'ordine delle domande del giro: quelle con `dopo` e, con O-2, quelle con una risposta (in `bozza`).
+  for i, q in g.parsed.domande:
+    let hasAns = ans.testi.len > i and ans.testi[i].len > 0
+    if not (ans.dopo[i] or (conRisposte and hasAns)): continue
+    result.add Domanda(tipoBlocco: g.bloccoTipo, blocco: g.bloccoNome, versione: g.bloccoVersione, testo: q.testo, scelte: q.scelte,
+      haBozza: hasAns and not ans.dopo[i], bozza: (if hasAns and not ans.dopo[i]: ans.testi[i] else: ""), data: g.stamp, modello: g.modello,
+      fornitore: (if g.locale: "locale" else: "claude"), lingua: $g.lingua, impronta: g.improntaBlocco)
+
+proc bloccoDelGiro(g: var Giro, raw, fileName: string) =
+  ## 122:1:6 Un giro scritto prima di W-47 non ha il blocco: lo si ricava dal file di adesso (la CSC scelta, o l'unico blocco), altrimenti uso sbagliato.
+  if g.bloccoNome.len > 0: return
+  let bl = blocchiDaReport(analyzeFull(raw))
+  var cand: seq[BloccoDom]
+  for b in bl:
+    if not g.haveCsc or b.nome == g.cscArg: cand.add b
+  if cand.len != 1: die(testo(kGiroNonEUnGiro, P, fileName), 2)
+  g.bloccoTipo = cand[0].tipo
+  g.bloccoNome = cand[0].nome
+  g.bloccoVersione = cand[0].versione
+
+proc bloccoIndex(rep: Report, bi: int, blocchi: seq[BloccoDom]): int =
+  let b = rep.blocks[bi]
+  for k, x in blocchi:
+    if x.da == b.line and x.nome == b.name: return k
+  -1
+
+proc keptOutput(fileName: string, g: Giro, pj, sj: string, parsed: Parsed, iverdicts: seq[Ragione]): string =
+  ## 122:1:7 L'uscita di un giro di risposta (--kept-answers e il suo --show): come il tempo 2, con `tempo` 1, `ripresa` e `cambiata`.
+  head(fileName, 1) & ", \"chiamate\": 1, \"domande_ignorate\": " & $g.ignorate & ", \"proposte\": " & pj &
+    ", \"sostituzioni\": " & sj & ", \"csc_a_parte\": " & cscJson(parsed) & ", \"interfaccia\": " & ifaceJson(parsed, iverdicts) &
+    ", \"ripresa\": " & jstrs(g.ripresa) & ", \"cambiata\": " & (if g.ripresaCambiata: "true" else: "false") & ", \"prossimo\": \"accept\"}"
+
+proc nessunaDomanda(fileName: string, tempo: int) =
+  domFail(fileName, tempo, 2, "nessuna_domanda", testo(kDomNessuna, P, fileName))
 
 proc runRefineJson(args: seq[string]) =
   var pos: seq[string]
@@ -1475,15 +1725,21 @@ proc runRefineJson(args: seq[string]) =
   var modello = "veloce"
   var haveModello = false
   var seenJson = false
+  var dropId = ""
   var i = 0
   while i < args.len:
     let a = args[i]
     if a == "--json":
       if seenJson: die(usoGiro(), 2)
       seenJson = true
-    elif a in ["--answers", "--accept", "--cancel", "--show"]:
+    elif a in ["--answers", "--accept", "--cancel", "--show", "--kept-answers"]:
       if mode.len > 0: die(usoGiro(), 2)
       mode = a[2 .. ^1]
+    elif a == "--drop-kept":
+      if mode.len > 0 or i + 1 >= args.len or args[i + 1].len == 0 or args[i + 1][0] == '-': die(usoGiro(), 2)
+      mode = "drop-kept"
+      dropId = args[i + 1]
+      inc i
     elif a == "--csc":
       if haveCsc or i + 1 >= args.len: die(usoGiro(), 2)
       haveCsc = true
@@ -1497,7 +1753,7 @@ proc runRefineJson(args: seq[string]) =
     elif a.len > 0 and a[0] == '-': die(usoGiro(), 2)
     else: pos.add a
     inc i
-  if pos.len != 1 or (haveCsc and mode.len > 0 and mode != "show"): die(usoGiro(), 2)
+  if pos.len != 1 or (haveCsc and mode.len > 0 and mode notin ["show", "kept-answers"]): die(usoGiro(), 2)
   if haveCsc and not validName(cscName): die(testo(kNomeNonValido, P, cscName), 2)
   let file = pos[0]
   let fileName = extractFilename(file)
@@ -1512,6 +1768,7 @@ proc runRefineJson(args: seq[string]) =
     let (limit, limitSrc) = envLimit()
     discard limitSrc
     gModello = modello
+    gLocale = refineConf().fornitore == fnLocale
     let cx = prepare(file, haveCsc, cscName)
     let blk = cx.rep.blocks[cx.bi]
     if scopoDaCompilare(cx):
@@ -1520,13 +1777,12 @@ proc runRefineJson(args: seq[string]) =
     if pathInfo(giroPath).ok:
       emitJson head(fileName, 1) & ", \"errore\": \"giro_aperto\"}"
       die(testo(kCEGiaUnGiro, P, fileName, fileName), 1)
-    let vec = providerVector(modello)
-    let prov = providerName(vec)
+    let pv = pickProv(modello, blk.isEntity)
     installSigint()
     let stamp = isoNow()
     var parsed = Parsed()
     block:
-      let (msg, code) = callAndRead(cx.request, vec, prov, limit, fileName, file, false, parsed)
+      let (msg, code) = callAndRead(cx.request, pv, limit, fileName, file, false, parsed)
       if msg.len > 0: die(msg, code)
     var verdicts, sverdicts, iverdicts: seq[Ragione]
     discard filterAll(cx.raw, cx.rep, cx.bi, parsed, verdicts, sverdicts, iverdicts)
@@ -1535,8 +1791,10 @@ proc runRefineJson(args: seq[string]) =
       emitJson head(fileName, 1) & ", \"chiamate\": 1, \"csc\": " & jstr(blk.name) &
         ", \"domande\": [], \"proposte\": [], \"sostituzioni\": [], \"csc_a_parte\": [], \"interfaccia\": [], \"precisa\": true, \"prossimo\": \"nessuno\"}"
       quit(0)
-    var g = Giro(fase: (if parsed.domande.len > 0: "domande" else: "proposte"), stamp: stamp, cscArg: cscName, haveCsc: haveCsc, modello: modello, lingua: lingua,
-      improntaCsc: fingerprint(cx.raw), improntaDlg: dlgImpronta(cx.dlgPath), chiamate: 1, parsed: parsed)
+    var g = Giro(fase: (if parsed.domande.len > 0: "domande" else: "proposte"), stamp: stamp, cscArg: cscName, haveCsc: haveCsc, modello: modello, lingua: lingua, locale: pv.locale,
+      improntaCsc: fingerprint(cx.raw), improntaDlg: dlgImpronta(cx.dlgPath), chiamate: 1, parsed: parsed,
+      improntaBlocco: improntaBlocco(cx.rep.srcLines, blk.line, blk.endLine), bloccoTipo: (if blk.isEntity: "ENTITY" else: "CSC"),
+      bloccoNome: blk.name, bloccoVersione: blk.version)
     writeGiro(giroPath, g, fileName, "", false)
     if parsed.domande.len > 0:
       emitJson head(fileName, 1) & ", \"chiamate\": 1, \"csc\": " & jstr(blk.name) & ", \"domande\": " & questionsJson(parsed) &
@@ -1560,27 +1818,41 @@ proc runRefineJson(args: seq[string]) =
     if g0.fase != "domande":
       emitJson head(fileName, 2) & ", \"errore\": \"fase_diversa\", \"fase\": " & jstr(g0.fase) & "}"
       die(testo(kIlGiroDiNonAspetta, P, fileName, g0.fase), 2)
-    let qa = answersFrom(root, g0.parsed)
+    let ans = answersFrom(root, g0.parsed)
+    let qa = ans.qa
     let (limit, limitSrc) = envLimit()
     discard limitSrc
-    # p-10: file cambiato dopo il tempo 1: niente seconda chiamata, il giro si chiude
+    var g = g0
+    # 120:6:7: con almeno un `dopo` il file delle domande si controlla prima di ogni chiamata
+    if ans.anyDopo:
+      bloccoDelGiro(g, loadSource(P, file), fileName)
+      let (df0, _) = loadDom(file)
+      if not df0.valido: domIllegibile(fileName, df0, 2, 1)
+    # p-10: file cambiato dopo il tempo 1: niente seconda chiamata, il giro si chiude. Le domande tenute si scrivono prima (O-2 di)
     let rawNow = loadSource(P, file)
     if fingerprint(rawNow) != g0.improntaCsc or dlgImpronta(file & ".dialogo") != g0.improntaDlg:
-      closeCopy(giroPath, testo(kCambiatoDuranteComando, P, file), copyJson(fileName, 2, "file_cambiato", qa, g0.parsed, @[], @[]), 1)
+      # 0.3 A2 (O-2 di): con almeno una risposta le domande risposte si tengono anche senza nessun `dopo`; saveTenute controlla il file delle domande
+      var extra = ""
+      if ans.anyDopo or qa.len > 0:
+        bloccoDelGiro(g, rawNow, fileName)
+        extra = ", \"tenute\": " & jstrs(saveTenute(file, fileName, tenuteOf(g, ans, true), 2))
+      closeCopy(giroPath, testo(kCambiatoDuranteComando, P, file), copyJson(fileName, 2, "file_cambiato", qa, g0.parsed, @[], @[], extra = extra), 1)
     let cx = prepare(file, g0.haveCsc, g0.cscArg)
-    let prov = providerName(providerVector())
-    var g = g0
     g.qa = qa
     var parsed = g0.parsed
     var ignored = 0
     if qa.len > 0:
+      # 120:6:6 un giro `locale` si continua solo se la configurazione di adesso è ancora `locale`
+      let cNow = refineConf()
+      if g0.locale and cNow.fornitore != fnLocale: die(testo(kRefGiroLocaleSenzaConf, P, fileName), 2)
+      let pv = if g0.locale: localProv(cNow, g0.modello, cx.rep.blocks[cx.bi].isEntity) else: claudeProv(g0.modello)
       installSigint()
-      let vec = providerVector(g0.modello)
       var parsed2 = Parsed()
-      let (msg, code) = callAndRead(secondRequest(cx.request, qa), vec, prov, limit, fileName, file, true, parsed2)
+      let (msg, code) = callAndRead(secondRequest(cx.request, qa), pv, limit, fileName, file, true, parsed2)
       if msg.len > 0:
         if code != 130:
           # il giro resta aperto con le risposte: si salvano nel dialogo con il tempo 3 senza proposte
+          if ans.anyDopo: g.tenute = saveTenute(file, fileName, tenuteOf(g, ans, false), 2)
           g.fase = "risposte_fallite"
           g.chiamate = 2
           g.parsed.proposte = @[]
@@ -1596,6 +1868,7 @@ proc runRefineJson(args: seq[string]) =
       ignored = parsed2.domande.len
       g.chiamate = 2
       g.ignorate = ignored
+    if ans.anyDopo: g.tenute = saveTenute(file, fileName, tenuteOf(g, ans, false), 2)
     g.parsed = parsed
     g.fase = "proposte"
     writeGiro(giroPath, g, fileName, readGiroRaw(giroPath), true)
@@ -1604,7 +1877,7 @@ proc runRefineJson(args: seq[string]) =
     let (pj, sj) = proposalsJson(cx, parsed, verdicts, sverdicts)
     emitJson head(fileName, 2) & ", \"chiamate\": " & $g.chiamate & ", \"domande_ignorate\": " & $ignored & ", \"proposte\": " & pj &
       ", \"sostituzioni\": " & sj & ", \"csc_a_parte\": " & cscJson(parsed) & ", \"interfaccia\": " & ifaceJson(parsed, iverdicts) &
-      ", \"prossimo\": \"accept\"}"
+      (if g.tenute.len > 0: ", \"tenute\": " & jstrs(g.tenute) else: "") & ", \"prossimo\": \"accept\"}"
     quit(0)
   of "show":
     # 120:6:5 Rimostra l'uscita del tempo a cui il giro è fermo: nessuna chiamata, nessun file scritto
@@ -1616,6 +1889,10 @@ proc runRefineJson(args: seq[string]) =
     let tempoShown = if g.fase == "domande": 1 elif g.parsed.domande.len == 0: 1 else: 2
     let rawNow = loadSource(P, file)
     if fingerprint(rawNow) != g.improntaCsc or dlgImpronta(file & ".dialogo") != g.improntaDlg:
+      if g.fase == "domande":
+        # 120:6:8: alle domande il giro NON si chiude; l'uscita porta le domande, la finestra le fa tenere per dopo
+        emitJson copyJson(fileName, tempoShown, "file_cambiato", g.qa, g.parsed, @[], @[], extra = ", \"domande\": " & questionsJson(g.parsed))
+        die(testo(kCambiatoDuranteComando, P, file), 1)
       closeCopy(giroPath, testo(kCambiatoDuranteComando, P, file),
         copyJson(fileName, tempoShown, "file_cambiato", g.qa, g.parsed, @[], @[]), 1)
     let cx = prepare(file, g.haveCsc, g.cscArg)
@@ -1630,14 +1907,124 @@ proc runRefineJson(args: seq[string]) =
     var verdicts, sverdicts, iverdicts: seq[Ragione]
     discard filterAll(cx.raw, cx.rep, cx.bi, parsed, verdicts, sverdicts, iverdicts)
     let (pj, sj) = proposalsJson(cx, parsed, verdicts, sverdicts)
-    if tempoShown == 1:
+    if g.ripresa.len > 0:
+      emitJson keptOutput(fileName, g, pj, sj, parsed, iverdicts)
+    elif tempoShown == 1:
       emitJson head(fileName, 1) & ", \"chiamate\": 1, \"csc\": " & jstr(blk.name) & ", \"domande\": [], \"proposte\": " & pj &
         ", \"sostituzioni\": " & sj & ", \"csc_a_parte\": " & cscJson(parsed) & ", \"interfaccia\": " & ifaceJson(parsed, iverdicts) &
         ", \"precisa\": false, \"prossimo\": \"accept\"}"
     else:
       emitJson head(fileName, 2) & ", \"chiamate\": " & $g.chiamate & ", \"domande_ignorate\": " & $g.ignorate & ", \"proposte\": " & pj &
         ", \"sostituzioni\": " & sj & ", \"csc_a_parte\": " & cscJson(parsed) & ", \"interfaccia\": " & ifaceJson(parsed, iverdicts) &
-        ", \"prossimo\": \"accept\"}"
+        (if g.tenute.len > 0: ", \"tenute\": " & jstrs(g.tenute) else: "") & ", \"prossimo\": \"accept\"}"
+    quit(0)
+  of "kept-answers":
+    # 120:6:9 Rispondere più tardi: un tempo 1 con le risposte alle domande tenute, una sola chiamata sul testo di adesso
+    let (limit, limitSrc) = envLimit()
+    discard limitSrc
+    gModello = modello
+    gLocale = refineConf().fornitore == fnLocale
+    let cx = prepare(file, haveCsc, cscName)
+    let blk = cx.rep.blocks[cx.bi]
+    if scopoDaCompilare(cx):
+      emitJson head(fileName, 1) & ", \"errore\": \"scopo_da_scrivere\"}"
+      die(scopoMsg(cx), 1)
+    if pathInfo(giroPath).ok:
+      emitJson head(fileName, 1) & ", \"errore\": \"giro_aperto\"}"
+      die(testo(kCEGiaUnGiro, P, fileName, fileName), 1)
+    let (df, _) = loadDom(file)
+    if not df.esiste: nessunaDomanda(fileName, 1)
+    if not df.valido: domIllegibile(fileName, df, 1, 2)
+    let blocchi = blocchiDaReport(cx.rep)
+    let bk = bloccoIndex(cx.rep, cx.bi, blocchi)
+    var mine: seq[Domanda]
+    for d in df.domande:
+      if bk >= 0 and trovaBlocco(d, blocchi) == bk: mine.add d
+    if mine.len == 0: nessunaDomanda(fileName, 1)
+    # l'ingresso: {"risposte": [{"id": "q1", "scelta": 1}, {"id": "q2", "testo": "..."}]}
+    let root = readStdinJson("risposte")
+    for k in root.keys:
+      if k != "risposte": die(testo(kChiaveSconosciuta2, P, shown(k)), 2)
+    let rs = jget(root, "risposte")
+    if rs == nil or rs.kind != jArr: die(testo(kMancaRisposteUnaLista, P), 2)
+    if rs.items.len == 0: die(testo(kDomRisposteVuote, P), 2)
+    var chosen: seq[(int, string, string)]      # (numero dell'id, id, risposta)
+    var seenIds: seq[string]
+    for e in rs.items:
+      if e.kind != jObj: die(testo(kUnaRispostaNonEUn, P), 2)
+      for k in e.keys:
+        if k notin ["id", "testo", "scelta"]: die(testo(kChiaveSconosciutaInUnaRisposta, P, shown(k)), 2)
+      let idj = jget(e, "id")
+      if idj == nil or idj.kind != jStr: die(testo(kDomRispostaSenzaId, P), 2)
+      let id = idj.s
+      var dm: Domanda
+      var found = false
+      for d in mine:
+        if d.id == id:
+          dm = d
+          found = true
+      if not found: die(testo(kDomIdSconosciuto, P, shown(id), fileName), 2)
+      if id in seenIds: die(testo(kDueRisposteAllaDomanda, P, id), 2)
+      seenIds.add id
+      let t = jget(e, "testo")
+      let sc = jget(e, "scelta")
+      if (t == nil) == (sc == nil): die(testo(kLaRispostaVuoleTestoOppure, P, id), 2)
+      var a = ""
+      if sc != nil:
+        if sc.kind != jNum or not sc.s.allCharsInSet({'0' .. '9'}) or sc.s.len > 4: die(testo(kSceltaNonEUnIntero, P), 2)
+        let c = parseInt(sc.s)
+        if c < 1 or c > dm.scelte.len: die(testo(kLaDomandaNonHaLa, P, id, sc.s), 2)
+        a = dm.scelte[c - 1]
+      else:
+        if t.kind != jStr: die(testo(kTestoNonEUnaStringa, P), 2)
+        a = sanitize(trimWs(t.s))
+        if a.len == 0: die(testo(kDomRispostaVuota, P, id), 2)
+      chosen.add (parseInt(id[1 .. ^1]), id, a)
+    chosen.sort(proc(x, y: (int, string, string)): int = cmp(x[0], y[0]))
+    var qa: seq[(string, string)]
+    var ripresa: seq[string]
+    var cambiata = false
+    for (_, id, a) in chosen:
+      for d in mine:
+        if d.id == id:
+          qa.add (d.testo, a)
+          if statoDomanda(d, blocchi, cx.rep.srcLines) != sdUguale: cambiata = true
+      ripresa.add id
+    let request = if cambiata: ripresaRequest(cx.request, qa) else: secondRequest(cx.request, qa)
+    let pv = pickProv(modello, blk.isEntity)
+    installSigint()
+    let stamp = isoNow()
+    var parsed = Parsed()
+    block:
+      let (msg, code) = callAndRead(request, pv, limit, fileName, file, false, parsed)
+      if msg.len > 0: die(msg, code)
+    let ignored = parsed.domande.len
+    parsed.domande = @[]                 # le domande della risposta non si fanno
+    var verdicts, sverdicts, iverdicts: seq[Ragione]
+    discard filterAll(cx.raw, cx.rep, cx.bi, parsed, verdicts, sverdicts, iverdicts)
+    let g = Giro(fase: "proposte", stamp: stamp, cscArg: cscName, haveCsc: haveCsc, modello: modello, lingua: lingua, locale: pv.locale,
+      improntaCsc: fingerprint(cx.raw), improntaDlg: dlgImpronta(cx.dlgPath), chiamate: 1, ignorate: ignored, parsed: parsed, qa: qa,
+      improntaBlocco: improntaBlocco(cx.rep.srcLines, blk.line, blk.endLine), bloccoTipo: (if blk.isEntity: "ENTITY" else: "CSC"),
+      bloccoNome: blk.name, bloccoVersione: blk.version, ripresa: ripresa, ripresaCambiata: cambiata)
+    writeGiro(giroPath, g, fileName, "", false)
+    let (pj, sj) = proposalsJson(cx, parsed, verdicts, sverdicts)
+    emitJson keptOutput(fileName, g, pj, sj, parsed, iverdicts)
+    quit(0)
+  of "drop-kept":
+    # 120:6:10 Scartare una domanda tenuta: un id per comando, senza --csc
+    if pathInfo(giroPath).ok:
+      emitJson head(fileName, 0) & ", \"errore\": \"giro_aperto\"}"
+      die(testo(kCEGiaUnGiro, P, fileName, fileName), 1)
+    var (df, raw) = loadDom(file)
+    if not df.esiste: nessunaDomanda(fileName, 0)
+    if not df.valido: domIllegibile(fileName, df, 0, 2)
+    if togliDomande(df, @[dropId]).len == 0: die(testo(kDomIdSconosciuto, P, shown(dropId), fileName), 2)
+    var why = ""
+    let wr = domWrite(file, df, raw, true, why)
+    if wr == wrChanged: domFail(fileName, 0, 1, "domande_cambiate", testo(kDomCambiate, P, domPath(fileName)))
+    if wr != wrOk: domFail(fileName, 0, 1, "domande_non_scritte", writeErrorMessage(P, domPath(file), wr, why))
+    emitJson "{\"forma\": " & jstr(FormaGiro) & ", \"versione\": " & $VersioneGiro & ", \"file\": " & jstr(fileName) &
+      ", \"tolta\": " & jstr(dropId) & ", \"restano\": " & $df.domande.len & "}"
     quit(0)
   else:
     # 120:6:4 Tempo 3: compone, controlla e scrive, come la conferma del terminale
@@ -1725,8 +2112,20 @@ proc runRefineJson(args: seq[string]) =
         closeCopy(giroPath, m, copyJson(fileName, 3, "dialogo_non_scritto", g.qa, g.parsed, @[], @[]), 1)
       scrittoDlg = jstr(dialogPart(nR, nC))
     discard tryRemoveFile(giroPath)
-    emitJson head(fileName, 3) & ", \"scritto\": {\"csc\": " & scrittoCsc & ", \"dialogo\": " & scrittoDlg & "}, \"impronta\": " &
-      jstr(fingerprint(readFile(file))) & "}"
+    # 120:6:11: il giro di risposta toglie dal file delle domande le domande a cui ha risposto, dopo la scrittura
+    var tolte: seq[string]
+    let scrittoJson = "\"scritto\": {\"csc\": " & scrittoCsc & ", \"dialogo\": " & scrittoDlg & "}, \"impronta\": " & jstr(fingerprint(readFile(file)))
+    if g.ripresa.len > 0:
+      var (df, raw) = loadDom(file)
+      var ok = df.valido
+      var why = ""
+      if ok and df.esiste:
+        tolte = togliDomande(df, g.ripresa)
+        if tolte.len > 0: ok = domWrite(file, df, raw, true, why) == wrOk
+      if not ok:
+        emitJson head(fileName, 3) & ", \"errore\": \"domande_non_aggiornate\", " & scrittoJson & ", \"tolte\": []}"
+        die(testo(kDomNonAggiornate, P, domPath(fileName)), 1)
+    emitJson head(fileName, 3) & ", " & scrittoJson & (if g.ripresa.len > 0: ", \"tolte\": " & jstrs(tolte) else: "") & "}"
     quit(0)
 
 proc runRefine*(args: seq[string]) =
@@ -1776,9 +2175,8 @@ proc runRefine*(args: seq[string]) =
   let dlgText = cx.dlgText
   let dlgExists = cx.dlgExists
   let request = cx.request
-  let vec = providerVector(gModello)
-  let prov = providerName(vec)
-  let callLine = testo(kChiedoAllLLMLimiteS, prov, $limit, limitSrc)
+  let pv = pickProv(gModello, blk.isEntity)
+  let callLine = testo(kChiedoAllLLMLimiteS, (if pv.locale: pv.name & " (" & pv.conf.indirizzo & ")" else: pv.name), $limit, limitSrc)
   emitLn "bcdd refine " & fileName
   emitLn testo(kNessunErroreRigheNonRiconosciute, (if blk.isEntity: "ENTITY " else: "CSC "), blk.name, $rep.unrecLines)
   emitLn callLine
@@ -1787,7 +2185,7 @@ proc runRefine*(args: seq[string]) =
   let stamp = isoNow()
   var parsed = Parsed()
   block:
-    let (msg, code) = callAndRead(request, vec, prov, limit, fileName, file, false, parsed)
+    let (msg, code) = callAndRead(request, pv, limit, fileName, file, false, parsed)
     if msg.len > 0:
       if code == 130: abortRun(msg)
       die(msg, code)
@@ -1836,10 +2234,10 @@ proc runRefine*(args: seq[string]) =
       unsaved(@[], qa)
       die(testo(kCambiatoDuranteComando, P, file), 1)
     emitLn ""
-    emitLn testo(kHaiRisposto, plural(qa.len, kDomandaSing, kDomandaPlur), prov)
+    emitLn testo(kHaiRisposto, plural(qa.len, kDomandaSing, kDomandaPlur), pv.name)
     emitLn callLine
     var parsed2 = Parsed()
-    let (msg, code) = callAndRead(secondRequest(request, qa), vec, prov, limit, fileName, file, true, parsed2)
+    let (msg, code) = callAndRead(secondRequest(request, qa), pv, limit, fileName, file, true, parsed2)
     if msg.len > 0:
       if code == 130:
         unsaved(@[], qa)

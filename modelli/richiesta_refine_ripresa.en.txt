@@ -1,0 +1,13 @@
+
+ANSWERS OF THE PERSON TO QUESTIONS OF AN EARLIER ROUND
+The questions below were asked in an earlier round, on a version of the text that may have changed since.
+The text given above is the current one: it is the one that applies. Take the answers into account as if the
+questions had been asked now; if an answer concerns something that the current text already says, or a line that
+no longer exists, do not propose anything for that answer. Do not propose again lines that are already present.
+The answers take precedence over what you would have assumed: make the proposals taking them into account, and do not
+propose anything that contradicts them. If an answer makes obsolete a line that is still pending approval, propose to
+replace it (see REPLACEMENTS) and do not add a new line next to it.
+{{RISPOSTE}}
+
+THIS TIME NO QUESTIONS
+Answer with the same format described above, but with "domande" equal to the empty list [].

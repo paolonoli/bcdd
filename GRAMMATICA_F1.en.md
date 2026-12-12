@@ -1925,7 +1925,7 @@ blocks: B
     not executed: g2
 
 14. TO BE JUDGED: k                 (only if there is at least one entry, 9.7)
-  line N: GUARANTEE g1a DETAILS g1: consistency between the line and the line that details it, one of the two in words
+  line N: GUARANTEE g1a DETAILS g1: consistency between the line and the line it details, one of the two in words
 
 15. CHECKS NOT EXECUTED: k       (only if there is at least one entry, 9.7)
   scenarios: lines N, M
@@ -2314,7 +2314,7 @@ can apply, in line order and, on the same line, in the order of the table:
 
 | Entry | When | Text |
 |---|---|---|
-| a detail with a line in words | a line with `DETAILS` (contractual or scenario) of which the line itself or the one it details is in words | `line N: KEYWORD id DETAILS p: consistency between the line and the line that details it, one of the two in words` |
+| a detail with a line in words | a line with `DETAILS` (contractual or scenario) of which the line itself or the one it details is in words | `line N: KEYWORD id DETAILS p: consistency between the line and the line it details, one of the two in words` |
 | the meaning of an extension | every extension without E33 errors | `line N: EXTENSION X: the MEANING neither describes the implementation nor gives authority or precedence between parts` |
 | an extension without reduction | every extension without a recognised `REDUCES TO` | `line N: EXTENSION X: does not repeat a form that the language already has` |
 | meaning and reduction | every extension with a recognised `REDUCES TO` | `line N: EXTENSION X: MEANING and REDUCES TO say the same thing` |
@@ -2484,7 +2484,8 @@ on a single line, with a final LF; code 2.
 - With `--json` the object has, immediately after `"versione"`, the additional field `"lingua"` (`"it"` or `"en"`);
   keys and enumerated values do not change, only the text fields for the person change (among others `messaggio`,
   `testo`, `motivo`, `esito.riga`). The form remains 5.
-- `bcdd save`, used by bcdd-editor and not described in this document, writes its usage line in the chosen language.
+- `bcdd save`, `bcdd consistency`, `bcdd simplify` and `bcdd llm`, used by bcdd-editor and not described in this
+  document, write their usage lines in the chosen language.
 
 ---
 
@@ -3013,7 +3014,10 @@ usage: bcdd rename FILE [--csc NAME] [--dir FOLDER]... (--dry-run | --expect FIN
 
 - With `csc` and `entity`, the file named exactly `N.csc` that contains the declaration becomes `M.csc` in the same
   folder; a file with another name keeps its name. The dialogue file `N.csc.dialogo`, if it exists, becomes
-  `M.csc.dialogo`, and in the `GIRO` lines the name becomes `M` (section 13). The file `N.csc.prima` does not change.
+  `M.csc.dialogo`, and in the `GIRO` lines the name becomes `M` (section 13). The file of questions kept
+  for later `N.csc.domande.json`, if it exists, becomes `M.csc.domande.json`; in every questions file of the set,
+  including that of a file whose name does not change, the questions of the renamed block take the new name. An
+  invalid questions file is not modified. The file `N.csc.prima` does not change.
 - **Free text.** In strings and comments a word equal to the old name does not change by itself: the preview lists it
   with a number (`t1`, `t2`, …), and the choice is stated when the rename is written. `--text default` (the value used when the
   option is absent) selects the words in strings and comments with `csc`, `entity` and `id`, and no word with

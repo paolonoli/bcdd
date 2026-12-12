@@ -514,6 +514,8 @@ const
     "failed", "_"]
   tipiDato* = ["Boolean", "Integer", "Real", "String", "Duration"]
   maxFrase* = 400
+  maxFraseDich* = 1000   # la frase di una promessa o di un'ipotesi e la sua verifica: gli stessi limiti di Completa (MAX_CAMPO della pagina)
+  maxChiDich* = 500
 
 type Dich* = object
   ## Una dichiarazione della scheda che il modulo conosce, o i campi che il modulo manda.
@@ -729,15 +731,16 @@ proc validaFormula*(s: string): string =
   for x in l:
     if x.strip.len == 0: return tx(kVFormulaVuote)
 
-proc validaDich*(d: Dich, altriNomi: seq[string]): string =
+proc validaDich*(d: Dich, altriNomi: seq[string], giaFrase = 0, giaChi = 0): string =
   ## 003:4:8 I campi di una dichiarazione che il modulo manda: "" se vanno bene, altrimenti il primo che non va.
   case d.genere
   of "scopo": result = validaFrase(d.frase, 200)
   of "promessa", "ipotesi":
     if d.come == "FORMULA": return validaFormula(d.frase)
-    result = validaFrase(d.frase)
+    # `giaFrase`, `giaChi`: la lunghezza del testo di partenza; se è già più lungo del limite, il limite è la sua lunghezza (una riga lunga si corregge sempre)
+    result = validaFrase(d.frase, max(maxFraseDich, giaFrase))
     if result.len == 0 and d.come notin ["JUDGEMENT", "INSPECTION"]: result = tx(kVScegliCome)
-    if result.len == 0: result = validaFrase(d.chi)
+    if result.len == 0: result = validaFrase(d.chi, max(maxChiDich, giaChi))
   of "evento":
     result = validaNomeD(d.id, altriNomi)
     if result.len == 0 and d.verso notin ["IN", "OUT"]: result = tx(kVScegliVerso)
@@ -882,7 +885,7 @@ proc cambiaDich*(raw: string, j: JsonNode, tipoB, nome: string, riga: int, vecch
     return
   var d = d0
   if d.genere in ["promessa", "ipotesi"]: d.id = vecchio
-  errore = validaDich(d, nomiUsati(note, b, if d.genere in ["evento", "stato"]: riga else: 0))
+  errore = validaDich(d, nomiUsati(note, b, if d.genere in ["evento", "stato"]: riga else: 0), note[k].frase.runeLen, note[k].chi.runeLen)
   if errore.len > 0: return
   sostituisciRighe(raw, note[k].da, note[k].a, righeDichiarazione(d, note[k].testa))
 

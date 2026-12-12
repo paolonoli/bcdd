@@ -130,6 +130,7 @@ body:not(.remoto) .divisore:hover { background: var(--border2); }
 .modulo { border: 1px solid var(--border2); border-radius: var(--r-l); background: var(--well); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .modulo .titolo { font-weight: 600; }
 .modulo label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--t-b); }
+.modulo textarea.casella-riga { box-sizing: border-box; width: 100%; border: 1px solid var(--border2); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); background: var(--surface); color: var(--text); font: inherit; line-height: 1.35; resize: none; overflow-y: auto; }
 .modulo input, .modulo select { min-height: var(--h-campo); box-sizing: border-box; border: 1px solid var(--border2); border-radius: var(--r); padding: 0 var(--sp-3); background: var(--surface); color: var(--text); font: inherit; }
 .modulo textarea { box-sizing: border-box; border: 1px solid var(--border2); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); background: var(--surface); color: var(--text); font: inherit; resize: vertical; min-height: 48px; }
 .modulo .riga-btn { display: flex; gap: var(--sp-2); }
@@ -246,6 +247,16 @@ body:not(.remoto) .cc-scelta:hover:not(.on):not(:disabled) { background: var(--h
 .cc-righe { font-family: var(--mono); font-size: var(--t-code); line-height: var(--lh-code); background: var(--new); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); }
 .cc-righe div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-q .cc-righe { background: var(--surface); }
+
+
+/* ==== 9b. Coerenza: una carta per contrasto, le due righe a confronto ==== */
+.co-gruppo { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.cc-carta.cc-c { border: 1px solid var(--pb); background: var(--pbg); }
+.cc-carta.cc-c.deciso { border-color: var(--doneb); background: var(--donebg); }
+.cc-carta.cc-c.cambiato { opacity: .65; }
+.co-riga { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; border-left: 3px solid transparent; padding-left: var(--sp-3); }
+.co-riga.co-vale { border-left-color: var(--okb); }
+.co-testo { cursor: pointer; background: var(--surface); }
 
 /* ==== 10. Approva e la casella di testo ==== */
 .approva .ap-elenco { display: flex; flex-direction: column; gap: 6px; }
@@ -445,3 +456,20 @@ body:not(.remoto) .codice .et.nota-et:hover { outline: 1px solid var(--nota-debo
 .cc-mod .campo-err { color: var(--badt); font-size: var(--t-b); }
 .riq-voce .riq-aiuto { color: var(--muted); font-size: var(--t-b); margin-top: var(--sp-1); }
 .ap-giudica .ap-giudica-voce { padding-left: var(--sp-1); }
+
+/* riquadro «Semplifica» */
+.sm-motivo { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; min-width: 0; flex: 1 1 100%; }
+.sm-lati { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); min-width: 0; }
+.sm-lato { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.sm-lato .cc-righe { white-space: pre-wrap; }
+.sm-tab { border-collapse: collapse; width: 100%; font-size: var(--t-b); }
+.sm-tab th { text-align: left; font-weight: 600; color: var(--muted); }
+.sm-tab th, .sm-tab td { border-top: 1px solid var(--border); padding: var(--sp-1) var(--sp-2); vertical-align: top; overflow-wrap: anywhere; }
+.sm-tab tr.diverso td { background: var(--pbg); }
+.sm-tab tr.diverso td:first-child { border-left: 3px solid var(--pb); }
+.sm-cita { font-family: var(--mono); font-size: var(--t-code); overflow-wrap: anywhere; }
+.cc-carta.sm-invalida { border: 1px solid var(--border); opacity: .8; }
+.cc-carta.sm-p { border: 1px solid var(--pb); background: var(--pbg); }
+.cc-carta.sm-p.accettata { border-color: var(--okb); }
+.cc-carta.sm-p.scartata { opacity: .6; }
+.sm-tab td:last-child { min-width: 7em; overflow-wrap: break-word; word-break: normal; }
